@@ -52,6 +52,7 @@ describe('map places API', () => {
     })
     expect(result.data[0]).toEqual({
       id: 'place-1',
+      source: 'BACKEND',
       name: 'Cầu Rồng',
       categoryCode: 'ATTRACTION',
       categoryName: 'Điểm tham quan',

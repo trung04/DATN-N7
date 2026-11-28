@@ -5,11 +5,11 @@ import mapboxgl, { type GeoJSONSource, type Map as MapboxMap, type Marker } from
 import { Check, Clock3, LocateFixed, MapPin, Navigation, Search, Sparkles, Square, Star, X } from 'lucide-react'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import type { Destination, MapPlacePoint, MapPlaceQuery, Stopover } from '@/types/domain'
-import { useMapPlaces, usePublicPlaceOptions } from '@/hooks/data'
+import { useMapPois, usePublicPlaceOptions } from '@/hooks/data'
 import { MapboxGeocodingError, searchMapboxAddresses, searchPermanentMapboxAddress, type MapboxGeocodingResult } from '@/lib/mapbox-geocoding'
 import { distanceKm, nextLiveStop } from './itinerary-live-progress'
 import { stopOverlapsDay } from './trip-schedule'
-import { mapPlacesToGeoJson, toggleCategory } from './map-place-geojson'
+import { itineraryMapCenter, mapPlacesToGeoJson, toggleCategory } from './map-place-geojson'
 
 
 type Coordinates = [number, number]
@@ -99,7 +99,6 @@ export function ItineraryMap({
   const selectedFeatureIdRef = useRef<string | null>(null)
   const pendingCustomStopNameRef = useRef<string | null>(null)
   const onMapClickEvent = useEffectEvent(onMapClick)
-  const onChoosePlaceIdEvent = useEffectEvent(onChoosePlaceId)
   const onSelectStopEvent = useEffectEvent(onSelectStop)
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState('')
@@ -109,6 +108,7 @@ export function ItineraryMap({
   const [mapboxSearching, setMapboxSearching] = useState(false)
   const [mapboxSearchError, setMapboxSearchError] = useState('')
   const [selectedMapboxResult, setSelectedMapboxResult] = useState<MapboxGeocodingResult | null>(null)
+  const [selectedMapboxPoi, setSelectedMapboxPoi] = useState<MapPlacePoint | null>(null)
   const [selectedMapboxSearchText, setSelectedMapboxSearchText] = useState('')
   const [selectingCustomStop, setSelectingCustomStop] = useState(false)
   const [permanentSearchError, setPermanentSearchError] = useState('')
@@ -121,8 +121,40 @@ export function ItineraryMap({
   const [selectedCategories, setSelectedCategories] = useState<string[]>([])
   const placeOptions = usePublicPlaceOptions()
   const mapQuery = useMemo<MapPlaceQuery | null>(() => viewport ? { ...viewport, categoryCodes: selectedCategories, view: 'card' } : null, [selectedCategories, viewport])
-  const mapPlaces = useMapPlaces(mapQuery)
-  const visiblePlaces = useMemo(() => mapPlaces.data?.data ?? [], [mapPlaces.data?.data])
+  const mapPois = useMapPois(mapQuery, token)
+  const visiblePlaces = useMemo(() => mapPois.data?.data ?? [], [mapPois.data?.data])
+  const selectedMapboxDestination = useMemo<Destination | null>(() => selectedMapboxPoi ? {
+    id: selectedMapboxPoi.id,
+    name: selectedMapboxPoi.name,
+    city: selectedMapboxPoi.city ?? city,
+    region: selectedMapboxPoi.address ?? selectedMapboxPoi.city ?? city,
+    category: selectedMapboxPoi.categoryName ?? 'Địa điểm Mapbox',
+    description: selectedMapboxPoi.description ?? 'Địa điểm được cung cấp tạm thời từ Mapbox.',
+    tags: ['Mapbox'],
+    price: selectedMapboxPoi.price ?? 0,
+    ...(selectedMapboxPoi.rating !== undefined ? { rating: selectedMapboxPoi.rating } : {}),
+    ...(selectedMapboxPoi.reviewCount !== undefined ? { reviewCount: selectedMapboxPoi.reviewCount } : {}),
+    ...(selectedMapboxPoi.openingHours ? { openingHours: selectedMapboxPoi.openingHours } : {}),
+    ...(selectedMapboxPoi.image ? { image: selectedMapboxPoi.image } : {}),
+    lat: selectedMapboxPoi.lat,
+    lng: selectedMapboxPoi.lng,
+  } : null, [city, selectedMapboxPoi])
+  const selectedFeatureId = selectedMapboxPoi?.id ?? selectedPlaceId
+  const chooseMapPoint = (placeId: string) => {
+    const place = visiblePlaces.find(item => item.id === placeId)
+    if (!place) return
+    setSelectedMapboxResult(null)
+    searchMarkerRef.current?.remove()
+    searchMarkerRef.current = null
+    if (place.source === 'MAPBOX') {
+      setSelectedMapboxPoi(place)
+      onCloseSelectedPlace()
+      return
+    }
+    setSelectedMapboxPoi(null)
+    onChoosePlaceId(place.id)
+  }
+  const chooseMapPointEvent = useEffectEvent(chooseMapPoint)
 
   const searchResults = useMemo(() => {
     const query = searchQuery.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase()
@@ -142,7 +174,7 @@ export function ItineraryMap({
     setSearchQuery(place.name)
     setSearchOpen(false)
     mapRef.current?.flyTo({ center: point, zoom: 15, duration: 700 })
-    onChoosePlaceId(place.id)
+    chooseMapPoint(place.id)
     const stop = stops.find(item => item.placeId === place.id)
     if (stop) onSelectStop(stop.id)
   }
@@ -156,6 +188,7 @@ export function ItineraryMap({
     setMapboxResults([])
     setMapboxSearchError('')
     setSelectedMapboxResult(result)
+    setSelectedMapboxPoi(null)
     onCloseSelectedPlace()
     map.flyTo({ center: result.coordinates, zoom: 15, duration: 700 })
     searchMarkerRef.current?.remove()
@@ -203,15 +236,7 @@ export function ItineraryMap({
   }
 
   const initialCenter = useMemo<Coordinates>(() => {
-    const cityCenters: Record<string, Coordinates> = {
-      'Đà Nẵng': [108.2022, 16.0544],
-      'Hà Nội': [105.8342, 21.0278],
-      'Huế': [107.5909, 16.4637],
-      'Đà Lạt': [108.4583, 11.9404],
-      'Nha Trang': [109.1967, 12.2388],
-      'Hồ Chí Minh': [106.6297, 10.8231],
-    }
-    return cityCenters[city] ?? [106.5, 16]
+    return itineraryMapCenter(city)
   }, [city])
   const mapInitialCenterRef = useRef(initialCenter)
 
@@ -297,8 +322,11 @@ export function ItineraryMap({
     const resizeObserver = new ResizeObserver(() => map.resize())
     resizeObserver.observe(containerRef.current)
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right')
+    let loaded = false
     map.on('load', () => {
+      loaded = true
       window.clearTimeout(loadTimer)
+      setMapError('')
       map.resize()
       map.addSource('discovery-places', {
         type: 'geojson',
@@ -338,7 +366,11 @@ export function ItineraryMap({
         filter: ['!', ['has', 'point_count']],
         paint: {
           'circle-color': ['case', ['boolean', ['feature-state', 'selected'], false], '#F59E0B', '#0F766E'],
-          'circle-radius': ['case', ['boolean', ['feature-state', 'selected'], false], 12, ['interpolate', ['linear'], ['zoom'], 9, 5, 15, 9]],
+          'circle-radius': [
+            'interpolate', ['linear'], ['zoom'],
+            9, ['case', ['boolean', ['feature-state', 'selected'], false], 12, 5],
+            15, ['case', ['boolean', ['feature-state', 'selected'], false], 12, 9],
+          ],
           'circle-stroke-width': ['case', ['boolean', ['feature-state', 'selected'], false], 4, 2],
           'circle-stroke-color': ['case', ['boolean', ['feature-state', 'selected'], false], '#7C2D12', '#ffffff'],
         },
@@ -370,12 +402,7 @@ export function ItineraryMap({
       })
       map.on('click', 'place-points', event => {
         const placeId = event.features?.[0]?.properties?.id as string | undefined
-        if (placeId) {
-          setSelectedMapboxResult(null)
-          searchMarkerRef.current?.remove()
-          searchMarkerRef.current = null
-          onChoosePlaceIdEvent(placeId)
-        }
+        if (placeId) chooseMapPointEvent(placeId)
       })
       for (const layerId of ['place-clusters', 'place-points']) {
         map.on('mouseenter', layerId, () => { map.getCanvas().style.cursor = 'pointer' })
@@ -386,8 +413,12 @@ export function ItineraryMap({
     })
     map.on('moveend', scheduleViewport)
     map.on('error', event => {
+      if (loaded) {
+        console.warn('Mapbox non-fatal map error:', event.error)
+        return
+      }
       window.clearTimeout(loadTimer)
-      console.error('Mapbox map error:', event.error)
+      console.error('Mapbox map initialization error:', event.error)
       setMapError('Mapbox không tải được bản đồ. Kiểm tra quyền truy cập token, kết nối mạng và WebGL.')
     })
     map.on('click', event => {
@@ -428,16 +459,16 @@ export function ItineraryMap({
     const map = mapRef.current
     if (!map || !mapReady) return
     const previousId = selectedFeatureIdRef.current
-    if (previousId && previousId !== selectedPlaceId) {
+    if (previousId && previousId !== selectedFeatureId) {
       map.removeFeatureState({ source: 'discovery-places', id: previousId }, 'selected')
     }
-    if (selectedPlaceId && visiblePlaces.some(place => place.id === selectedPlaceId)) {
-      map.setFeatureState({ source: 'discovery-places', id: selectedPlaceId }, { selected: true })
-      selectedFeatureIdRef.current = selectedPlaceId
+    if (selectedFeatureId && visiblePlaces.some(place => place.id === selectedFeatureId)) {
+      map.setFeatureState({ source: 'discovery-places', id: selectedFeatureId }, { selected: true })
+      selectedFeatureIdRef.current = selectedFeatureId
     } else {
       selectedFeatureIdRef.current = null
     }
-  }, [mapReady, selectedPlaceId, visiblePlaces])
+  }, [mapReady, selectedFeatureId, visiblePlaces])
 
   useEffect(() => {
     const map = mapRef.current
@@ -605,7 +636,16 @@ export function ItineraryMap({
         </>
         <p className="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">Kết quả Mapbox chỉ dùng để xem vị trí trên bản đồ; không tự thêm vào danh mục.</p>
       </div>}
-      {!searchOpen && <PoiDetailsCard place={selectedPlace} loading={selectedPlaceLoading} error={selectedPlaceError} onAdd={onAddSelectedPlace} onClose={onCloseSelectedPlace} />}
+      {!searchOpen && <PoiDetailsCard
+        place={selectedMapboxDestination ?? selectedPlace}
+        loading={!selectedMapboxDestination && selectedPlaceLoading}
+        error={!selectedMapboxDestination ? selectedPlaceError : undefined}
+        onAdd={place => {
+          if (selectedMapboxPoi) onMapClick([selectedMapboxPoi.lng, selectedMapboxPoi.lat], selectedMapboxPoi.name, selectedMapboxPoi.address ?? undefined)
+          else onAddSelectedPlace(place)
+        }}
+        onClose={() => { setSelectedMapboxPoi(null); onCloseSelectedPlace() }}
+      />}
       {selectedMapboxResult && !selectingCustomStop && <div role="status" className="mt-2 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-xs text-slate-600 shadow-xl backdrop-blur"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate font-semibold text-slate-800">{selectedMapboxResult.name}</p><p className="truncate">{selectedMapboxResult.address}</p></div><button type="button" aria-label="Đóng địa chỉ Mapbox" className="rounded p-1 text-slate-500 hover:bg-slate-100" onClick={() => { setSelectedMapboxResult(null); searchMarkerRef.current?.remove(); searchMarkerRef.current = null }}><X size={15} /></button></div><button type="button" disabled={resolvingPermanentSearch} className="mt-2 rounded-md bg-[#1E3A5F] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#294e7b] disabled:cursor-wait disabled:opacity-60" onClick={() => void addSelectedMapboxResultAsStop()}>{resolvingPermanentSearch ? 'Đang xác nhận địa điểm…' : 'Thêm làm điểm dừng'}</button>{permanentSearchError && <><p className="mt-2 text-amber-800">{permanentSearchError}</p><button type="button" className="mt-1 font-semibold text-[#1E3A5F] hover:underline" onClick={startCustomStopPin}>Ghim thủ công và nhập thông tin</button></>}</div>}
     </div>
     <div className="absolute right-3 top-28 z-20 w-[min(20rem,calc(100%-1.5rem))]">
@@ -617,10 +657,10 @@ export function ItineraryMap({
       {liveLocationError && <div role="alert" className="mt-2 rounded-lg border border-amber-200 bg-white/95 px-3 py-2 text-xs text-amber-800 shadow">{liveLocationError}</div>}
     </div>
     {!mapReady && !mapError && <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-slate-100/70 text-sm text-slate-600">Đang tải bản đồ...</div>}
-    {mapReady && mapPlaces.isFetching && <div className="pointer-events-none absolute bottom-14 left-3 z-10 rounded-lg bg-white/95 px-3 py-2 text-xs text-slate-600 shadow">Đang cập nhật địa điểm trong khung bản đồ…</div>}
-    {mapReady && mapPlaces.error && <div role="alert" className="absolute bottom-14 left-3 z-10 rounded-lg border border-red-200 bg-white/95 px-3 py-2 text-xs text-red-700 shadow">Không thể tải địa điểm. Hãy di chuyển bản đồ để thử lại.</div>}
+    {mapReady && mapPois.isFetching && <div className="pointer-events-none absolute bottom-14 left-3 z-10 rounded-lg bg-white/95 px-3 py-2 text-xs text-slate-600 shadow">Đang cập nhật địa điểm Mapbox trong khung bản đồ…</div>}
+    {mapReady && mapPois.error && <div role="alert" className="absolute bottom-14 left-3 z-10 rounded-lg border border-red-200 bg-white/95 px-3 py-2 text-xs text-red-700 shadow">Không thể tải địa điểm từ Mapbox hoặc danh mục dự phòng.</div>}
     {mapError && <div role="alert" className="absolute left-4 right-16 top-[4.5rem] z-10 max-w-xl rounded-xl border border-red-200 bg-white/95 p-4 text-sm text-red-700 shadow">{mapError}</div>}
     {selectingCustomStop && <div role="status" className="absolute bottom-14 left-3 z-10 max-w-[min(90%,28rem)] rounded-lg bg-white/95 px-3 py-2 text-sm text-slate-700 shadow">Bấm vị trí muốn ghim, rồi nhập tên và địa chỉ điểm dừng.<button type="button" className="ml-2 font-semibold text-[#1E3A5F] hover:underline" onClick={() => { pendingCustomStopNameRef.current = null; setSelectingCustomStop(false) }}>Hủy</button></div>}
-    <div className="absolute bottom-3 left-3 z-10 rounded-lg bg-white/95 px-3 py-2 text-xs text-slate-600 shadow">Địa điểm có sẵn: chọn trên bản đồ · Địa điểm mới: tìm kiếm rồi ghim · © Mapbox</div>
+    <div className="absolute bottom-3 left-3 z-10 rounded-lg bg-white/95 px-3 py-2 text-xs text-slate-600 shadow">POI: {mapPois.data?.meta.provider === 'BACKEND_FALLBACK' ? 'danh mục dự phòng' : 'Mapbox'} · Chọn marker để xem chi tiết · © Mapbox</div>
   </div>
 }

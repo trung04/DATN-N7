@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { mapPlacesToGeoJson, toggleCategory } from './map-place-geojson'
+import { itineraryMapCenter, mapPlacesToGeoJson, toggleCategory } from './map-place-geojson'
 
 describe('map place presentation data', () => {
   it('keeps only marker properties in GeoJSON', () => {
     expect(mapPlacesToGeoJson([{
       id: 'place-1',
+      source: 'BACKEND',
       name: 'Cầu Rồng',
       categoryCode: 'ATTRACTION',
       categoryName: 'Điểm tham quan',
@@ -24,5 +25,9 @@ describe('map place presentation data', () => {
   it('toggles category filters without duplicates and keeps stable ordering', () => {
     expect(toggleCategory(['RESTAURANT'], 'ATTRACTION')).toEqual(['ATTRACTION', 'RESTAURANT'])
     expect(toggleCategory(['ATTRACTION', 'RESTAURANT'], 'ATTRACTION')).toEqual(['RESTAURANT'])
+  })
+
+  it('uses a known city when the itinerary contains multiple destinations', () => {
+    expect(itineraryMapCenter('Đà Nẵng, Hội An')).toEqual([108.2022, 16.0544])
   })
 })

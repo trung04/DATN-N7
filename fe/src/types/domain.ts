@@ -94,9 +94,9 @@ export interface PreferenceOptions { categories: PreferenceTaxonomy[]; topics: P
 export interface TravelPreference { userId: string; categories: PreferenceTaxonomy[]; topics: PreferenceTaxonomy[]; budget: number; style: string; transport: string; destinations: string[] }
 export interface TravelPreferenceInput { categoryCodes: string[]; topicCodes: string[]; budget: number; style: string; transport: string; destinations: string[] }
 export interface Destination { id: string; name: string; city: string; region: string; category: string; description: string; tags: string[]; price: number; openingHours?: string; image?: string; rating?: number; reviewCount?: number; estimatedVisitDurationMinutes?: number; lat?: number; lng?: number }
-export interface MapPlacePoint { id: string; name: string; categoryCode: string | null; categoryName: string | null; lat: number; lng: number; address?: string | null; city?: string | null; description?: string | null; rating?: number; reviewCount?: number; estimatedVisitDurationMinutes?: number | null; image?: string | null; openingHours?: string; price?: number }
+export interface MapPlacePoint { id: string; source: 'MAPBOX' | 'BACKEND'; name: string; categoryCode: string | null; categoryName: string | null; lat: number; lng: number; address?: string | null; city?: string | null; description?: string | null; rating?: number; reviewCount?: number; estimatedVisitDurationMinutes?: number | null; image?: string | null; openingHours?: string; price?: number }
 export interface MapPlaceQuery { bbox: [number, number, number, number]; zoom: number; categoryCodes: string[]; view?: 'marker' | 'card' }
-export interface MapPlacePage { data: MapPlacePoint[]; meta: { returned: number; limit: number; truncated: boolean; zoom: number } }
+export interface MapPlacePage { data: MapPlacePoint[]; meta: { returned: number; limit: number; truncated: boolean; zoom: number; provider?: 'MAPBOX' | 'BACKEND_FALLBACK' } }
 export type PlaceStatus = 'ACTIVE' | 'INACTIVE'
 export interface PlaceCatalogOption { code: string; name: string }
 export interface PlaceCatalogOptions { cities: string[]; categories: PlaceCatalogOption[]; topics: PlaceCatalogOption[] }

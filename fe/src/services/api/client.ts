@@ -597,6 +597,7 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
       ...page,
       data: page.data.map(place => ({
         id: place.id,
+        source: 'BACKEND' as const,
         name: place.name,
         categoryCode: place.categoryCode,
         categoryName: place.categoryName,
