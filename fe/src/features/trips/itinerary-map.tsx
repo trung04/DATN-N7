@@ -2,9 +2,9 @@ import { useMapboxToken } from '@/lib/use-mapbox-token'
 import { mapboxLocaleVi } from '@/lib/mapbox-locale'
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import mapboxgl, { type GeoJSONSource, type Map as MapboxMap, type Marker } from 'mapbox-gl'
-import { Check, LocateFixed, Navigation, Search, Square, X } from 'lucide-react'
+import { Check, Clock3, LocateFixed, MapPin, Navigation, Search, Sparkles, Square, Star, X } from 'lucide-react'
 import 'mapbox-gl/dist/mapbox-gl.css'
-import type { MapPlacePoint, MapPlaceQuery, Stopover } from '@/types/domain'
+import type { Destination, MapPlacePoint, MapPlaceQuery, Stopover } from '@/types/domain'
 import { useMapPlaces, usePublicPlaceOptions } from '@/hooks/data'
 import { MapboxGeocodingError, searchMapboxAddresses, searchPermanentMapboxAddress, type MapboxGeocodingResult } from '@/lib/mapbox-geocoding'
 import { distanceKm, nextLiveStop } from './itinerary-live-progress'
@@ -20,22 +20,72 @@ function stopCoordinates(stop: Stopover): Coordinates | null {
 
 const emptyMapPlaces = mapPlacesToGeoJson([])
 
+export function PoiDetailsCard({ place, loading, error, onAdd, onClose }: {
+  place?: Destination | null
+  loading?: boolean
+  error?: string
+  onAdd: (place: Destination) => void
+  onClose: () => void
+}) {
+  if (!loading && !error && !place) return null
+  return <section aria-label="Chi tiết địa điểm đang chọn" className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-xl backdrop-blur max-sm:fixed max-sm:bottom-3 max-sm:left-3 max-sm:right-3 max-sm:z-30 max-sm:mt-0">
+    {loading && <div role="status" className="p-4 text-sm text-slate-600">Đang tải chi tiết địa điểm…</div>}
+    {error && <div role="alert" className="p-4 text-sm text-red-700">{error}</div>}
+    {place && <>
+      <div className="flex gap-3 p-3">
+        {place.image ? <img src={place.image} alt="" className="h-20 w-24 shrink-0 rounded-lg object-cover" /> : <div className="grid h-20 w-24 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-700"><MapPin size={25} /></div>}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0"><p className="truncate font-bold text-[#172033]">{place.name}</p><p className="mt-0.5 truncate text-xs text-slate-500">{place.region || place.city}</p></div>
+            <button type="button" className="shrink-0 rounded-md p-1 text-slate-500 hover:bg-slate-100" aria-label="Đóng chi tiết địa điểm" onClick={onClose}><X size={16} /></button>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600">
+            {place.rating !== undefined && <span className="inline-flex items-center gap-1 font-semibold text-amber-700"><Star size={13} fill="currentColor" />{place.rating.toFixed(1)}{place.reviewCount !== undefined ? ` (${place.reviewCount})` : ''}</span>}
+            {place.estimatedVisitDurationMinutes !== undefined && <span className="inline-flex items-center gap-1"><Clock3 size={13} />Khoảng {place.estimatedVisitDurationMinutes} phút</span>}
+            <span className="inline-flex items-center gap-1"><Sparkles size={13} />{place.category}</span>
+          </div>
+        </div>
+      </div>
+      {(place.description || place.openingHours || place.price > 0) && <div className="border-t border-slate-100 px-3 py-2.5 text-xs text-slate-600">
+        {place.description && <p className="line-clamp-2 leading-5">{place.description}</p>}
+        <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+          {place.openingHours && <span><strong>Giờ mở cửa:</strong> {place.openingHours}</span>}
+          {place.price > 0 && <span><strong>Giá tham khảo:</strong> {new Intl.NumberFormat('vi-VN').format(place.price)} ₫</span>}
+        </div>
+      </div>}
+      <div className="border-t border-slate-100 p-3"><button type="button" className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1E3A5F] px-3 py-2 text-sm font-semibold text-white hover:bg-[#294e7b]" onClick={() => onAdd(place)}>Thêm vào lịch trình</button></div>
+    </>}
+  </section>
+}
+
 export function ItineraryMap({
   city,
   stops,
   activeDay,
   activeStopId,
+  selectedPlaceId,
+  selectedPlace,
+  selectedPlaceLoading,
+  selectedPlaceError,
   onMapClick,
   onChoosePlaceId,
   onSelectStop,
+  onAddSelectedPlace,
+  onCloseSelectedPlace,
 }: {
   city: string
   stops: Stopover[]
   activeDay: string
   activeStopId?: string
+  selectedPlaceId?: string
+  selectedPlace?: Destination | null
+  selectedPlaceLoading?: boolean
+  selectedPlaceError?: string
   onMapClick: (point: Coordinates, customStopName?: string, customStopAddress?: string) => void
   onChoosePlaceId: (placeId: string) => void
   onSelectStop: (stopId: string) => void
+  onAddSelectedPlace: (place: Destination) => void
+  onCloseSelectedPlace: () => void
 }) {
   const token = useMapboxToken()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -46,6 +96,7 @@ export function ItineraryMap({
   const centeredOnLiveLocationRef = useRef(false)
   const fittedInitialStopsRef = useRef(false)
   const viewportTimerRef = useRef<number | null>(null)
+  const selectedFeatureIdRef = useRef<string | null>(null)
   const pendingCustomStopNameRef = useRef<string | null>(null)
   const onMapClickEvent = useEffectEvent(onMapClick)
   const onChoosePlaceIdEvent = useEffectEvent(onChoosePlaceId)
@@ -69,7 +120,7 @@ export function ItineraryMap({
   const [viewport, setViewport] = useState<Omit<MapPlaceQuery, 'categoryCodes'> | null>(null)
   const [selectedCategories, setSelectedCategories] = useState<string[]>([])
   const placeOptions = usePublicPlaceOptions()
-  const mapQuery = useMemo<MapPlaceQuery | null>(() => viewport ? { ...viewport, categoryCodes: selectedCategories } : null, [selectedCategories, viewport])
+  const mapQuery = useMemo<MapPlaceQuery | null>(() => viewport ? { ...viewport, categoryCodes: selectedCategories, view: 'card' } : null, [selectedCategories, viewport])
   const mapPlaces = useMapPlaces(mapQuery)
   const visiblePlaces = useMemo(() => mapPlaces.data?.data ?? [], [mapPlaces.data?.data])
 
@@ -105,6 +156,7 @@ export function ItineraryMap({
     setMapboxResults([])
     setMapboxSearchError('')
     setSelectedMapboxResult(result)
+    onCloseSelectedPlace()
     map.flyTo({ center: result.coordinates, zoom: 15, duration: 700 })
     searchMarkerRef.current?.remove()
     searchMarkerRef.current = new mapboxgl.Marker({ color: '#D97706' })
@@ -261,10 +313,10 @@ export function ItineraryMap({
         source: 'discovery-places',
         filter: ['has', 'point_count'],
         paint: {
-          'circle-color': '#1E3A5F',
-          'circle-radius': ['step', ['get', 'point_count'], 18, 25, 23, 75, 28],
-          'circle-stroke-width': 2,
-          'circle-stroke-color': '#ffffff',
+          'circle-color': '#6D28D9',
+          'circle-radius': ['step', ['get', 'point_count'], 23, 25, 28, 75, 33],
+          'circle-stroke-width': 4,
+          'circle-stroke-color': '#DDD6FE',
         },
       })
       map.addLayer({
@@ -272,7 +324,11 @@ export function ItineraryMap({
         type: 'symbol',
         source: 'discovery-places',
         filter: ['has', 'point_count'],
-        layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 12 },
+        layout: {
+          'text-field': ['format', ['get', 'point_count_abbreviated'], { 'font-scale': 1 }, '\nđiểm', { 'font-scale': 0.65 }],
+          'text-size': 12,
+          'text-line-height': 0.9,
+        },
         paint: { 'text-color': '#ffffff' },
       })
       map.addLayer({
@@ -281,10 +337,10 @@ export function ItineraryMap({
         source: 'discovery-places',
         filter: ['!', ['has', 'point_count']],
         paint: {
-          'circle-color': '#0F766E',
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 5, 15, 9],
-          'circle-stroke-width': 2,
-          'circle-stroke-color': '#ffffff',
+          'circle-color': ['case', ['boolean', ['feature-state', 'selected'], false], '#F59E0B', '#0F766E'],
+          'circle-radius': ['case', ['boolean', ['feature-state', 'selected'], false], 12, ['interpolate', ['linear'], ['zoom'], 9, 5, 15, 9]],
+          'circle-stroke-width': ['case', ['boolean', ['feature-state', 'selected'], false], 4, 2],
+          'circle-stroke-color': ['case', ['boolean', ['feature-state', 'selected'], false], '#7C2D12', '#ffffff'],
         },
       })
       map.addLayer({
@@ -314,7 +370,12 @@ export function ItineraryMap({
       })
       map.on('click', 'place-points', event => {
         const placeId = event.features?.[0]?.properties?.id as string | undefined
-        if (placeId) onChoosePlaceIdEvent(placeId)
+        if (placeId) {
+          setSelectedMapboxResult(null)
+          searchMarkerRef.current?.remove()
+          searchMarkerRef.current = null
+          onChoosePlaceIdEvent(placeId)
+        }
       })
       for (const layerId of ['place-clusters', 'place-points']) {
         map.on('mouseenter', layerId, () => { map.getCanvas().style.cursor = 'pointer' })
@@ -366,16 +427,40 @@ export function ItineraryMap({
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
+    const previousId = selectedFeatureIdRef.current
+    if (previousId && previousId !== selectedPlaceId) {
+      map.removeFeatureState({ source: 'discovery-places', id: previousId }, 'selected')
+    }
+    if (selectedPlaceId && visiblePlaces.some(place => place.id === selectedPlaceId)) {
+      map.setFeatureState({ source: 'discovery-places', id: selectedPlaceId }, { selected: true })
+      selectedFeatureIdRef.current = selectedPlaceId
+    } else {
+      selectedFeatureIdRef.current = null
+    }
+  }, [mapReady, selectedPlaceId, visiblePlaces])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
     stopMarkersRef.current.forEach(marker => marker.remove())
     stopMarkersRef.current = []
 
     stops.filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lng)).forEach(stop => {
+      const dayStopIndex = dayStops.findIndex(dayStop => dayStop.id === stop.id)
+      const isOtherDay = dayStopIndex === -1
       const markerElement = document.createElement('button')
       markerElement.type = 'button'
-      markerElement.className = 'itinerary-map-marker itinerary-map-marker-stop'
+      markerElement.className = [
+        'itinerary-map-marker',
+        'itinerary-map-marker-stop',
+        activeStopId === stop.id ? 'is-active' : '',
+        isOtherDay ? 'is-other-day' : '',
+      ].filter(Boolean).join(' ')
       markerElement.setAttribute('aria-label', `Điểm dừng: ${stop.name}`)
       markerElement.title = stop.name
-      markerElement.textContent = String(stops.indexOf(stop) + 1)
+      const markerLabel = document.createElement('span')
+      markerLabel.textContent = isOtherDay ? '•' : String(dayStopIndex + 1)
+      markerElement.append(markerLabel)
       markerElement.addEventListener('click', event => {
         event.stopPropagation()
         onSelectStopEvent(stop.id)
@@ -397,7 +482,7 @@ export function ItineraryMap({
         map.fitBounds(bounds, { padding: 64, maxZoom: 13, duration: 700 })
       }
     }
-  }, [stops, mapReady])
+  }, [activeStopId, dayStops, stops, mapReady])
 
   useEffect(() => {
     if (!activeStopId) return
@@ -495,9 +580,9 @@ export function ItineraryMap({
         />
         {searchQuery && <button type="button" aria-label="Xóa nội dung tìm kiếm" className="absolute right-3 top-3 rounded p-0.5 text-slate-500 hover:bg-slate-100" onClick={() => { setSearchQuery(''); setSearchOpen(true); setMapboxResults([]); setMapboxSearchError(''); setMapboxSearching(false); setSelectedMapboxResult(null); searchMarkerRef.current?.remove(); searchMarkerRef.current = null }}><X size={17} /></button>}
       </div>
-      {placeOptions.data?.categories.length ? <div aria-label="Lọc loại địa điểm" className="mt-2 flex max-w-full flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white/95 p-2 shadow-lg backdrop-blur">
-        {placeOptions.data.categories.map(category => { const active = selectedCategories.includes(category.code); return <button key={category.code} type="button" aria-pressed={active} className={'rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ' + (active ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-[#1E3A5F] hover:text-[#1E3A5F]')} onClick={() => setSelectedCategories(current => toggleCategory(current, category.code))}>{category.name}</button> })}
-        {selectedCategories.length > 0 && <button type="button" className="rounded-full px-2.5 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100" onClick={() => setSelectedCategories([])}>Xóa lọc</button>}
+      {placeOptions.data?.categories.length ? <div aria-label="Lọc loại địa điểm" className="mt-2 flex max-w-full flex-nowrap gap-1.5 overflow-x-auto rounded-xl border border-slate-200 bg-white/95 p-2 shadow-lg backdrop-blur [scrollbar-width:thin]">
+        {placeOptions.data.categories.map(category => { const active = selectedCategories.includes(category.code); return <button key={category.code} type="button" aria-pressed={active} className={'shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ' + (active ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-[#1E3A5F] hover:text-[#1E3A5F]')} onClick={() => setSelectedCategories(current => toggleCategory(current, category.code))}>{category.name}</button> })}
+        {selectedCategories.length > 0 && <button type="button" className="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100" onClick={() => setSelectedCategories([])}>Xóa lọc</button>}
       </div> : null}
       {searchOpen && searchQuery.trim() && <div id="itinerary-map-search-results" role="listbox" className="mt-2 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
         {searchResults.length > 0 && <>
@@ -520,6 +605,8 @@ export function ItineraryMap({
         </>
         <p className="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">Kết quả Mapbox chỉ dùng để xem vị trí trên bản đồ; không tự thêm vào danh mục.</p>
       </div>}
+      {!searchOpen && <PoiDetailsCard place={selectedPlace} loading={selectedPlaceLoading} error={selectedPlaceError} onAdd={onAddSelectedPlace} onClose={onCloseSelectedPlace} />}
+      {selectedMapboxResult && !selectingCustomStop && <div role="status" className="mt-2 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-xs text-slate-600 shadow-xl backdrop-blur"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate font-semibold text-slate-800">{selectedMapboxResult.name}</p><p className="truncate">{selectedMapboxResult.address}</p></div><button type="button" aria-label="Đóng địa chỉ Mapbox" className="rounded p-1 text-slate-500 hover:bg-slate-100" onClick={() => { setSelectedMapboxResult(null); searchMarkerRef.current?.remove(); searchMarkerRef.current = null }}><X size={15} /></button></div><button type="button" disabled={resolvingPermanentSearch} className="mt-2 rounded-md bg-[#1E3A5F] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#294e7b] disabled:cursor-wait disabled:opacity-60" onClick={() => void addSelectedMapboxResultAsStop()}>{resolvingPermanentSearch ? 'Đang xác nhận địa điểm…' : 'Thêm làm điểm dừng'}</button>{permanentSearchError && <><p className="mt-2 text-amber-800">{permanentSearchError}</p><button type="button" className="mt-1 font-semibold text-[#1E3A5F] hover:underline" onClick={startCustomStopPin}>Ghim thủ công và nhập thông tin</button></>}</div>}
     </div>
     <div className="absolute right-3 top-28 z-20 w-[min(20rem,calc(100%-1.5rem))]">
       {!liveTracking ? <button type="button" className="ml-auto flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white/95 px-3 text-sm font-semibold text-[#1E3A5F] shadow-lg hover:bg-white" onClick={startLiveTracking}><Navigation size={16} />Theo dõi trực tiếp</button> : <div className="rounded-xl border border-slate-200 bg-white/95 p-3 text-sm shadow-xl backdrop-blur">
@@ -534,7 +621,6 @@ export function ItineraryMap({
     {mapReady && mapPlaces.error && <div role="alert" className="absolute bottom-14 left-3 z-10 rounded-lg border border-red-200 bg-white/95 px-3 py-2 text-xs text-red-700 shadow">Không thể tải địa điểm. Hãy di chuyển bản đồ để thử lại.</div>}
     {mapError && <div role="alert" className="absolute left-4 right-16 top-[4.5rem] z-10 max-w-xl rounded-xl border border-red-200 bg-white/95 p-4 text-sm text-red-700 shadow">{mapError}</div>}
     {selectingCustomStop && <div role="status" className="absolute bottom-14 left-3 z-10 max-w-[min(90%,28rem)] rounded-lg bg-white/95 px-3 py-2 text-sm text-slate-700 shadow">Bấm vị trí muốn ghim, rồi nhập tên và địa chỉ điểm dừng.<button type="button" className="ml-2 font-semibold text-[#1E3A5F] hover:underline" onClick={() => { pendingCustomStopNameRef.current = null; setSelectingCustomStop(false) }}>Hủy</button></div>}
-    {selectedMapboxResult && !selectingCustomStop && <div role="status" className="absolute left-3 right-14 top-[4.5rem] z-20 max-w-lg rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-xs text-slate-600 shadow"><p className="truncate font-semibold text-slate-800">{selectedMapboxResult.name}</p><p className="truncate">{selectedMapboxResult.address}</p><button type="button" disabled={resolvingPermanentSearch} className="mt-2 rounded-md bg-[#1E3A5F] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#294e7b] disabled:cursor-wait disabled:opacity-60" onClick={() => void addSelectedMapboxResultAsStop()}>{resolvingPermanentSearch ? 'Đang xác nhận địa điểm…' : 'Thêm làm điểm dừng'}</button>{permanentSearchError && <><p className="mt-2 text-amber-800">{permanentSearchError}</p><button type="button" className="mt-1 font-semibold text-[#1E3A5F] hover:underline" onClick={startCustomStopPin}>Ghim thủ công và nhập thông tin</button></>}</div>}
     <div className="absolute bottom-3 left-3 z-10 rounded-lg bg-white/95 px-3 py-2 text-xs text-slate-600 shadow">Địa điểm có sẵn: chọn trên bản đồ · Địa điểm mới: tìm kiếm rồi ghim · © Mapbox</div>
   </div>
 }

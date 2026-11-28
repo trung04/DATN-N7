@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Toast } from '@/components/ui/toast'
@@ -131,10 +130,21 @@ export function TripDetailPage() {
       <ItineraryTray trip={trip} stops={stops} activities={activities} days={days} activeDay={activeDayKey} activeStopId={activeStopId} stopForm={stopForm} activityForm={activityForm} onChangeDay={setActiveDay} onAddStop={openStopForm} onEditStop={(stop, date) => { setActiveDay(date); setActivityForm(null); setStopForm(stop) }} onChangeStop={setStopForm} onSaveStop={saveStop} onCancelStop={() => setStopForm(null)} onAddActivity={addActivity} onEditActivity={setActivityForm} onChangeActivity={setActivityForm} onSaveActivity={saveActivity} onCancelActivity={() => setActivityForm(null)} onLocateStop={(stop, date) => selectStop(stop.id, date)} onDelete={setDeleteTarget} />
 
       <section className="relative min-h-[560px] min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm lg:h-full lg:min-h-0">
-        <ItineraryMap city={trip.city} stops={stops} activeDay={activeDayKey} activeStopId={activeStopId} onMapClick={handleMapClick} onChoosePlaceId={selectPlaceById} onSelectStop={selectStop} />
-        {selectedPlace.isFetching && <div role="status" className="absolute left-3 right-14 top-[4.5rem] z-20 max-w-lg rounded-xl border border-slate-200 bg-white/95 p-3 text-sm text-slate-600 shadow-lg">Đang tải chi tiết địa điểm…</div>}
-        {selectedPlace.error && <div role="alert" className="absolute left-3 right-14 top-[4.5rem] z-20 max-w-lg rounded-xl border border-red-200 bg-white/95 p-3 text-sm text-red-700 shadow-lg">{errorMessage(selectedPlace.error)}</div>}
-        {selectedPlace.data && <section aria-label="Địa điểm đang chọn" className="absolute left-3 right-14 top-[4.5rem] z-20 max-w-lg rounded-xl border border-slate-200 bg-white/95 p-3 shadow-lg backdrop-blur"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate font-semibold text-[#1E3A5F]">{selectedPlace.data.name}</p><p className="mt-0.5 truncate text-xs text-slate-500">{selectedPlace.data.region || selectedPlace.data.city}</p><Button size="sm" className="mt-2" onClick={() => { if (selectedPlace.data) openStopForm(activeDayKey, selectedPlace.data) }}><Plus size={14} />Thêm vào lịch trình · Ngày {days.indexOf(activeDayKey) + 1}</Button></div><Button type="button" size="icon" variant="ghost" className="h-7 w-7" aria-label="Đóng địa điểm đang chọn" onClick={() => setSelectedPlaceId(undefined)}><X size={15} /></Button></div></section>}
+        <ItineraryMap
+          city={trip.city}
+          stops={stops}
+          activeDay={activeDayKey}
+          activeStopId={activeStopId}
+          selectedPlaceId={selectedPlaceId}
+          selectedPlace={selectedPlace.data}
+          selectedPlaceLoading={selectedPlace.isFetching}
+          selectedPlaceError={selectedPlace.error ? errorMessage(selectedPlace.error) : undefined}
+          onMapClick={handleMapClick}
+          onChoosePlaceId={selectPlaceById}
+          onSelectStop={selectStop}
+          onAddSelectedPlace={place => openStopForm(activeDayKey, place)}
+          onCloseSelectedPlace={() => setSelectedPlaceId(undefined)}
+        />
       </section>
     </div>
 
