@@ -9,12 +9,14 @@ describe('MapPlacesRequest', () => {
       bbox: '108.12,15.95,108.30,16.15',
       zoom: '12',
       categoryCodes: 'restaurant,ATTRACTION,restaurant',
+      view: 'card',
     });
 
     await expect(validate(request)).resolves.toEqual([]);
     expect(request.bbox).toEqual([108.12, 15.95, 108.3, 16.15]);
     expect(request.zoom).toBe(12);
     expect(request.categoryCodes).toEqual(['RESTAURANT', 'ATTRACTION']);
+    expect(request.view).toBe('card');
   });
 
   it.each([
@@ -33,6 +35,16 @@ describe('MapPlacesRequest', () => {
       bbox: '108.12,15.95,108.30,16.15',
       zoom: '23',
       categoryCodes: 'restaurant!',
+    });
+
+    await expect(validate(request)).resolves.not.toEqual([]);
+  });
+
+  it('rejects an unsupported map response view', async () => {
+    const request = plainToInstance(MapPlacesRequest, {
+      bbox: '108.12,15.95,108.30,16.15',
+      zoom: '12',
+      view: 'full',
     });
 
     await expect(validate(request)).resolves.not.toEqual([]);

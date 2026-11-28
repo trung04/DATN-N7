@@ -36,6 +36,7 @@ export interface FindMapPlacesOptions {
   north: number;
   categoryCodes: readonly string[];
   limit: number;
+  includeCardDetails: boolean;
 }
 
 export interface MapPlacePointData {
@@ -45,6 +46,15 @@ export interface MapPlacePointData {
   categoryName: string | null;
   latitude: number;
   longitude: number;
+  address?: string | null;
+  city?: string | null;
+  description?: string | null;
+  averageRating?: number;
+  reviewCount?: number;
+  estimatedVisitDurationMinutes?: number | null;
+  primaryImageUrl?: string | null;
+  openingHours?: PlaceOpeningHours | null;
+  price?: (PlacePriceData & { isFree: boolean }) | null;
 }
 
 export interface MapPlaceResult {

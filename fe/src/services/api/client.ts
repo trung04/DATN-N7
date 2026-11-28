@@ -29,6 +29,7 @@ interface BackendPlace {
   address: string | null; description?: string | null; primaryImageUrl?: string | null
   tags?: string[]; latitude?: number | null; longitude?: number | null
   averageRating?: number; openingHours?: { display?: string } | null
+  reviewCount?: number; estimatedVisitDurationMinutes?: number | null
   status?: 'ACTIVE' | 'INACTIVE'
   price?: { isFree: boolean; minPrice: number; maxPrice: number; currency: string; pricingUnit?: string; description?: string | null } | null
 }
@@ -588,6 +589,7 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
         bbox: query.bbox.join(','),
         zoom: query.zoom,
         categoryCodes: [...query.categoryCodes].sort().join(',') || undefined,
+        view: query.view,
       },
       signal,
     })
@@ -600,6 +602,15 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
         categoryName: place.categoryName,
         lat: place.latitude,
         lng: place.longitude,
+        ...(place.address !== undefined ? { address: place.address } : {}),
+        ...(place.city !== undefined ? { city: place.city } : {}),
+        ...(place.description !== undefined ? { description: place.description } : {}),
+        ...(place.averageRating !== undefined ? { rating: place.averageRating } : {}),
+        ...(place.reviewCount !== undefined ? { reviewCount: place.reviewCount } : {}),
+        ...(place.estimatedVisitDurationMinutes !== undefined ? { estimatedVisitDurationMinutes: place.estimatedVisitDurationMinutes } : {}),
+        ...(place.primaryImageUrl !== undefined ? { image: place.primaryImageUrl ? apiAssetUrl(place.primaryImageUrl) : null } : {}),
+        ...(place.openingHours?.display ? { openingHours: place.openingHours.display } : {}),
+        ...(place.price ? { price: place.price.isFree ? 0 : place.price.minPrice } : {}),
       })),
     }
   },
@@ -864,6 +875,10 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
 interface BackendMapPlacePoint {
   id: string; name: string; categoryCode: string | null; categoryName: string | null
   latitude: number; longitude: number
+  address?: string | null; city?: string | null; description?: string | null
+  averageRating?: number; reviewCount?: number; estimatedVisitDurationMinutes?: number | null
+  primaryImageUrl?: string | null; openingHours?: { display?: string } | null
+  price?: BackendPlace['price']
 }
 
 interface BackendMapPlacePage { data: BackendMapPlacePoint[]; meta: MapPlacePage['meta'] }
@@ -929,6 +944,8 @@ function mapBackendPlace(place: BackendPlace): Destination {
     tags: place.tags ?? [],
     price: place.price?.isFree ? 0 : place.price?.minPrice ?? 0,
     ...(place.averageRating !== undefined ? { rating: place.averageRating } : {}),
+    ...(place.reviewCount !== undefined ? { reviewCount: place.reviewCount } : {}),
+    ...(place.estimatedVisitDurationMinutes != null ? { estimatedVisitDurationMinutes: place.estimatedVisitDurationMinutes } : {}),
     ...(place.openingHours?.display ? { openingHours: place.openingHours.display } : {}),
     ...(place.latitude != null ? { lat: place.latitude } : {}),
     ...(place.longitude != null ? { lng: place.longitude } : {}),
