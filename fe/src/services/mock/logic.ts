@@ -245,9 +245,9 @@ export const mock = {
     data.favorites[userId] = list.includes(id) ? list.filter(x => x !== id) : [...list, id]
     return data.favorites[userId]
   }),
-  recommend: async (query: string, userId?: string): Promise<TravelRecommendation[]> => {
+  recommend: async (query: string, options?: { userId?: string; usePreferences?: boolean }): Promise<TravelRecommendation[]> => {
     const data = readData()
-    const pref = data.preferences.find(p => p.userId === userId)
+    const pref = options?.usePreferences ? data.preferences.find(p => p.userId === options.userId) : undefined
     const preferenceTerms = pref ? [...pref.categories, ...pref.topics].map(item => item.name).join(' ') : ''
     const terms = (query + ' ' + preferenceTerms).toLowerCase().split(/\s+/).filter(x => x.length > 2)
     const items = [

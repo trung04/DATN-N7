@@ -747,7 +747,10 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
     return (await request<ApiFavorite[]>({ method: 'GET', url: '/users/me/favorites' })).map(favorite => favorite.targetId)
   },
   toggleMyFavorite: (targetType, targetId) => request<{ saved: boolean }>({ method: 'POST', url: '/users/me/favorites/toggle', data: { targetType, targetId } }),
-  recommend: (query, userId) => request({ method: 'POST', url: '/ai/recommendations', data: { query, userId } }),
+  recommend: (query, options) => request({ method: 'POST', url: '/ai/recommendations', data: {
+    query,
+    usePreferences: Boolean(options?.usePreferences),
+  } }),
   plan: input => request({ method: 'POST', url: '/ai/trip-planner', data: input }),
   savePlannedTrip: async (userId, result: PlannerResult) => {
     const trip = await request<BackendItinerary>({

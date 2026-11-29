@@ -952,7 +952,7 @@ export function RecommendationsPage() {
     try {
       const items = await repo.recommend(
         query + " " + extra,
-        usePreference ? user?.id : undefined,
+        { userId: user?.id, usePreferences: usePreference },
       );
       setResults(items.filter((item) => item.type !== "restaurant"));
     } catch (error) {
