@@ -70,7 +70,10 @@ th, td { padding: 13px 16px; border-bottom: 1px solid #E2E8F0; white-space: nowr
 td { font-size: 14px; }
 .itinerary-map-marker { display: grid; place-items: center; padding: 0; border: 2px solid white; border-radius: 999px; box-shadow: 0 2px 8px #0f172a55; cursor: pointer; }
 .itinerary-map-marker-place { width: 14px; height: 14px; background: #5D8BA5; }
-.itinerary-map-marker-stop { width: 34px; height: 34px; background: #1E3A5F; color: white; font-size: 13px; font-weight: 700; }
+.itinerary-map-marker-stop { width: 34px; height: 34px; background: #1E3A5F; color: white; font-size: 13px; font-weight: 700; border-radius: 50% 50% 50% 8px; transform: rotate(-45deg); transition: transform 150ms ease, background-color 150ms ease, opacity 150ms ease; }
+.itinerary-map-marker-stop.is-active { background: #C2410C; border-color: #FDE68A; box-shadow: 0 0 0 4px rgb(245 158 11 / 35%), 0 3px 10px #0f172a66; transform: rotate(-45deg) scale(1.16); }
+.itinerary-map-marker-stop.is-other-day { width: 24px; height: 24px; background: #64748B; opacity: .58; font-size: 16px; }
+.itinerary-map-marker-stop > span { transform: rotate(45deg); }
 .mapboxgl-ctrl-group { overflow: hidden; border-radius: 10px !important; box-shadow: 0 2px 8px #0f172a22 !important; }
 .mapboxgl-ctrl-attrib { font-size: 10px !important; }
 .tourist-shell { color: var(--ink); }

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError, Repository } from 'typeorm';
-import { PlaceEntity } from '../entities/place.entity';
+import { PlaceEntity, type PlaceOpeningHours } from '../entities/place.entity';
 import {
   ExternalProviderConflictException,
   InvalidPlaceCatalogValueException,
@@ -17,6 +17,7 @@ import type {
   PlaceRepository,
   PlaceSummaryData,
   MapPlacePointData,
+  PlacePriceData,
 } from '../interfaces/place.repository.interface';
 
 interface PlaceCatalogRow {
@@ -147,6 +148,53 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
   async findMapPoints(
     options: FindMapPlacesOptions,
   ): Promise<MapPlacePointData[]> {
+    const cardColumns = options.includeCardDetails
+      ? `,
+          place.address,
+          place.city,
+          place.description,
+          place.average_rating AS "averageRating",
+          place.review_count AS "reviewCount",
+          place.estimated_visit_duration_minutes AS "estimatedVisitDurationMinutes",
+          place.opening_times AS "openingHours",
+          primary_image."primaryImageUrl",
+          reference_price.price`
+      : '';
+    const cardJoins = options.includeCardDetails
+      ? `
+        LEFT JOIN LATERAL (
+          SELECT CASE
+            WHEN image.storage_provider = 'MINIO' AND image.object_key LIKE 'places/%'
+            THEN '/api/v1/places/' || place.id || '/images/' || image.id || '/file'
+            ELSE image.image_url
+          END AS "primaryImageUrl"
+          FROM place_images place_image
+          INNER JOIN images image
+            ON image.id = place_image.image_id AND image.deleted_at IS NULL
+          WHERE place_image.place_id = place.id AND place_image.deleted_at IS NULL
+          ORDER BY place_image.image_order, place_image.id
+          LIMIT 1
+        ) primary_image ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT jsonb_build_object(
+            'isFree', candidate.min_price = 0 AND candidate.max_price = 0,
+            'minPrice', candidate.min_price,
+            'maxPrice', candidate.max_price,
+            'currency', candidate.currency,
+            'pricingUnit', candidate.pricing_unit,
+            'description', candidate.description
+          ) AS price
+          FROM reference_prices candidate
+          WHERE candidate.place_id = place.id
+            AND candidate.deleted_at IS NULL
+            AND (candidate.valid_from IS NULL OR candidate.valid_from <= CURRENT_DATE)
+            AND (candidate.valid_until IS NULL OR candidate.valid_until >= CURRENT_DATE)
+          ORDER BY CASE WHEN candidate.cost_type = 'ADMISSION' THEN 0 ELSE 1 END,
+                   candidate.valid_from DESC NULLS LAST,
+                   candidate.id
+          LIMIT 1
+        ) reference_price ON TRUE`
+      : '';
     const rows = (await this.repository.query(
       `
         SELECT
@@ -156,6 +204,7 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
           category.name AS "categoryName",
           place.latitude,
           place.longitude
+          ${cardColumns}
         FROM places place
         LEFT JOIN LATERAL (
           SELECT candidate.code, candidate.name
@@ -168,6 +217,7 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
           ORDER BY mapping.created_at, candidate.code
           LIMIT 1
         ) category ON TRUE
+        ${cardJoins}
         WHERE place.deleted_at IS NULL
           AND place.status = 'ACTIVE'
           AND place.location IS NOT NULL
@@ -208,6 +258,15 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
       categoryName: string | null;
       latitude: string | number;
       longitude: string | number;
+      address?: string | null;
+      city?: string | null;
+      description?: string | null;
+      averageRating?: string | number;
+      reviewCount?: number;
+      estimatedVisitDurationMinutes?: number | null;
+      primaryImageUrl?: string | null;
+      openingHours?: PlaceOpeningHours | null;
+      price?: (PlacePriceData & { isFree: boolean }) | null;
     }>;
 
     return rows.map((row) => ({
@@ -217,6 +276,19 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
       categoryName: row.categoryName,
       latitude: Number(row.latitude),
       longitude: Number(row.longitude),
+      ...(options.includeCardDetails
+        ? {
+            address: row.address ?? null,
+            city: row.city ?? null,
+            description: row.description ?? null,
+            averageRating: Number(row.averageRating ?? 0),
+            reviewCount: row.reviewCount ?? 0,
+            estimatedVisitDurationMinutes: row.estimatedVisitDurationMinutes ?? null,
+            primaryImageUrl: row.primaryImageUrl ?? null,
+            openingHours: row.openingHours ?? null,
+            price: row.price ?? null,
+          }
+        : {}),
     }));
   }
 

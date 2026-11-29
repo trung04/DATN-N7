@@ -4,6 +4,7 @@ import { isMock, repo } from '@/services'
 import { useSession } from '@/stores/session'
 import type { Booking, Destination, MapPlaceQuery, Payment, PreferenceOptions, Refund, TravelPreference } from '@/types/domain'
 import type { PublicPlacePage, PublicPlaceQuery } from '@/services/api/client'
+import { loadMapPois } from '@/lib/mapbox-pois'
 
 async function mockPublicPlaces(query: PublicPlaceQuery): Promise<PublicPlacePage<Destination>> {
   const catalog = await repo.publicData()
@@ -53,14 +54,14 @@ export function usePublicPlace(placeId: string | undefined) {
     enabled: Boolean(placeId),
   })
 }
-export function useMapPlaces(query: MapPlaceQuery | null) {
+export function useMapPois(query: MapPlaceQuery | null, mapboxToken: string | undefined) {
   return useQuery({
-    queryKey: ['map-places', query],
+    queryKey: ['map-pois', query],
     queryFn: ({ signal }) => {
-      if (!query) throw new Error('Map viewport is required')
-      return api.mapPlaces(query, signal)
+      if (!query || !mapboxToken) throw new Error('Map viewport and Mapbox token are required')
+      return loadMapPois(query, mapboxToken, signal, () => api.mapPlaces(query, signal))
     },
-    enabled: !isMock && Boolean(query),
+    enabled: !isMock && Boolean(query && mapboxToken),
     placeholderData: previous => previous,
     staleTime: 30_000,
   })

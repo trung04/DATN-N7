@@ -2,6 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsEnum,
   IsInt,
   Matches,
   Max,
@@ -10,6 +11,11 @@ import {
   ValidatorConstraint,
   type ValidatorConstraintInterface,
 } from 'class-validator';
+
+export enum MapPlacesView {
+  MARKER = 'marker',
+  CARD = 'card',
+}
 
 const parseBbox = ({ value }: { value: unknown }): unknown => {
   if (Array.isArray(value)) return value.map(Number);
@@ -67,4 +73,7 @@ export class MapPlacesRequest {
   @ArrayMaxSize(10)
   @Matches(/^[A-Z0-9_-]{1,50}$/, { each: true })
   categoryCodes: string[] = [];
+
+  @IsEnum(MapPlacesView)
+  view: MapPlacesView = MapPlacesView.MARKER;
 }

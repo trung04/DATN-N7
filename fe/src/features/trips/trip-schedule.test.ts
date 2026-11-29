@@ -17,6 +17,10 @@ describe('trip schedule', () => {
     expect(validateActivitySchedule(stop, { ...activity, id: '', start: '2026-11-20T09:30', end: '2026-11-20T10:30' }, [activity])).toContain('trùng thời gian')
   })
 
+  it('rejects a negative activity cost', () => {
+    expect(validateActivitySchedule(stop, { ...activity, cost: -1 }, [])).toContain('không âm')
+  })
+
   it('accepts a custom Mapbox stop with a name and coordinates', () => {
     expect(validateStopSchedule(trip, { ...stop, id: '', placeId: undefined, name: 'Quán cà phê', lat: 16.06, lng: 108.22 }, [])).toBeNull()
   })

@@ -4,7 +4,7 @@ import type { ImageStorage } from '../../media/image-storage.interface';
 import { normalizeLodgingImage, type UploadedLodgingImage } from '../../media/normalize-lodging-image';
 import { CreatePlaceRequest } from '../dtos/requests/create-place.request';
 import { ListPlacesRequest } from '../dtos/requests/list-places.request';
-import { MapPlacesRequest } from '../dtos/requests/map-places.request';
+import { MapPlacesRequest, MapPlacesView } from '../dtos/requests/map-places.request';
 import { UpdatePlaceRequest } from '../dtos/requests/update-place.request';
 import { PlaceEntity, PlaceSourceType } from '../entities/place.entity';
 import { InvalidPlaceImageException, PlaceImageNotFoundException } from '../exceptions/place-image.exceptions';
@@ -120,6 +120,7 @@ export class PlacesService {
       north,
       categoryCodes: input.categoryCodes,
       limit: limit + 1,
+      includeCardDetails: input.view === MapPlacesView.CARD,
     });
     return {
       items: points.slice(0, limit),

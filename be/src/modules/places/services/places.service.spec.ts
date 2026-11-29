@@ -268,7 +268,26 @@ describe('PlacesService', () => {
       north: 16.15,
       categoryCodes: ['ATTRACTION', 'RESTAURANT'],
       limit: limit + 1,
+      includeCardDetails: false,
     });
+  });
+
+  it('requests card details for a card viewport without changing its point budget', async () => {
+    repository.findMapPoints.mockResolvedValue([]);
+
+    await service.findMapPoints(
+      Object.assign(new MapPlacesRequest(), {
+        bbox: [108.12, 15.95, 108.3, 16.15] as [number, number, number, number],
+        zoom: 12,
+        categoryCodes: [],
+        view: 'card',
+      }),
+    );
+
+    expect(repository.findMapPoints).toHaveBeenCalledWith(expect.objectContaining({
+      limit: 121,
+      includeCardDetails: true,
+    }));
   });
 
   it('returns only the zoom budget and marks a truncated viewport', async () => {

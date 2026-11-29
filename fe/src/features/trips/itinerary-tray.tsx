@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, Clock3, LocateFixed, MapPin, Pencil, Plus, Route, Trash2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clock3, LocateFixed, MapPin, Pencil, Plus, Route, Trash2, WalletCards, X } from 'lucide-react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { EmptyState, FormField } from '@/components/common'
 import { currency, day } from '@/lib/utils'
 import type { Itinerary, Stopover, TravelActivity } from '@/types/domain'
 import { intervalOverlapsDay, stopOverlapsDay } from './trip-schedule'
+import { activityCostInputValue, itineraryCostSummary, parseActivityCostInput } from './itinerary-cost'
 
 export type DeleteTarget = { kind: 'stop' | 'activity'; id: string; stopId?: string }
 
@@ -40,7 +41,7 @@ export function ItineraryTray({ trip, stops, activities, days, activeDay, active
   const activityCount = activities.filter(activity => stops.some(stop => stop.id === activity.stopId)).length
 
   return <aside className="flex min-h-[560px] min-w-0 flex-col overflow-hidden rounded-2xl border border-[#C5C5D3] bg-[#FAF8FF] shadow-sm lg:h-full lg:min-h-0">
-    {editorOpen ? <EditorHeader title={stopForm ? (stopForm.id ? 'Sửa điểm dừng' : 'Thêm điểm dừng') : 'Thêm hoạt động'} subtitle={`Ngày ${Math.max(0, days.indexOf(stopForm?.start.slice(0, 10) ?? activityFormDay ?? activeDay)) + 1} · ${trip.name}`} onClose={stopForm ? onCancelStop : onCancelActivity} /> : <TrayHeader trip={trip} stops={stops.length} activities={activityCount} />}
+    {editorOpen ? <EditorHeader title={stopForm ? (stopForm.id ? 'Sửa điểm dừng' : 'Thêm điểm dừng') : 'Thêm hoạt động'} subtitle={`Ngày ${Math.max(0, days.indexOf(stopForm?.start.slice(0, 10) ?? activityFormDay ?? activeDay)) + 1} · ${trip.name}`} onClose={stopForm ? onCancelStop : onCancelActivity} /> : <TrayHeader trip={trip} stops={stops} activities={activities} activityCount={activityCount} />}
 
     {!editorOpen && <DayTabs days={days} activeDay={activeDay} stops={stops} onChange={onChangeDay} />}
 
@@ -82,11 +83,17 @@ export function ItineraryTray({ trip, stops, activities, days, activeDay, active
   </aside>
 }
 
-function TrayHeader({ trip, stops, activities }: { trip: Itinerary; stops: number; activities: number }) {
+function TrayHeader({ trip, stops, activities, activityCount }: { trip: Itinerary; stops: Stopover[]; activities: TravelActivity[]; activityCount: number }) {
+  const costs = itineraryCostSummary(trip.budget, stops, activities)
+  const overBudget = costs.overBudget > 0
   return <header className="shrink-0 border-b border-[#DAE2FD] bg-white p-3">
     <div className="flex items-start justify-between gap-2"><div className="min-w-0"><Link className="text-xs font-semibold text-[#4059AA] hover:underline" to="/trips">← Chuyến đi của tôi</Link><h1 className="mt-1 flex items-center gap-2 truncate text-lg font-bold text-[#131B2E]"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />{trip.name}</h1></div><Button asChild size="icon" variant="ghost" className="h-8 w-8"><Link to={`/trips/${trip.id}/edit`} aria-label="Sửa thông tin chuyến đi" title="Sửa chuyến đi"><Pencil size={15} /></Link></Button></div>
     <p className="mt-1 truncate text-xs text-[#444651]">{trip.city} · {day(trip.startDate)}–{day(trip.endDate)}</p>
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-[#F2F3FF] px-2.5 py-2 text-xs text-[#00236F]"><span><MapPin className="inline" size={12} /> {stops} điểm</span><span><Route className="inline" size={12} /> {activities} hoạt động</span><span>{trip.adults} NL · {trip.children} TE</span><span>— km</span></div>
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-[#F2F3FF] px-2.5 py-2 text-xs text-[#00236F]"><span><MapPin className="inline" size={12} /> {stops.length} điểm</span><span><Route className="inline" size={12} /> {activityCount} hoạt động</span><span>{trip.adults} NL · {trip.children} TE</span><span>— km</span></div>
+    <div className={'mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ' + (overBudget ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900')}>
+      <span className="inline-flex items-center gap-1.5"><WalletCards size={14} /><span>Đã chi <strong>{currency(costs.spent)}</strong></span></span>
+      <span className={'rounded-md px-2 py-1 font-bold ' + (overBudget ? 'bg-red-100 text-red-800' : 'bg-white text-emerald-800 shadow-sm')}>{overBudget ? `Vượt ${currency(costs.overBudget)}` : `Còn lại ${currency(costs.remaining)}`}</span>
+    </div>
   </header>
 }
 
@@ -109,7 +116,7 @@ function StopEditor({ value, onChange, onSave, onCancel }: { value: Stopover; on
 }
 
 function ActivityEditor({ value, onChange, onSave, onCancel, panel = false }: { value: TravelActivity; onChange: (value: TravelActivity) => void; onSave: () => Promise<void>; onCancel: () => void; panel?: boolean }) {
-  return <form className={panel ? 'flex min-h-0 flex-1 flex-col overflow-hidden bg-white' : 'grid gap-3 rounded-lg border border-[#DAE2FD] bg-white p-3'} onSubmit={event => { event.preventDefault(); void onSave() }}><div className={panel ? 'grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-4' : 'contents'}><FormField label="Tên hoạt động"><input required value={value.name} onChange={event => onChange({ ...value, name: event.target.value })} /></FormField><div className="grid min-w-0 grid-cols-2 gap-2"><FormField label="Bắt đầu"><input className="min-w-0" required type="datetime-local" value={value.start} onChange={event => onChange({ ...value, start: event.target.value })} /></FormField><FormField label="Kết thúc"><input className="min-w-0" required type="datetime-local" value={value.end} onChange={event => onChange({ ...value, end: event.target.value })} /></FormField></div><FormField label="Chi phí"><input type="number" min="0" value={value.cost} onChange={event => onChange({ ...value, cost: Number(event.target.value) })} /></FormField><FormField label="Ghi chú"><textarea className="min-h-20" value={value.note} onChange={event => onChange({ ...value, note: event.target.value })} /></FormField></div><div className={panel ? 'flex shrink-0 justify-end gap-2 border-t border-[#DAE2FD] p-3' : 'flex justify-end gap-2'}><Button type="button" size="sm" variant="secondary" onClick={onCancel}>Hủy</Button><Button size="sm">{value.id ? 'Lưu thay đổi' : 'Thêm hoạt động'}</Button></div></form>
+  return <form className={panel ? 'flex min-h-0 flex-1 flex-col overflow-hidden bg-white' : 'grid gap-3 rounded-lg border border-[#DAE2FD] bg-white p-3'} onSubmit={event => { event.preventDefault(); void onSave() }}><div className={panel ? 'grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-4' : 'contents'}><FormField label="Tên hoạt động"><input required value={value.name} onChange={event => onChange({ ...value, name: event.target.value })} /></FormField><div className="grid min-w-0 grid-cols-2 gap-2"><FormField label="Bắt đầu"><input className="min-w-0" required type="datetime-local" value={value.start} onChange={event => onChange({ ...value, start: event.target.value })} /></FormField><FormField label="Kết thúc"><input className="min-w-0" required type="datetime-local" value={value.end} onChange={event => onChange({ ...value, end: event.target.value })} /></FormField></div><FormField label="Chi phí (VND)"><input type="text" inputMode="numeric" pattern="[0-9]*" placeholder="0" value={activityCostInputValue(value.cost)} onChange={event => onChange({ ...value, cost: parseActivityCostInput(event.target.value) })} /></FormField><FormField label="Ghi chú"><textarea className="min-h-20" value={value.note} onChange={event => onChange({ ...value, note: event.target.value })} /></FormField></div><div className={panel ? 'flex shrink-0 justify-end gap-2 border-t border-[#DAE2FD] p-3' : 'flex justify-end gap-2'}><Button type="button" size="sm" variant="secondary" onClick={onCancel}>Hủy</Button><Button size="sm">{value.id ? 'Lưu thay đổi' : 'Thêm hoạt động'}</Button></div></form>
 }
 
 function TimeRange({ start, end, compact = false, activeDay }: { start: string; end: string; compact?: boolean; activeDay?: string }) {
