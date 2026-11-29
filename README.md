@@ -78,7 +78,7 @@ docker compose logs --tail 50 minio
 
 AI PostgreSQL lưu catalog mirror, interaction, recommendation history, conversation và trip preview. Qdrant chính: `documents_bge_m3` / `dense`; ảnh: `tourism_images_clip_v1`. Route cache vẫn là file riêng tạm thời cho tới khi đổi routing provider. Dữ liệu, cache model và khóa không được đưa vào Git.
 
-Dữ liệu SQLite/Qdrant cũ phải được snapshot và audit trước khi migration. Chạy `ai/scripts/audit_legacy_store.py` ở chế độ read-only; `migrate_sqlite_to_postgres.py` mặc định chỉ dry-run và chỉ ghi khi truyền `--apply`. Không bật `--reuse-place-vectors` nếu chưa xác nhận model, dimension, document version và content hash.
+Dữ liệu SQLite/Qdrant cũ phải được snapshot và audit trước khi migration. Chạy `ai/scripts/audit_legacy_store.py` ở chế độ read-only; `reconcile_seed_catalog.py` tạo mapping từ ID seed sang Web UUID; `migrate_sqlite_to_postgres.py` mặc định chỉ dry-run và chỉ ghi khi truyền `--apply`. Không bật `--reuse-place-vectors` nếu chưa xác nhận model, dimension, document version và content hash. Sau import, `rebuild_qdrant_from_postgres.py` tạo collection bằng Web UUID và chỉ đánh dấu indexed sau khi đối chiếu đủ point ID.
 
 ```powershell
 docker compose --env-file ai/.env -f ai/compose.ai.yml logs --tail 100 ai

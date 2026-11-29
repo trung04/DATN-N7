@@ -34,6 +34,11 @@ Mã AI nằm trong `ai/`, cùng một Git với `be/` và `fe/`. Chạy Docker t
 
 Remote AI deployment dùng AI PostgreSQL riêng cho catalog mirror và AI state, Qdrant cho vector index, model cache ở `/root/.cache/huggingface`. SQLite vẫn được hỗ trợ cho test/local legacy migration nhưng không còn là production path của `ai/compose.ai.yml`. PostgreSQL của backend là kho nghiệp vụ riêng và không được AI kết nối trực tiếp.
 
+Seed cũ có ID khác Web UUID phải đi qua reconciliation một-một trước khi import;
+không restore snapshot Qdrant cũ làm collection production. Quy trình canonical
+mapping, PostgreSQL import và Qdrant rebuild nằm trong
+[REMOTE_DEPLOYMENT.md](REMOTE_DEPLOYMENT.md#legacy-data).
+
 Collection chính `documents_bge_m3` / `dense`, vector factual `facts-v2`. CLIP dùng `tourism_images_clip_v1`. Sparse được giữ theo thiết kế collection nhưng Recommendation hiện dùng dense. Xem [Recommendation](#recommendation) để biết công thức, giới hạn dữ liệu và cách đánh giá.
 
 ## Import và kiểm thử

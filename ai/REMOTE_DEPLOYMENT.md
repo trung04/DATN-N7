@@ -58,5 +58,33 @@ Required follow-up before treating remote indexing as automatic:
 
 Do not mount or mutate the old SQLite/Qdrant volumes during the initial deploy.
 Audit a snapshot first. Reuse vectors only when model, dimension, document
-version and content hash match. The migration tooling is prepared separately;
-cutover waits for the legacy data handoff.
+version and content hash match.
+
+For a seed whose source IDs differ from the UUIDs in Web PostgreSQL, first build
+a read-only, one-to-one canonical mapping. The reconciliation command defaults
+to a dry run and refuses unresolved or many-to-one matches:
+
+```powershell
+python scripts/reconcile_seed_catalog.py C:\path\seed.zip `
+  --web-env-file ..\.env --output data\import\catalog-id-map.json
+# Repeat with --apply only after reviewing the counts.
+```
+
+Import the copied SQLite snapshot with canonical Web UUIDs. Keep imported rows
+pending until Qdrant has been rebuilt and reconciled:
+
+```powershell
+docker compose --env-file .env -f compose.ai.yml run --rm -T `
+  -v "${PWD}\data\import:/import:ro" ai `
+  python -m scripts.migrate_sqlite_to_postgres `
+  /import/ai-seed/seed-data/recommendation.sqlite3 `
+  --place-id-map /import/catalog-id-map.json --reuse-place-vectors `
+  --mark-pending-index --batch-size 250 --apply
+
+docker compose --env-file .env -f compose.ai.yml run --rm -T ai `
+  python -m scripts.rebuild_qdrant_from_postgres --batch-size 100
+```
+
+The Qdrant rebuild reuses audited vectors, generates point IDs from canonical
+Web UUIDs, verifies the complete point-ID set, and only then marks PostgreSQL
+rows indexed. It does not re-embed unchanged documents.
