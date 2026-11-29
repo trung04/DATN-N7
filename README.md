@@ -1,6 +1,6 @@
 # DATN-N7 — Tourism App
 
-Monorepo gồm `be/` (NestJS), `fe/` (React + TypeScript) và `ai/` (FastAPI: search, Recommendation, CLIP, trip planner). Một Git và một Docker Compose ở gốc; mỗi dịch vụ chạy container riêng.
+Monorepo gồm `be/` (NestJS), `fe/` (React + TypeScript) và `ai/` (FastAPI: search, Recommendation, CLIP, trip planner). Web stack và AI stack được deploy độc lập; backend là client duy nhất gọi AI qua API riêng.
 
 ## Khởi chạy
 
@@ -8,8 +8,8 @@ Cần Docker Desktop. Từ thư mục gốc:
 
 ```powershell
 Copy-Item .env.example .env
-# Sửa mật khẩu PostgreSQL, AI_SERVICE_API_KEY và MINIO_ROOT_PASSWORD trong .env.
-docker compose up -d --build
+# Sửa mật khẩu PostgreSQL, AI_BASE_URL, AI_API_KEY và MINIO_ROOT_PASSWORD trong .env.
+docker compose -f compose.yml -f compose.web.remote-ai.yml up -d --build
 docker compose ps
 ```
 
@@ -18,37 +18,37 @@ Nếu đã có `.env` được cấu hình thì giữ nguyên, không sao chép 
 | Dịch vụ | Địa chỉ |
 | --- | --- |
 | Frontend | http://localhost:8080 |
-| AI demo | http://localhost:9000/demo |
-| AI Swagger | http://localhost:9000/docs |
-| AI readiness | http://localhost:9000/ready |
+| AI API | Private URL đặt trong `AI_BASE_URL` |
 | Backend API | http://localhost:3000/api/v1 |
 | Backend Swagger | http://localhost:3000/api/docs |
-| Qdrant | http://qdrant:6333 trong mạng Compose AI local |
 | MinIO Console | http://localhost:9001 |
 | MinIO S3 API | http://localhost:9002 |
 
 Backend NestJS từ `dev` đã có API nghiệp vụ, Swagger, đăng nhập mật khẩu/Google, session xoay vòng trên Redis và phân quyền theo vai trò/chủ sở hữu. Các module bao gồm địa điểm, khách sạn, phòng, tiện ích, người dùng, chủ khách sạn, lịch trình, điểm dừng, hoạt động, chính sách hủy và booking. Xem [backend README](be/README.md) cho hợp đồng API chi tiết.
 
-### Tích hợp AI trên máy local
+### AI server riêng
 
-Từ thư mục gốc, tạo `.env` từ `.env.example` và `be/.env` từ `be/.env.example` nếu các file này chưa có. Đặt `AI_SERVICE_API_KEY` thành khóa nội bộ ngẫu nhiên trong root `.env`. Nếu địa điểm hoặc model cần nhiều thời gian, tăng `AI_TIMEOUT_MS` trong root `.env` lên `90000` (tối đa `120000`).
+Web Compose không chạy FastAPI hoặc Qdrant và không phụ thuộc việc máy AI đang bật. Đặt private HTTPS/Tailscale endpoint trong `AI_BASE_URL`; `AI_API_KEY` phải trùng `RECOMMENDATION_API_KEY` trên máy AI. Nếu model cần nhiều thời gian, dùng `AI_TIMEOUT_MS=90000` (tối đa `120000`).
+
+Trên máy AI, tạo `ai/.env` từ template và chạy:
 
 ```powershell
-docker compose -f compose.yml -f compose.ai.local.yml up -d --build
-Invoke-RestMethod http://localhost:9000/ready
+docker compose --env-file ai/.env -f ai/compose.ai.yml up -d --build
+docker compose --env-file ai/.env -f ai/compose.ai.yml ps
+Invoke-RestMethod http://localhost:9002/ready
 # Sau khi database local đã có danh mục địa điểm.
-python ai/scripts/sync_application_catalog.py --city "Đà Nẵng"
+python ai/scripts/sync_application_catalog.py --ai http://127.0.0.1:9002 --city "Đà Nẵng"
 ```
 
-File Compose bổ sung chạy FastAPI và Qdrant cạnh backend. NestJS gọi `http://ai:9000` và gửi khóa từ cấu hình server. Khi chạy FastAPI và backend trực tiếp trên host, đặt `AI_BASE_URL` theo cổng FastAPI và `AI_API_KEY` trùng `RECOMMENDATION_API_KEY`. Nếu đổi cổng Docker, truyền `--backend` và `--ai` tương ứng cho lệnh đồng bộ.
+AI Compose chạy FastAPI, AI PostgreSQL và Qdrant trên cùng private network. Chỉ cổng FastAPI bind loopback theo mặc định để một private tunnel/Tailscale Serve publish. Xem [hướng dẫn remote deployment](ai/REMOTE_DEPLOYMENT.md). `compose.ai.local.yml` chỉ còn là compatibility overlay trong quá trình chuyển đổi.
 
 Đăng nhập bằng tài khoản du khách để thử **Gợi ý du lịch** và **Trợ lý lập lịch trình**. Gợi ý có thể dùng sở thích đã lưu nếu người dùng bật lựa chọn này. Trợ lý tạo bản nháp theo danh mục có cùng UUID với ứng dụng và dùng luồng lưu lịch trình hiện có khi bấm **Lưu lịch trình**. Lịch có thể dùng tuyến ước tính khi ORS chưa cấu hình và sẽ hiển thị cảnh báo. API bản nháp hiện chưa có giá, nên giao diện hiển thị ngân sách đã nhập và tình trạng chưa có ước tính chi phí.
 
-Lần chạy FastAPI đầu tiên cần tải model BGE-M3. Readiness chỉ xác nhận dịch vụ và vector store. Đồng bộ thành công và đủ số điểm có tọa độ mới tạo được lịch. Với lỗi dịch vụ, kiểm tra `docker compose -f compose.yml -f compose.ai.local.yml logs ai backend` và trạng thái đồng bộ danh mục.
+Lần chạy FastAPI đầu tiên cần tải model BGE-M3. Readiness xác nhận AI PostgreSQL và Qdrant; không gọi dịch vụ sinh nội dung. Đồng bộ thành công và đủ số điểm có tọa độ mới tạo được lịch. Automatic polling/outbox chưa thuộc thay đổi này; phải chạy đồng bộ explicit cho đến khi follow-up đó được triển khai.
 
 ## Database and Redis configuration
 
-Backend dùng PostgreSQL/PostGIS của Compose và Redis; AI vẫn có catalog riêng. TypeORM tắt `synchronize` và không tự chạy migration. Sau khi cấu hình database, kiểm tra và chạy migration đã review từ thư mục `be/` bằng `npm run migration:show` và `npm run migration:run`. Không chạy migration lên dữ liệu cần giữ nếu chưa có backup.
+Backend dùng Web PostgreSQL/PostGIS và Redis. Máy AI dùng một PostgreSQL riêng cho catalog mirror/AI state và Qdrant cho vector index. Hai PostgreSQL không dùng chung credential hay schema. TypeORM tắt `synchronize`; AI PostgreSQL áp dụng các migration versioned trong `ai/migrations/` khi AI khởi động.
 
 Chạy backend trên host: dùng Node.js 24, tạo `be/.env` theo `be/.env.example`, khởi động hạ tầng bằng `docker compose up -d postgres redis`, rồi chạy `npm ci` và `npm run start:dev` trong `be/`. Trong Compose hiện tại backend và frontend chạy image production và đều được bật mặc định.
 
@@ -76,28 +76,17 @@ docker compose ps minio
 docker compose logs --tail 50 minio
 ```
 
-AI dùng SQLite riêng tại `/app/data/recommendation.sqlite3`, không tự chuyển sang PostgreSQL của backend. Qdrant chính: `documents_bge_m3` / `dense`; ảnh: `tourism_images_clip_v1`. Dữ liệu, cache model và khóa không được đưa vào Git.
+AI PostgreSQL lưu catalog mirror, interaction, recommendation history, conversation và trip preview. Qdrant chính: `documents_bge_m3` / `dense`; ảnh: `tourism_images_clip_v1`. Route cache vẫn là file riêng tạm thời cho tới khi đổi routing provider. Dữ liệu, cache model và khóa không được đưa vào Git.
 
-Trên máy đang tích hợp, root `.env` dùng lại volume cũ:
-
-```dotenv
-AI_VOLUMES_EXTERNAL=true
-AI_DATA_VOLUME_NAME=newfolder5_recommendation-data
-QDRANT_DATA_VOLUME_NAME=newfolder5_qdrant-data
-HF_CACHE_VOLUME_NAME=embedding-cache
-```
-
-Phải dừng Qdrant cũ trước khi chạy Qdrant mới dùng chung volume. Không chạy hai Qdrant cùng một thư mục lưu trữ. Giữ backup SQLite/Qdrant trước khi thay đổi dữ liệu.
-
-Máy mới dùng mặc định `AI_VOLUMES_EXTERNAL=false` từ template: Compose tạo volume riêng, chưa có dữ liệu. Import Excel đã làm sạch theo [AI README](ai/README.md). Lần đầu tải model có thể lâu. Không dùng `docker compose down -v` nếu cần giữ dữ liệu.
+Dữ liệu SQLite/Qdrant cũ phải được snapshot và audit trước khi migration. Chạy `ai/scripts/audit_legacy_store.py` ở chế độ read-only; `migrate_sqlite_to_postgres.py` mặc định chỉ dry-run và chỉ ghi khi truyền `--apply`. Không bật `--reuse-place-vectors` nếu chưa xác nhận model, dimension, document version và content hash.
 
 ```powershell
-docker compose logs --tail 100 ai backend
-docker compose restart ai
-docker compose down
+docker compose --env-file ai/.env -f ai/compose.ai.yml logs --tail 100 ai
+docker compose --env-file ai/.env -f ai/compose.ai.yml restart ai
+docker compose --env-file ai/.env -f ai/compose.ai.yml down
 ```
 
-Sau khi sửa mã, chạy lại `docker compose up -d --build`; cấu hình không bật reload hoặc mount source.
+Không dùng `down -v` nếu cần giữ AI PostgreSQL, Qdrant, cache tuyến hoặc model cache.
 
 ## Phát triển
 

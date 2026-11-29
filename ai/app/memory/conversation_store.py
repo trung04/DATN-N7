@@ -5,8 +5,9 @@ from app.core.exceptions import NotFound
 class ConversationStore:
     def __init__(self,store):
         self.store=store
-        with store.connection() as db:
-            db.execute("CREATE TABLE IF NOT EXISTS trip_conversations (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, data TEXT NOT NULL)")
+        if not getattr(store,"manages_schema",False):
+            with store.connection() as db:
+                db.execute("CREATE TABLE IF NOT EXISTS trip_conversations (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, data TEXT NOT NULL)")
     def get(self, conversation_id, user_id):
         if not conversation_id:
             return {"conversation_id":str(uuid.uuid4()),"draft":{},"messages":[],"trip_id":None}

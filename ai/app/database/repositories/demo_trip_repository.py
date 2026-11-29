@@ -9,9 +9,10 @@ from .trip_draft_repository import TripDraftRepository
 class DemoTripRepository:
     def __init__(self,store):
         self.store=store
-        with store.connection() as db:
-            db.execute('CREATE TABLE IF NOT EXISTS demo_saved_trips(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,version INTEGER NOT NULL,draft_id TEXT NOT NULL,draft_version INTEGER NOT NULL,data TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(user_id,draft_id))')
-            db.execute('CREATE INDEX IF NOT EXISTS demo_trips_owner ON demo_saved_trips(user_id,updated_at)')
+        if not getattr(store,"manages_schema",False):
+            with store.connection() as db:
+                db.execute('CREATE TABLE IF NOT EXISTS demo_saved_trips(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,version INTEGER NOT NULL,draft_id TEXT NOT NULL,draft_version INTEGER NOT NULL,data TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(user_id,draft_id))')
+                db.execute('CREATE INDEX IF NOT EXISTS demo_trips_owner ON demo_saved_trips(user_id,updated_at)')
     def get(self,trip_id,user_id):
         with self.store.connection() as db:row=db.execute('SELECT data FROM demo_saved_trips WHERE id=? AND user_id=?',(trip_id,user_id)).fetchone()
         if not row:raise NotFound('Không tìm thấy lịch AI demo của người dùng')

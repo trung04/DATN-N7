@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
 import { TravelAiException } from '../../exceptions/travel-ai.exceptions';
 import type {
   PlaceSearchInput,
@@ -83,6 +84,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
       userId ? timeoutMs : Math.min(timeoutMs, searchTimeoutMs),
     );
     const startedAt = Date.now();
+    const requestId = randomUUID();
     let status: number | undefined;
 
     if (
@@ -100,7 +102,11 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
         method: 'POST',
         redirect: 'error',
         signal,
-        headers: { 'Content-Type': 'application/json', 'X-API-Key': key },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-API-Key': key,
+          'X-Request-ID': requestId,
+        },
         body: JSON.stringify(body),
       });
       status = response.status;
@@ -124,6 +130,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
         path,
         status,
         durationMs: Date.now() - startedAt,
+        requestId,
         code: failure.code,
       });
       throw failure;

@@ -35,8 +35,14 @@ def health(request: Request):
 
 @router.get("/ready")
 def ready(request: Request):
-    try:request.app.state.qdrant.get_collections()
-    except Exception:raise HTTPException(503,"Qdrant chưa sẵn sàng; recommendation có thể dùng local fallback")
+    try:
+        request.app.state.store.ping()
+    except Exception:
+        raise HTTPException(503, "AI database chưa sẵn sàng") from None
+    try:
+        request.app.state.qdrant.get_collections()
+    except Exception:
+        raise HTTPException(503, "Qdrant chưa sẵn sàng") from None
     return {"status":"ready","pending_index":request.app.state.recommendation.status()["pending_index"]}
 
 @router.get("/qdrant/collection-info")
