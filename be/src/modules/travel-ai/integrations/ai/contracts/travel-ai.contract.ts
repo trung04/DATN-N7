@@ -68,6 +68,25 @@ function number(value: unknown): number {
   return value;
 }
 
+function boolean(value: unknown): boolean {
+  if (typeof value !== 'boolean') invalid();
+  return value;
+}
+
+function chatMessageSource(
+  value: unknown,
+): ChatResult['messageSource'] {
+  const source = value ?? 'workflow';
+  if (
+    source !== 'gemini' &&
+    source !== 'template_fallback' &&
+    source !== 'template' &&
+    source !== 'workflow'
+  )
+    invalid();
+  return source;
+}
+
 function placeType(value: unknown): Recommendation['type'] {
   if (value === 'Hotel' || value === 'Restaurant' || value === 'Attraction')
     return value;
@@ -109,36 +128,52 @@ function readRecommendationItems(value: unknown): Recommendation[] {
 export function readChat(
   value: unknown,
   expectedIntent: TravelChatIntent,
+  userId: string,
 ): ChatResult {
   const envelope = record(value);
   if (envelope.intent !== undefined && envelope.intent !== expectedIntent)
     invalid();
   const intent: TravelChatIntent = expectedIntent;
-  const source = envelope.message_source ?? 'workflow';
-  if (
-    source !== 'gemini' &&
-    source !== 'template_fallback' &&
-    source !== 'template' &&
-    source !== 'workflow'
-  )
-    invalid();
-  return {
+  const source = chatMessageSource(envelope.message_source);
+  const common = {
     conversationId: text(envelope.conversation_id, 128),
-    intent,
     status: text(envelope.status, 80),
     message: text(envelope.message, 2000),
     messageSource: source,
-    recommendations:
-      expectedIntent === 'recommendation'
-        ? readRecommendationItems(envelope.pois ?? [])
-        : [],
+    degraded: boolean(envelope.degraded),
+  };
+  if (intent === 'recommendation') {
+    return {
+      ...common,
+      intent,
+      recommendations: readRecommendationItems(envelope.pois ?? []),
+      preview: null,
+    };
+  }
+  return {
+    ...common,
+    intent,
+    recommendations: [],
+    preview:
+      envelope.trip === null || envelope.trip === undefined
+        ? null
+        : readPreviewResult(envelope.trip, userId),
   };
 }
 
 export function readPreview(value: unknown, userId: string): PlanPreview {
   const envelope = record(value);
-  const result = record(envelope.result);
   const id = text(envelope.draft_id, 128);
+  return readPreviewResult(envelope.result, userId, id);
+}
+
+function readPreviewResult(
+  value: unknown,
+  userId: string,
+  expectedId?: string,
+): PlanPreview {
+  const result = record(value);
+  const id = expectedId ?? text(result.draft_id ?? result.trip_id, 128);
   if (
     result.user_id !== userId ||
     result.trip_id !== id ||
@@ -159,7 +194,7 @@ export function readPreview(value: unknown, userId: string): PlanPreview {
       const day = record(item);
       return {
         date: text(day.date, 10),
-        activities: list(day.activities, 3).map((item) => {
+        activities: list(day.activities, 30).map((item) => {
           const activity = record(item);
           return {
             placeId: text(activity.place_id, 128),

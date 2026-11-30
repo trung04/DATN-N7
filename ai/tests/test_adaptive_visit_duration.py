@@ -68,6 +68,14 @@ class FocusConversationTests(unittest.TestCase):
     tearDown=fixtures.APITests.tearDown
     seed=fixtures.APITests.seed
 
+    def test_explicit_focus_survives_missing_llm_field_without_reasking(self):
+        from app.modules.trip_planner.requirement_extractor import RequirementExtractor
+        message='Lập lịch Đà Nẵng 1 ngày vào 15/12/2099, 2 người, đi ô tô, từ 9h đến 18h. Tôi thích biển và ẩm thực, dành nhiều thời gian hơn cho biển.'
+        result=RequirementExtractor(self.app.state.recommendation.store).extract(message,fields_override={'preferences':['biển','ẩm thực']})
+        draft=result['draft']
+        self.assertEqual(draft['duration_focus'],['biển'])
+        self.assertIsNone(check_inputs(message,draft,{}))
+
     def test_focus_answer_keeps_preferences_and_creates_one_preview(self):
         self.seed(*(place(str(i),duration_minutes=60,opening_hours='09:00-18:00') for i in range(8)))
         context={'city':'Đà Nẵng','start_date':'2099-12-01','days':1,'preferences':['biển','ẩm thực'],

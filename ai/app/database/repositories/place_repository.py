@@ -2,6 +2,14 @@ import json
 from app.core.exceptions import Conflict, NotFound
 
 class PlaceRepository:
+    def place_display_metadata(self, place_ids):
+        ids = list(dict.fromkeys(place_ids))[:420]
+        if not ids:
+            return {}
+        fields = ('image_url', 'rating', 'review_count', 'address', 'description')
+        with self.connection() as db:
+            rows = db.execute('SELECT id,data FROM places WHERE id IN (' + ','.join('?' for _ in ids) + ')', ids)
+            return {row['id']: {key: value for key, value in json.loads(row['data']).items() if key in fields} for row in rows}
     def places(self):
         with self.connection() as db:
             return [dict(row) for row in db.execute("SELECT * FROM places ORDER BY id")]
@@ -31,4 +39,3 @@ class PlaceRepository:
                 db.execute("INSERT INTO reviews VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
                            (review.review_id, review.place_id, review.model_dump_json()))
                 # Factual vectors do not depend on opinion text.
-

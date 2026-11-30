@@ -28,7 +28,7 @@ describe('travel recommendation API', () => {
 
   it('sends the chat intent and planner payload without client identity', async () => {
     transport.mockResolvedValueOnce({
-      data: { conversationId: 'c1', intent: 'recommendation', status: 'answered', message: 'ok', messageSource: 'gemini', pois: [] },
+      data: { conversationId: 'c1', intent: 'recommendation', status: 'answered', message: 'ok', messageSource: 'gemini', degraded: false, result: { type: 'recommendation', pois: [] } },
       status: 200, statusText: 'OK', headers: {}, config: {},
     })
     await api.chat({

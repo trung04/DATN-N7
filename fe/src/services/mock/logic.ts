@@ -264,11 +264,11 @@ export const mock = {
   chat: async (input: TravelChatInput): Promise<TravelChatResponse> => {
     if (input.intent === 'recommendation') {
       const pois = await mock.recommend(input.message, { usePreferences: input.usePreferences })
-      return { conversationId: uid('conversation'), intent: input.intent, status: 'answered', message: `Mình tìm được ${pois.length} gợi ý trong dữ liệu demo phù hợp với yêu cầu của bạn.`, messageSource: 'template', pois }
+      return { conversationId: uid('conversation'), intent: input.intent, status: 'answered', message: `Mình tìm được ${pois.length} gợi ý trong dữ liệu demo phù hợp với yêu cầu của bạn.`, messageSource: 'template', degraded: false, result: { type: 'recommendation', pois } }
     }
     assert(input.planner, 'INPUT', 'Cần thông tin chuyến đi để lập lịch trình.')
     const result = await mock.plan(input.planner)
-    return { conversationId: uid('conversation'), intent: input.intent, status: 'preview_created', message: `Mình đã tạo bản xem trước ${result.trip.name}. Lịch này chưa được lưu.`, messageSource: 'template', pois: [] }
+    return { conversationId: uid('conversation'), intent: input.intent, status: 'preview_created', message: `Mình đã tạo bản xem trước ${result.trip.name}. Lịch này chưa được lưu.`, messageSource: 'template', degraded: false, result: { type: 'trip_preview', preview: result } }
   },
   plan: async (input: PlannerInput): Promise<PlannerResult> => {
     assert(input.city.trim(), 'CITY', 'Vui lòng chọn điểm đến.')

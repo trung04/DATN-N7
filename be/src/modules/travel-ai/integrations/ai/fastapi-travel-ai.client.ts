@@ -70,7 +70,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
       use_llm: true,
       preview_only: input.intent === 'trip_planning',
     });
-    return readChat(result, input.intent);
+    return readChat(result, input.intent, input.userId);
   }
 
   async searchPlaces(input: PlaceSearchInput): Promise<PlaceSearchPage> {

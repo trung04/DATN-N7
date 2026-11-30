@@ -38,6 +38,12 @@ class TripRequest(Contract):
     duration_focus: list[Text] | None = Field(None,max_length=10)
     visit_duration_mode: Literal['fixed','adaptive'] = 'fixed'
     excluded_preferences: list[Text] = Field(default_factory=list, max_length=30)
+    avoided_preferences: list[Text] = Field(default_factory=list,max_length=30)
+    preference_weights: dict[str,float] = Field(default_factory=dict,max_length=30)
+    free_only: bool = False
+    min_visit_minutes: int | None = Field(None,ge=10,le=720)
+    max_leg_distance_km: float | None = Field(None,gt=0,le=1000)
+    unresolved_constraints: list[Text] = Field(default_factory=list,max_length=30)
     query: str | None = Field(None, min_length=1, max_length=2000)
     stops_per_day: int = Field(3, ge=1, le=30)
     fill_day: bool = False
@@ -64,7 +70,9 @@ class TripRequest(Contract):
     selected_place_ids: list[Identifier] = Field(default_factory=list,max_length=80)
     max_daily_distance_km: float | None = Field(None, gt=0, le=1000)
     max_leg_minutes: int | None = Field(None, gt=0, le=600)
+    max_origin_minutes: int | None = Field(None,gt=0,le=600)
     required_place_ids: list[Identifier] = Field(default_factory=list, max_length=80)
+    optional_place_ids: list[Identifier] = Field(default_factory=list,max_length=80)
     excluded_place_ids: list[Identifier] = Field(default_factory=list, max_length=500)
     duration_overrides: dict[Identifier, int] = Field(default_factory=dict, max_length=80)
     opening_overrides: dict[Identifier, dict[Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"], OpeningDay]] = Field(default_factory=dict, max_length=80)
@@ -73,6 +81,8 @@ class TripRequest(Contract):
     @model_validator(mode="after")
     def constraints(self):
         self.meal_windows={'lunch':TimeWindow(start='11:30',end='13:30'),'dinner':TimeWindow(start='18:00',end='20:00'),**self.meal_windows}
+        if any(not __import__('math').isfinite(v) or v<0 or v>1 for v in self.preference_weights.values()) or (self.preference_weights and sum(self.preference_weights.values())<=0):
+            raise ValueError('Preference weights must be finite in [0,1], with a positive sum')
         for value in self.meal_start_times.values():
             if not __import__('re').fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',value):raise ValueError('Meal start time must use HH:MM')
         if 'breaks' in self.model_fields_set and 'meal_break_is_rest' not in self.model_fields_set:
@@ -85,6 +95,7 @@ class TripRequest(Contract):
             raise ValueError("include_types không được trùng")
         if self.return_to_start and self.start_location is None:
             raise ValueError("return_to_start cần start_location")
+        if self.max_origin_minutes is not None and self.start_location is None:raise ValueError('Origin time limit requires an exact start_location')
         if self.return_to_start and self.end_location is not None:raise ValueError('Choose end_location or return_to_start, not both')
         if self.distance_weight+self.duration_weight<=0:raise ValueError('Route objective weights cannot both be zero')
         rests=sorted((minutes(b.start),minutes(b.end)) for b in self.breaks)

@@ -206,7 +206,10 @@ export interface AppData {
 export interface PlannerInput { city: string; startDate: string; endDate: string; adults: number; children: number; budget: number; interests: string[]; style: string; note: string }
 export interface TravelRecommendation { id: string; type: 'destination' | 'hotel' | 'restaurant'; name: string; city: string; price: number | null; tags: string[]; description: string; score: number; reason: string }
 export interface TravelChatInput { message: string; intent: 'recommendation' | 'trip_planning'; usePreferences?: boolean; conversationId?: string; planner?: PlannerInput }
-export interface TravelChatResponse { conversationId: string; intent: TravelChatInput['intent']; status: string; message: string; messageSource: 'gemini' | 'template_fallback' | 'template' | 'workflow'; pois: TravelRecommendation[] }
 export interface PlannerResult { trip: Itinerary; stops: Stopover[]; activities: Array<Omit<TravelActivity, 'cost'> & { cost: number | null }>; totalCost: number | null; explanation: string; warnings?: string[]; costBreakdown?: { lodging: number; food: number; activities: number }; reasons?: Record<string, string>; input?: PlannerInput }
+interface TravelChatResponseBase { conversationId: string; status: string; message: string; messageSource: 'gemini' | 'template_fallback' | 'template' | 'workflow'; degraded: boolean }
+export type TravelChatResponse =
+  | (TravelChatResponseBase & { intent: 'recommendation'; result: { type: 'recommendation'; pois: TravelRecommendation[] } })
+  | (TravelChatResponseBase & { intent: 'trip_planning'; result: { type: 'trip_preview'; preview: PlannerResult | null } })
 export interface BookingInput { hotelId: string; roomId: string; roomIds?: string[]; roomGuests?: RoomGuestAllocation[]; idempotencyKey?: string; cancellationPolicyVersion?: string; checkIn: string; checkOut: string; rooms: number; adults: number; children: number; guestName: string; guestEmail: string; guestPhone: string; specialRequest: string }
 export interface AppError { code: string; message: string; status?: number }

@@ -56,7 +56,8 @@ export function PlannerPage() {
         planner,
         message: `Lập lịch trình ${form.city} từ ${form.startDate} đến ${form.endDate} cho ${form.adults} người lớn và ${form.children} trẻ em. Sở thích: ${form.interests.join(', ')}. Phong cách: ${form.style}. ${note}`.trim(),
       })
-      setDraft(null)
+      if (result.result.type !== 'trip_preview') throw new Error('Phản hồi lịch trình không hợp lệ.')
+      setDraft(result.result.preview)
       setActiveDay(0)
       setRefinement('')
       tell(result.message, 'success')

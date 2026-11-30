@@ -31,6 +31,13 @@ class TripPlanningWorkflow:
         extracted=RequirementExtractor(rec.store).extract(body.message,context,body.use_llm,
             fields_override=understanding.fields.model_dump(mode='json',exclude_none=True) if understanding else None)
         response={"conversation_id":conversation["conversation_id"],"extraction":extracted,"trip":None}
+        from app.modules.trip_planner.input_gate import check_inputs
+        clarification=check_inputs(body.message,extracted['draft'],conversation) if extracted['draft'].get('unresolved_constraints') else None
+        if clarification:
+            conversation['draft']=extracted['draft']
+            conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':clarification}])
+            self.conversations.save(body.user_id,conversation)
+            return {**response,'status':'needs_clarification','message':clarification}
         if trip_id:
             conversation["trip_id"]=trip_id
             current=json.loads(stored["result"])

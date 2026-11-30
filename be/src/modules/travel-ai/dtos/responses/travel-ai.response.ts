@@ -12,14 +12,29 @@ export interface TravelRecommendationResponse {
   reason: string;
 }
 
-export interface TravelChatResponse {
+interface TravelChatResponseBase {
   conversationId: string;
-  intent: 'recommendation' | 'trip_planning';
   status: string;
   message: string;
   messageSource: 'gemini' | 'template_fallback' | 'template' | 'workflow';
-  pois: TravelRecommendationResponse[];
+  degraded: boolean;
 }
+
+export type TravelChatResponse =
+  | (TravelChatResponseBase & {
+      intent: 'recommendation';
+      result: {
+        type: 'recommendation';
+        pois: TravelRecommendationResponse[];
+      };
+    })
+  | (TravelChatResponseBase & {
+      intent: 'trip_planning';
+      result: {
+        type: 'trip_preview';
+        preview: TravelPlanResponse | null;
+      };
+    });
 
 export interface TravelPlanResponse {
   trip: {

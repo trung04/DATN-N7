@@ -104,12 +104,51 @@ describe('Travel AI facade (local HTTP upstream)', () => {
       return;
     }
     if (req.url === '/api/v1/chat') {
+      if ((body as { intent?: string }).intent === 'trip_planning') {
+        reply(res, 200, {
+          conversation_id: 'conversation-plan',
+          intent: 'trip_planning',
+          status: 'preview_created',
+          message: 'Mình đã tạo lịch một ngày; đây là bản xem trước.',
+          message_source: 'template_fallback',
+          degraded: true,
+          pois: [],
+          trip: {
+            draft_id: draftId,
+            trip_id: draftId,
+            user_id: userId,
+            preview_only: true,
+            saved: false,
+            status: 'planned',
+            timezone: 'Asia/Ho_Chi_Minh',
+            start_date: date,
+            party_size: 2,
+            summary: 'Lịch một ngày',
+            warnings: ['Tuyến ước tính'],
+            days: [
+              {
+                date,
+                activities: [
+                  {
+                    place_id: placeId,
+                    start_time: date + 'T09:00:00+07:00',
+                    end_time: date + 'T10:00:00+07:00',
+                    notes: ['Tham quan buổi sáng'],
+                  },
+                ],
+              },
+            ],
+          },
+        });
+        return;
+      }
       reply(res, 200, {
         conversation_id: 'conversation-demo',
         intent: 'recommendation',
         status: 'answered',
         message: 'Mình gợi ý một địa điểm gần biển cho bạn.',
         message_source: 'gemini',
+        degraded: false,
         pois: [
           {
             place_id: placeId,
@@ -412,7 +451,55 @@ describe('Travel AI facade (local HTTP upstream)', () => {
       expect.objectContaining({
         intent: 'recommendation',
         messageSource: 'gemini',
-        pois: [expect.objectContaining({ id: placeId, type: 'restaurant' })],
+        degraded: false,
+        result: {
+          type: 'recommendation',
+          pois: [expect.objectContaining({ id: placeId, type: 'restaurant' })],
+        },
+      }),
+    );
+  });
+
+  it('turns a chat planner result into a saveable preview during Gemini fallback', async () => {
+    const result = await request(app.getHttpServer())
+      .post('/api/v1/ai/chat')
+      .set('Cookie', cookie)
+      .send({
+        message: 'Lập lịch Đà Nẵng một ngày',
+        intent: 'trip_planning',
+        planner: planInput,
+      })
+      .expect(200);
+
+    expect(outbound[0]).toEqual(
+      expect.objectContaining({
+        url: '/api/v1/chat',
+        body: expect.objectContaining({
+          user_id: userId,
+          intent: 'trip_planning',
+          use_llm: true,
+          preview_only: true,
+          context: expect.objectContaining({
+            city: 'Đà Nẵng',
+            days: 1,
+            party_size: 2,
+            duration_focus: [],
+          }),
+        }),
+      }),
+    );
+    expect(result.body).toEqual(
+      expect.objectContaining({
+        intent: 'trip_planning',
+        degraded: true,
+        messageSource: 'template_fallback',
+        result: {
+          type: 'trip_preview',
+          preview: expect.objectContaining({
+            trip: expect.objectContaining({ id: draftId, userId }),
+            stops: [expect.objectContaining({ placeId })],
+          }),
+        },
       }),
     );
   });

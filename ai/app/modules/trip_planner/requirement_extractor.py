@@ -3,13 +3,28 @@ import json
 import re
 from typing import Literal
 from datetime import date
-from pydantic import Field
+from pydantic import Field,field_validator
 from app.modules.semantic_search.text_utils import folded, negative_before
 from app.modules.recommendation.schemas import Contract, Text
 from .schemas import TripRequest,TimeWindow,Coordinate
 
 
+CLEARABLE_FIELDS=frozenset(['max_daily_activity_minutes','max_daily_distance_km','max_leg_minutes',
+        'max_origin_minutes','max_leg_distance_km','min_visit_minutes','stops_per_day','free_only',
+        'start_location','end_location','return_to_start','breaks','day_windows','day_stop_limits',
+        'meal_windows','meal_start_times','preference_weights','required_place_names',
+        'excluded_place_names','optional_place_names','excluded_preferences','avoided_preferences'])
+
 class RequirementFields(Contract):
+    resolved_constraints: list[str] = Field(default_factory=list,description='Exact entries from context.unresolved_constraints explicitly withdrawn/resolved in this turn. Remove only those entries, keep all others. For withdrawing an unsupported requirement, use this list, not an invented clear_fields name.')
+    clear_fields: list[str] = Field(default_factory=list,description='Names of optional constraints explicitly withdrawn now; omitted/[] means keep. Never clear and set the same field. Required trip fields cannot be cleared. Use schema field names, e.g. max_daily_activity_minutes, max_leg_minutes, required_place_names.')
+
+    @field_validator('clear_fields')
+    @classmethod
+    def allowed_clears(cls,value):
+        if len(value)>len(CLEARABLE_FIELDS) or not set(value)<=CLEARABLE_FIELDS:
+            raise ValueError('Unknown or unsupported constraint to clear')
+        return list(dict.fromkeys(value))
     city: Text | None = None
     start_date: date | None = Field(None,description='Valid full departure date: explicit day/month/year, a relative date anchored to current_date, or resolved from previously stated dates. Never supply an unstated month/year from current_date. Otherwise null and clarify.')
     days: int | None = Field(None,ge=1,le=14)
@@ -18,8 +33,19 @@ class RequirementFields(Contract):
     duration_focus: list[Text] | None = Field(None,max_length=10,description='Experiences or named venues the user explicitly wants to spend MORE TIME on; [] means automatic similarity-based time allocation. This is separate from general preferences. Never invent visit durations.')
     visit_duration_mode: Literal['fixed','adaptive'] | None = None
     excluded_preferences: list[Text] | None = Field(None,max_length=30)
+    avoided_preferences: list[Text] | None = Field(None,max_length=30,description='Soft dislikes; lower rank, never a hard exclusion.')
+    preference_weights: dict[str,float] | None = Field(None,description='Explicit percentages as fractions or ordered priorities with descending positive weights; do not invent numeric limits.')
+    free_only: bool | None = None
+    min_visit_minutes: int | None = Field(None,ge=10,le=720)
+    max_leg_distance_km: float | None = Field(None,gt=0,le=1000)
+    day_windows: dict[int,TimeWindow] | None = None
+    day_stop_limits: dict[int,int] | None = None
+    include_types: list[Literal['Attraction','Restaurant']] | None = None
+    return_to_start: bool | None = None
+    unresolved_constraints: list[Text] | None = Field(None,max_length=30,description='Mandatory requirements not representable by other fields: accessibility/group capacity verification, road avoidance, per-day transport/themes/mandatory venue, multiple plans, restoring/moving/preserving days, breakfast times, min meals/day, minimum stop count, sunrise, airport deadline without known coordinates. Keep the original requirement; never silently drop it. [] only when user explicitly withdraws/resolves those requirements.')
     max_daily_distance_km: float | None = Field(None,gt=0,le=1000)
-    max_leg_minutes: int | None = Field(None,gt=0,le=600)
+    max_leg_minutes: int | None = Field(None,gt=0,le=600,description='Travel cap between consecutive stops, not travel from a hotel/origin.')
+    max_origin_minutes: int | None = Field(None,gt=0,le=600,description='Maximum routing minutes from hotel/origin to each destination. Requires exact start_location; clarify if unknown, never substitute max_leg_minutes.')
     stops_per_day: int | None = Field(None,ge=1,le=30)
     fill_day: bool | None = None
     daily_window: TimeWindow | None = None
@@ -31,6 +57,7 @@ class RequirementFields(Contract):
     start_location: Coordinate | None = None
     end_location: Coordinate | None = None
     required_place_names: list[Text] | None = Field(None,max_length=30,description='Specific named venues only, never cities, categories or search criteria.')
+    optional_place_names: list[Text] | None = Field(None,max_length=30,description='Named venues desired only if time allows; never mandatory or extra dwell focus.')
     excluded_place_names: list[Text] | None = Field(None,max_length=30)
     transport: Literal["driving","walking","cycling"] | None = None
     modification_day: int | None = Field(None,ge=1,le=14)
@@ -82,6 +109,7 @@ class RequirementExtractor:
         for phrase,mode in (("di bo","walking"),("xe dap","cycling"),("o to","driving")):
             if (m:=re.search(r"\b"+phrase+r"\b",text)) and not negative_before(text,m.start()):
                 fields["transport"]=mode
+        explicit_transport=fields.get('transport')
         if match:=re.search(r"\bngay\s+(?:thu\s+)?(\d{1,2}|hai|ba|tu|nam|sau|bay|mot)\b",text):
             numbers={"mot":1,"hai":2,"ba":3,"tu":4,"nam":5,"sau":6,"bay":7}
             fields["modification_day"]=int(match[1]) if match[1].isdigit() else numbers[match[1]]
@@ -100,13 +128,26 @@ class RequirementExtractor:
             understood=self.llm(message,context or {})
             for key in ('modification_day','remove_text','add_text','replacement_query'):fields.pop(key,None)
             fields.update(understood)
+        # Preserve an explicit time priority even if the model omits it. Match only
+        # stated preference labels inside a positive, bounded more-time clause.
+        focus=[]
+        labels=list(dict.fromkeys([*preferences,*(context or {}).get('preferences',[]),*(fields.get('preferences') or [])]))
+        for clause in re.finditer(r'\b(?:danh|de|uu tien)\s+(?:nhieu|them)\s+thoi gian(?:\s+hon)?\s+(?:cho|o)\s+([^.!?;\n]+)',text):
+            if negative_before(text,clause.start()):continue
+            target=clause[1]
+            focus.extend(label for label in labels if re.search(r'\b'+re.escape(folded(label))+r'\b',target))
+        if focus:
+            fields['duration_focus']=list(dict.fromkeys(focus))
+            fields['visit_duration_mode']='adaptive'
         # A schema-valid LLM date can still invent an unstated month/year.
         # Accept full years, contextual dates or genuinely relative expressions.
         relative_date=re.search(r'\b(ngay mai|ngay kia|hom nay|hom qua|tuan nay|tuan sau|thang sau|tomorrow|today|yesterday|next|this|monday|tuesday|wednesday|thursday|friday|saturday|sunday|thu hai|thu ba|thu tu|thu nam|thu sau|thu bay|chu nhat)\b',text)
         if fields.get('start_date') and not (context or {}).get('start_date') and not re.search(r'\b\d{4}\b',text) and not relative_date:
             fields.pop('start_date')
             warnings.append('Cần xác định đủ ngày, tháng và năm khởi hành; không tự suy đoán phần còn thiếu.')
-        if 'may bay' in text:
+        if explicit_transport:
+            fields['transport']=explicit_transport
+        elif 'may bay' in text:
             fields.pop('transport',None)
         if 'dung mac dinh' in text:
             existing=context or {}
@@ -121,12 +162,37 @@ class RequirementExtractor:
             fields['max_daily_activity_minutes']=int(match[1])*60
         if (match:=re.search(r'(?:tham quan|hoat dong)\s*(?:khoang|toi da)?\s*(\d{1,2})\s*(?:tieng|gio)',text)):
             fields['max_daily_activity_minutes']=int(match[1])*60
-        from .time_parser import parse_daily_window
+        from .time_parser import parse_daily_window,parse_clock_ranges
+        # Exact clocks need user evidence; a vague period or "later" is not one.
+        clock_evidence=re.search(r'\d{1,2}\s*(?:h\b|h(?=\d)|gio\b|:|tieng\b)|\b(?:mot|hai|ba|tu|bon|nam|sau|bay|tam|chin|muoi)\s+(?:gio|tieng)\b',text)
+        if fields.get('daily_window') and not clock_evidence and 'dung mac dinh' not in text:
+            if fields['daily_window']!=(context or {}).get('daily_window'):
+                fields.pop('daily_window',None)
+                fields['unresolved_constraints']=list(dict.fromkeys([*fields.get('unresolved_constraints',[]),'Cần xác định giờ bắt đầu và kết thúc cụ thể trước khi đổi khung giờ.']))
         meal=re.search(r'\b(?:an|bua)\s+(trua|toi)\b',text)
         meal_only=meal and not re.search(r'\b(khung gio|tham quan|moi ngay|lap lich|lich trinh)\b',text)
+        rest_only=bool(re.search(r'\bnghi\s+(?:trua|tu|luc)\b',text)) and len(parse_clock_ranges(message))==1
         if meal_only:fields.pop('daily_window',None)
         if window:=parse_daily_window(message):
-            if meal_only:
+            ranges=parse_clock_ranges(message)
+            if rest_only:
+                fields.pop('daily_window',None);fields.pop('meal_windows',None)
+                fields['breaks']=[window]
+            elif fields.get('day_windows'):
+                fields.pop('daily_window',None)
+            elif len(ranges)>1 and not meal_only:
+                from .schemas import minutes
+                ranges=sorted((TimeWindow.model_validate(w).model_dump() for w in ranges),key=lambda w:w['start'])
+                if any(minutes(a['end'])>minutes(b['start']) for a,b in zip(ranges,ranges[1:])):raise ValueError('Overlapping daily windows need clarification')
+                fields['daily_window']={'start':ranges[0]['start'],'end':ranges[-1]['end']}
+                blocked=[{'start':a['end'],'end':b['start']} for a,b in zip(ranges,ranges[1:]) if a['end']<b['start']]
+                blocked+=list((context or {}).get('breaks',[]))
+                merged=[]
+                for b in sorted(blocked,key=lambda b:b['start']):
+                    if merged and b['start']<=merged[-1]['end']:merged[-1]['end']=max(merged[-1]['end'],b['end'])
+                    else:merged.append(dict(b))
+                fields['breaks']=merged
+            elif meal_only:
                 fields.setdefault('meal_windows',{})['lunch' if meal[1]=='trua' else 'dinner']=window
             else:fields['daily_window']=window
         elif meal_only:
@@ -137,23 +203,49 @@ class RequirementExtractor:
                 fields.setdefault('meal_start_times',{})['lunch' if clock[1]=='trua' else 'dinner']=f'{hour:02d}:{minute:02d}'
         # Typed validation catches impossible day counts/party sizes from both parsers.
         fields=RequirementFields.model_validate(fields).model_dump(mode="json",exclude_none=True)
+        cleared=set(fields.get('clear_fields',[]))
+        for key in cleared:
+            if key in fields and fields[key] is not None:
+                raise ValueError('A requirement cannot be set and cleared together')
+            fields.pop(key,None)
         if 'duration_focus' in fields and 'visit_duration_mode' not in fields:
             fields['visit_duration_mode']='adaptive'
         if 'max_daily_activity_minutes' in fields and 'activity_budget_mode' not in fields:fields['activity_budget_mode']='explicit'
         allowed=set(TripRequest.model_fields)-{"user_id"}
         draft={k:v for k,v in (context or {}).items() if k in allowed}
+        resolved=fields.get('resolved_constraints',[])
+        previous=(context or {}).get('unresolved_constraints',[])
+        if len(resolved)>30 or not set(resolved)<=set(previous):
+            raise ValueError('Cannot resolve an unknown constraint')
+        for key in cleared:
+            draft.pop(key,None)
+            target={'required_place_names':'required_place_ids','excluded_place_names':'excluded_place_ids',
+                    'optional_place_names':'optional_place_ids'}.get(key)
+            if target:draft.pop(target,None)
+        if 'max_daily_activity_minutes' in cleared:draft['activity_budget_mode']='auto'
+        if 'stops_per_day' in cleared:draft['fill_day']=True
+        if 'breaks' in cleared:draft.pop('meal_break_is_rest',None)
         draft.update({k:v for k,v in fields.items() if k in allowed})
+        if resolved:
+            draft['unresolved_constraints']=[c for c in draft.get('unresolved_constraints',[]) if c not in resolved]
         if fields.get('daily_window') and 'max_daily_activity_minutes' not in fields and 'activity_budget_mode' not in (context or {}):
             draft['activity_budget_mode']='auto'
         if fields.get('breaks') is not None:draft['meal_break_is_rest']=True
         for key in ('meal_windows','meal_start_times'):
-            if key in fields:draft[key]={**(context or {}).get(key,{}),**fields[key]}
+            if key in fields:draft[key]={**({} if key in cleared else (context or {}).get(key,{})),**fields[key]}
+        for key in ('day_windows','day_stop_limits','preference_weights'):
+            if key in fields:draft[key]={**({} if key in cleared else (context or {}).get(key,{})),**fields[key]}
         for name in fields.get('meal_windows',{}):
             if name not in fields.get('meal_start_times',{}):draft.get('meal_start_times',{}).pop(name,None)
         if fields.get('stops_per_day') is not None:draft['fill_day']=False
-        if 'may bay' in text:draft.pop('transport',None)
+        if len(found)>1:
+            draft['unresolved_constraints']=list(dict.fromkeys([*draft.get('unresolved_constraints',[]),'Chuyến đi qua nhiều thành phố cần xác định phạm vi và thời gian di chuyển trước khi xếp lịch.']))
+        if re.search(r'\b(?:binh minh|sunrise)\b',text) and not re.search(r'\b(?:khong|bo|loai)\b',text):
+            draft['unresolved_constraints']=list(dict.fromkeys([*draft.get('unresolved_constraints',[]),'Cần xác minh địa điểm và thời điểm ngắm bình minh; hiện chưa hỗ trợ bảo đảm hoạt động này.']))
+        if 'may bay' in text and not explicit_transport and not (context or {}).get('transport'):
+            draft.pop('transport',None)
         if fields.get('city') and (context or {}).get('city') and folded(fields['city'])!=folded(context['city']):
-            for key in ('required_place_ids','selected_place_ids','start_location','end_location','opening_overrides','duration_overrides','visit_windows'):
+            for key in ('required_place_ids','optional_place_ids','excluded_place_ids','selected_place_ids','start_location','end_location','opening_overrides','duration_overrides','visit_windows'):
                 draft.pop(key,None)
         if fields.get('days'):
             for key in ('day_windows','day_stop_limits'):
@@ -163,7 +255,7 @@ class RequirementExtractor:
         if fields.get('city'):
             matches=sorted({p['city'] for p in places if folded(p['city'])==folded(fields['city'])})
             if len(matches)==1:fields['city']=draft['city']=matches[0]
-        for key,target in [('required_place_names','required_place_ids'),('excluded_place_names','excluded_place_ids')]:
+        for key,target in [('required_place_names','required_place_ids'),('excluded_place_names','excluded_place_ids'),('optional_place_names','optional_place_ids')]:
             if fields.get(key) is not None:
                 ids=[]
                 for name in fields[key]:
@@ -173,7 +265,7 @@ class RequirementExtractor:
                         candidates=[p for p in places if p['active'] and folded(name) in folded(p['name'])
                                     and (not draft.get('city') or folded(p['city'])==folded(draft['city']))]
                     if len(candidates)==1:ids.append(candidates[0]['place_id'])
-                    else:unresolved.append(name)
+                    elif key!='optional_place_names':unresolved.append(name)
                 draft[target]=list(dict.fromkeys([*draft.get(target,[]),*ids]))
         # A date-only clarification must not replace the original semantic need,
         # even if the LLM echoes city/preferences from the supplied context.

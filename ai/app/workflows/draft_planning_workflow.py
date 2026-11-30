@@ -1,6 +1,6 @@
 """Preview-only orchestration: real tools compute schedules, explicit backend save commits business data."""
 from app.modules.trip_planner.schemas import TripRequest,DayEdit
-from app.modules.trip_planner.requirement_extractor import RequirementExtractor
+from app.modules.trip_planner.requirement_extractor import RequirementExtractor,RequirementFields
 from app.modules.trip_planner.itinerary_optimizer import PlanningEngine
 from app.database.repositories.trip_draft_repository import TripDraftRepository
 from app.memory.conversation_store import ConversationStore
@@ -29,6 +29,12 @@ class DraftPlanningWorkflow:
         context={**(old['request'] if old else {}),**conv.get('draft',{}),**body.context}
         context.pop('user_id',None)
         overrides=understanding.fields.model_dump(mode='json',exclude_none=True) if understanding else None
+        # Fields already validated by the Web contract are authoritative. The LLM
+        # may extract additional natural-language constraints, but cannot rewrite
+        # explicit form values such as city, date, duration or party size.
+        authoritative={key:value for key,value in body.context.items()
+                       if key in RequirementFields.model_fields and value is not None}
+        if authoritative:overrides={**(overrides or {}),**authoritative}
         if conv.get('pending_fields')==['duration_focus'] and 'duration_focus' not in (overrides or {}):
             text=folded(body.message)
             matched=[p for p in context.get('preferences',[]) if folded(p) in text]
@@ -37,9 +43,17 @@ class DraftPlanningWorkflow:
                 overrides={**(overrides or {}),'duration_focus':[] if automatic else matched,'preferences':context.get('preferences',[])}
         extracted=RequirementExtractor(self.rec.store).extract(body.message,context,body.use_llm,fields_override=overrides)
         response={'conversation_id':conv['conversation_id'],'trip':None,'extraction':extracted,'preview_only':True}
+        if extracted['draft'].get('unresolved_constraints'):
+            message=check_inputs(body.message,extracted['draft'],conv)
+            conv['draft']=extracted['draft']
+            conv['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':message}])
+            self.memory.save(body.user_id,conv)
+            return {**response,'status':'needs_clarification','message':message,'unsupported_constraints':extracted['draft']['unresolved_constraints']}
         from app.modules.trip_planner.time_parser import parse_daily_window
         recovered_window=bool(understanding and understanding.ask_fields==['daily_window'] and parse_daily_window(body.message))
-        if understanding and understanding.clarification_required and not recovered_window:
+        supplied_answers=bool(understanding and understanding.ask_fields and all(
+            extracted['fields'].get(key) is not None for key in understanding.ask_fields))
+        if understanding and understanding.clarification_required and not recovered_window and not supplied_answers:
             conv['draft']=extracted['draft']
             conv['pending_fields']=understanding.ask_fields
             message=understanding.answer or check_inputs(body.message,extracted['draft'],conv) or 'Bạn làm rõ yêu cầu này giúp mình nhé?'
@@ -59,7 +73,56 @@ class DraftPlanningWorkflow:
                 self.memory.save(body.user_id,conv)
                 return response
         regenerate=bool(old and getattr(body,'intent',None)=='trip_planning' and not any(extracted['fields'].get(k) for k in ('remove_text','replacement_query','add_text')))
-        if old and extracted['fields'].get('add_text'):
+        scoped_days=set(extracted['fields'].get('day_windows',{}))|set(extracted['fields'].get('day_stop_limits',{}))
+        global_changes=[k for k,v in extracted['fields'].items() if k in TripRequest.model_fields and k not in ('day_windows','day_stop_limits') and v!=context.get(k)]
+        if old and extracted['fields'].get('excluded_preferences') and not any(extracted['fields'].get(k) for k in ('add_text','remove_text','replacement_query')):
+            import json,re
+            if body.expected_version is not None and old['version']!=body.expected_version:raise Conflict('Bản xem trước đã đổi')
+            request=TripRequest.model_validate(old['request'])
+            request.excluded_preferences=extracted['draft']['excluded_preferences']
+            result=old['result']
+            places={r['id']:json.loads(r['data']) for r in self.rec.store.places()}
+            changed_days=[]
+            for d in old['result']['days']:
+                remove=[]
+                for a in d['activities']:
+                    p=places[a['place_id']]
+                    content=folded(' '.join(str(p.get(k) or '') for k in ('name','description','tags','categories','travel_styles')))
+                    if any(re.search(r'\b'+re.escape(folded(t))+r'\b',content) for t in request.excluded_preferences):remove.append(a['place_id'])
+                if remove:
+                    edit=DayEdit(user_id=body.user_id,expected_version=old['version'],remove_place_ids=remove)
+                    request,result=PlanningEngine(self.rec).edit({'request':request.model_dump_json(),'result':json.dumps(result),'version':old['version']},d['day'],edit)
+                    changed_days.append(d['day'])
+            # Persist exactly once, only after every affected day has succeeded.
+            if changed_days:
+                preview=self.repo.put(request,result,draft_id,old['version'])
+                result=preview['result']
+            extracted['draft']={k:v for k,v in request.model_dump(mode='json').items() if k!='user_id'}
+            response.update(status='preview_updated',message='Mình đã loại các điểm theo yêu cầu và giữ nguyên các điểm còn lại.',trip=result)
+        elif old and scoped_days and not any(extracted['fields'].get(k) for k in ('add_text','remove_text','replacement_query')):
+            from app.tools.tool_registry import ToolRegistry
+            if body.expected_version is not None and old['version']!=body.expected_version:raise Conflict('Bản xem trước đã đổi')
+            if global_changes:
+                response.update(status='needs_clarification',message='Yêu cầu này thay đổi cả điều kiện chung và một ngày riêng. Bạn muốn áp dụng điều kiện mới cho toàn chuyến hay chỉ ngày đó?')
+            elif len(scoped_days)!=1:
+                response.update(status='needs_clarification',message='Mình hiện chỉnh từng ngày riêng để giữ nguyên phần còn lại. Bạn muốn chỉnh ngày nào trước?')
+            else:
+                day=int(next(iter(scoped_days)))
+                if not 1<=day<=len(old['result']['days']):
+                    response.update(status='needs_clarification',message='Ngày này nằm ngoài chuyến đi. Bạn chọn lại ngày cần chỉnh nhé.')
+                else:
+                    target=extracted['fields'].get('day_stop_limits',{}).get(str(day))
+                    activities=old['result']['days'][day-1]['activities']
+                    removable=sorted((a for a in activities if a['place_id'] not in old['request']['required_place_ids']),key=lambda a:(a['recommendation_score'],a['place_id']))
+                    remove_count=max(0,len(activities)-target) if target is not None else 0
+                    if remove_count>len(removable):
+                        response.update(status='needs_clarification',message='Giới hạn này ít hơn số điểm bắt buộc trong ngày. Bạn muốn giữ giới hạn hay bỏ bớt điểm bắt buộc?')
+                    else:
+                        window=extracted['fields'].get('day_windows',{}).get(str(day))
+                        edit=DayEdit(user_id=body.user_id,expected_version=old['version'],target_stops=target,window=window,remove_place_ids=[a['place_id'] for a in removable[:remove_count]])
+                        changed=ToolRegistry(self.rec,body.user_id).execute('update_trip',{'draft_id':draft_id,'day':day,'edit':edit.model_dump(mode='json')})
+                        response.update(status='preview_updated',message='Mình đã chỉnh riêng ngày '+str(day)+' và giữ nguyên các ngày còn lại.',trip=changed['result'])
+        elif old and extracted['fields'].get('add_text'):
             import json
             from app.tools.tool_registry import ToolRegistry
             if body.expected_version is not None and old['version']!=body.expected_version:raise Conflict('Bản xem trước đã đổi')

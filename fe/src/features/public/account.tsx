@@ -955,7 +955,9 @@ export function RecommendationsPage() {
         intent: "recommendation",
         usePreferences: usePreference,
       });
-      setResults(response.pois);
+      if (response.result.type !== "recommendation")
+        throw new Error("Phản hồi gợi ý không hợp lệ.");
+      setResults(response.result.pois);
       setMessage(response.message);
     } catch (error) {
       setMessage(errorMessage(error));

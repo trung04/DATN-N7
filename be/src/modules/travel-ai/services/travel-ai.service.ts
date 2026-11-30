@@ -118,22 +118,39 @@ export class TravelAiService {
       conversationId: input.conversationId,
       context,
     });
-    const hydrated = await Promise.all(
-      result.recommendations.map((candidate) => this.recommendation(candidate)),
-    );
-    const pois = hydrated.filter(
-      (item): item is TravelRecommendationResponse => item !== null,
-    );
-    if (result.recommendations.length && !pois.length) {
-      throw new TravelAiException('catalog');
-    }
-    return {
+    const common = {
       conversationId: result.conversationId,
-      intent: result.intent,
       status: result.status,
       message: result.message,
       messageSource: result.messageSource,
-      pois,
+      degraded: result.degraded,
+    };
+    if (result.intent === 'recommendation') {
+      const hydrated = await Promise.all(
+        result.recommendations.map((candidate) =>
+          this.recommendation(candidate),
+        ),
+      );
+      const pois = hydrated.filter(
+        (item): item is TravelRecommendationResponse => item !== null,
+      );
+      if (result.recommendations.length && !pois.length) {
+        throw new TravelAiException('catalog');
+      }
+      return {
+        ...common,
+        intent: result.intent,
+        result: { type: 'recommendation', pois },
+      };
+    }
+    const preview =
+      result.preview && input.planner
+        ? await this.planResponse(userId, input.planner, result.preview)
+        : null;
+    return {
+      ...common,
+      intent: result.intent,
+      result: { type: 'trip_preview', preview },
     };
   }
 
@@ -141,7 +158,6 @@ export class TravelAiService {
     userId: string,
     input: PlanTravelRequest,
   ): Promise<TravelPlanResponse> {
-    const start = Date.parse(input.startDate);
     const { days, guests } = this.planBounds(input);
 
     const preview = await this.ai.preview({
@@ -157,6 +173,16 @@ export class TravelAiService {
       stopsPerDay: input.style === 'Nghỉ dưỡng' ? 2 : 3,
     });
 
+    return this.planResponse(userId, input, preview);
+  }
+
+  private async planResponse(
+    userId: string,
+    input: PlanTravelRequest,
+    preview: PlanPreview,
+  ): Promise<TravelPlanResponse> {
+    const start = Date.parse(input.startDate);
+    const { days, guests } = this.planBounds(input);
     this.validateSchedule(preview, input.startDate, start, days, guests);
     const activities = preview.days.flatMap((day) => day.activities);
     if (!activities.length) throw new TravelAiException('noPlan');

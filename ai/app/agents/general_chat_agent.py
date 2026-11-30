@@ -8,7 +8,7 @@ from app.llm.client import GeminiClient
 from app.llm.prompts import GENERAL_SYSTEM
 
 class Answer(Contract):
-    answer: str = Field(min_length=1,max_length=700)
+    answer: str = Field(min_length=1,max_length=2000)
 
 def calculate(expression):
     if len(expression)>100:raise ValueError("Expression too long")
@@ -35,7 +35,7 @@ class GeneralChatAgent:
         expression=re.sub(r"(?:bằng bao nhiêu|bang bao nhieu|bằng|bang|là bao nhiêu|la bao nhieu|=|\?)","",message,flags=re.I).strip()
         try:
             value=calculate(expression)
-            return {"status":"answered","answer":str(value)}
+            return {"status":"answered","answer":str(value),"_source":"calculator"}
         except (SyntaxError,ValueError,ZeroDivisionError,OverflowError):pass
         if message.casefold().strip(" !.") in ("xin chào","xin chao","chào","hello","hi"):
             return {"status":"answered","answer":"Chào bạn! Mình có thể giúp tìm địa điểm và lập lịch trình du lịch."}

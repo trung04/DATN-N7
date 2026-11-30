@@ -92,6 +92,7 @@ class PlanningEngine:
         return distribute_spare_time(route,day_number,req,candidates,matrix,anchor,schedule_route)
 
     def build(self, req):
+        if req.unresolved_constraints:raise ValueError('Unresolved mandatory requirements; clarify before planning')
         candidates=self.candidates(req)
         matrix,anchor=self.prepare(req,candidates)
         from .time_suitability import mark_sunset_candidates,night_market

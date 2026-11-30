@@ -69,14 +69,26 @@ export interface ChatInput {
   context: Record<string, unknown>;
 }
 
-export interface ChatResult {
+interface ChatResultBase {
   conversationId: string;
   intent: TravelChatIntent;
   status: string;
   message: string;
   messageSource: 'gemini' | 'template_fallback' | 'template' | 'workflow';
-  recommendations: Recommendation[];
+  degraded: boolean;
 }
+
+export type ChatResult =
+  | (ChatResultBase & {
+      intent: 'recommendation';
+      recommendations: Recommendation[];
+      preview: null;
+    })
+  | (ChatResultBase & {
+      intent: 'trip_planning';
+      recommendations: [];
+      preview: PlanPreview | null;
+    });
 
 export interface TravelAiIntegration {
   recommend(input: RecommendInput): Promise<Recommendation[]>;

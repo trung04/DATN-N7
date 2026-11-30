@@ -743,7 +743,8 @@
     "/api/v1/search/places": {
       "post": {
         "tags": [
-          "Semantic search"
+          "Semantic search",
+          "Text place search"
         ],
         "summary": "Search Places",
         "operationId": "search_places_api_v1_search_places_post",
@@ -802,7 +803,8 @@
     "/api/v1/embeddings/text": {
       "post": {
         "tags": [
-          "Semantic search"
+          "Semantic search",
+          "Text place search"
         ],
         "summary": "Embed Text",
         "operationId": "embed_text_api_v1_embeddings_text_post",
@@ -861,7 +863,8 @@
     "/api/v1/embeddings/batch": {
       "post": {
         "tags": [
-          "Semantic search"
+          "Semantic search",
+          "Text place search"
         ],
         "summary": "Embed Batch",
         "operationId": "embed_batch_api_v1_embeddings_batch_post",
@@ -901,6 +904,209 @@
                 "schema": {
                   "$ref": "#/components/schemas/BatchEmbeddingResponse"
                 }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{user_id}/interactions": {
+      "get": {
+        "tags": [
+          "Recommendation"
+        ],
+        "summary": "Interaction History",
+        "operationId": "interaction_history_api_v1_users__user_id__interactions_get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Recommendation"
+        ],
+        "summary": "Record Interaction",
+        "operationId": "record_interaction_api_v1_users__user_id__interactions_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InteractionEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Recommendation"
+        ],
+        "summary": "Clear Interactions",
+        "operationId": "clear_interactions_api_v1_users__user_id__interactions_delete",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -1244,6 +1450,271 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trips/preview": {
+      "post": {
+        "tags": [
+          "AI Trip Planner"
+        ],
+        "summary": "Preview Trip",
+        "operationId": "preview_trip_api_v1_trips_preview_post",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trips/previews/{draft_id}": {
+      "get": {
+        "tags": [
+          "AI Trip Planner"
+        ],
+        "summary": "Preview Details",
+        "operationId": "preview_details_api_v1_trips_previews__draft_id__get",
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "Draft Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "AI Trip Planner"
+        ],
+        "summary": "Delete Preview",
+        "operationId": "delete_preview_api_v1_trips_previews__draft_id__delete",
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "Draft Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trips/previews/{draft_id}/days/{day_number}": {
+      "patch": {
+        "tags": [
+          "AI Trip Planner"
+        ],
+        "summary": "Edit Preview",
+        "operationId": "edit_preview_api_v1_trips_previews__draft_id__days__day_number__patch",
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "Draft Id"
+            }
+          },
+          {
+            "name": "day_number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Day Number"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DayEdit"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1799,7 +2270,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/UnifiedChatResponse"
+                }
               }
             }
           },
@@ -1853,6 +2326,50 @@
             "type": "integer",
             "title": "Duration Minutes"
           },
+          "duration_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Source"
+          },
+          "meal_slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meal Slot"
+          },
+          "time_intent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Intent"
+          },
+          "estimated_sunset_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Sunset Time"
+          },
           "departure_time": {
             "type": "string",
             "title": "Departure Time"
@@ -1891,6 +2408,39 @@
             },
             "type": "array",
             "title": "Notes"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order"
+          },
+          "travel_from_previous_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Travel From Previous Seconds"
+          },
+          "distance_from_previous_meters": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance From Previous Meters"
           }
         },
         "additionalProperties": false,
@@ -2153,6 +2703,24 @@
             "type": "boolean",
             "title": "Use Llm",
             "default": false
+          },
+          "preview_only": {
+            "type": "boolean",
+            "title": "Preview Only",
+            "default": false
+          },
+          "draft_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Id"
           }
         },
         "additionalProperties": false,
@@ -2162,6 +2730,501 @@
           "message"
         ],
         "title": "ChatRequest"
+      },
+      "ChatTripActivity": {
+        "properties": {
+          "place_id": {
+            "type": "string",
+            "title": "Place Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "place_type": {
+            "type": "string",
+            "title": "Place Type"
+          },
+          "latitude": {
+            "type": "number",
+            "title": "Latitude"
+          },
+          "longitude": {
+            "type": "number",
+            "title": "Longitude"
+          },
+          "start_time": {
+            "type": "string",
+            "title": "Start Time"
+          },
+          "end_time": {
+            "type": "string",
+            "title": "End Time"
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "title": "Duration Minutes"
+          },
+          "duration_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Source"
+          },
+          "meal_slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meal Slot"
+          },
+          "time_intent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Intent"
+          },
+          "estimated_sunset_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Sunset Time"
+          },
+          "departure_time": {
+            "type": "string",
+            "title": "Departure Time"
+          },
+          "arrival_time": {
+            "type": "string",
+            "title": "Arrival Time"
+          },
+          "travel_time_from_previous": {
+            "type": "integer",
+            "title": "Travel Time From Previous"
+          },
+          "distance_from_previous_km": {
+            "type": "number",
+            "title": "Distance From Previous Km"
+          },
+          "waiting_minutes": {
+            "type": "integer",
+            "title": "Waiting Minutes"
+          },
+          "recommendation_score": {
+            "type": "number",
+            "title": "Recommendation Score"
+          },
+          "opening_hours_checked": {
+            "type": "boolean",
+            "title": "Opening Hours Checked"
+          },
+          "opening_hours_source": {
+            "type": "string",
+            "title": "Opening Hours Source"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order"
+          },
+          "travel_from_previous_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Travel From Previous Seconds"
+          },
+          "distance_from_previous_meters": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance From Previous Meters"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "review_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Count"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "place_id",
+          "name",
+          "place_type",
+          "latitude",
+          "longitude",
+          "start_time",
+          "end_time",
+          "duration_minutes",
+          "departure_time",
+          "arrival_time",
+          "travel_time_from_previous",
+          "distance_from_previous_km",
+          "waiting_minutes",
+          "recommendation_score",
+          "opening_hours_checked",
+          "opening_hours_source",
+          "notes"
+        ],
+        "title": "ChatTripActivity"
+      },
+      "ChatTripDay": {
+        "properties": {
+          "day": {
+            "type": "integer",
+            "title": "Day"
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "window": {
+            "$ref": "#/components/schemas/TimeWindow"
+          },
+          "activities": {
+            "items": {
+              "$ref": "#/components/schemas/ChatTripActivity"
+            },
+            "type": "array",
+            "title": "Activities"
+          },
+          "return_leg": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReturnLeg"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_distance_km": {
+            "type": "number",
+            "title": "Total Distance Km"
+          },
+          "total_travel_minutes": {
+            "type": "integer",
+            "title": "Total Travel Minutes"
+          },
+          "end_time": {
+            "type": "string",
+            "title": "End Time"
+          },
+          "validation": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Validation"
+          },
+          "routing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoutingSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_visit_minutes": {
+            "type": "integer",
+            "title": "Total Visit Minutes",
+            "default": 0
+          },
+          "total_activity_minutes": {
+            "type": "integer",
+            "title": "Total Activity Minutes",
+            "default": 0
+          },
+          "total_elapsed_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Elapsed Minutes"
+          },
+          "remaining_window_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Window Minutes"
+          },
+          "completion_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Reason"
+          },
+          "total_distance_meters": {
+            "type": "number",
+            "title": "Total Distance Meters",
+            "default": 0
+          },
+          "total_travel_seconds": {
+            "type": "number",
+            "title": "Total Travel Seconds",
+            "default": 0
+          },
+          "total_break_minutes": {
+            "type": "integer",
+            "title": "Total Break Minutes",
+            "default": 0
+          },
+          "meal_pause_minutes": {
+            "type": "integer",
+            "title": "Meal Pause Minutes",
+            "default": 0
+          },
+          "fillable_tail_minutes": {
+            "type": "integer",
+            "title": "Fillable Tail Minutes",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "day",
+          "date",
+          "window",
+          "activities",
+          "return_leg",
+          "total_distance_km",
+          "total_travel_minutes",
+          "end_time",
+          "validation"
+        ],
+        "title": "ChatTripDay"
+      },
+      "ChatTripPreview": {
+        "properties": {
+          "trip_id": {
+            "type": "string",
+            "title": "Trip Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "city": {
+            "type": "string",
+            "title": "City"
+          },
+          "start_date": {
+            "type": "string",
+            "title": "Start Date"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "party_size": {
+            "type": "integer",
+            "title": "Party Size"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ChatTripDay"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "routing": {
+            "$ref": "#/components/schemas/RoutingSummary"
+          },
+          "optimizer": {
+            "type": "string",
+            "title": "Optimizer"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "unscheduled_required_place_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unscheduled Required Place Ids"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "budget_optimized": {
+            "type": "boolean",
+            "title": "Budget Optimized"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "last_edit": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Edit"
+          },
+          "draft_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Draft Id"
+          },
+          "preview_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Preview Only"
+          },
+          "saved": {
+            "type": "boolean",
+            "const": false,
+            "title": "Saved"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "trip_id",
+          "version",
+          "user_id",
+          "city",
+          "start_date",
+          "timezone",
+          "party_size",
+          "days",
+          "routing",
+          "optimizer",
+          "status",
+          "unscheduled_required_place_ids",
+          "warnings",
+          "budget_optimized",
+          "summary",
+          "draft_id",
+          "preview_only",
+          "saved"
+        ],
+        "title": "ChatTripPreview"
       },
       "Coordinate": {
         "properties": {
@@ -2199,6 +3262,19 @@
             "minimum": 1.0,
             "title": "Expected Version"
           },
+          "target_stops": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 30.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Stops"
+          },
           "remove_place_ids": {
             "items": {
               "type": "string",
@@ -2206,7 +3282,7 @@
               "minLength": 1
             },
             "type": "array",
-            "maxItems": 6,
+            "maxItems": 30,
             "title": "Remove Place Ids"
           },
           "add_place_ids": {
@@ -2216,7 +3292,7 @@
               "minLength": 1
             },
             "type": "array",
-            "maxItems": 6,
+            "maxItems": 30,
             "title": "Add Place Ids"
           },
           "replacement_query": {
@@ -2241,6 +3317,23 @@
                 "type": "null"
               }
             ]
+          },
+          "ordered_place_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "minLength": 1
+                },
+                "type": "array",
+                "maxItems": 30
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ordered Place Ids"
           }
         },
         "additionalProperties": false,
@@ -2518,6 +3611,70 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ImageSearchRequest"
+      },
+      "InteractionEvent": {
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Event Id"
+          },
+          "place_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Place Id"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "view",
+              "favorite",
+              "save",
+              "rating"
+            ],
+            "title": "Action"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event_id",
+          "place_id",
+          "action",
+          "occurred_at"
+        ],
+        "title": "InteractionEvent"
       },
       "OpeningInterval": {
         "properties": {
@@ -3086,6 +4243,16 @@
       },
       "PlaceSearchRequest": {
         "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "hybrid",
+              "bge",
+              "bm25"
+            ],
+            "title": "Method",
+            "default": "hybrid"
+          },
           "query": {
             "type": "string",
             "maxLength": 2000,
@@ -3099,6 +4266,25 @@
             "type": "boolean",
             "title": "Infer Filters",
             "default": true
+          },
+          "sort_by": {
+            "type": "string",
+            "enum": [
+              "relevance",
+              "name",
+              "rating"
+            ],
+            "title": "Sort By",
+            "default": "relevance"
+          },
+          "sort_order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "title": "Sort Order",
+            "default": "asc"
           },
           "limit": {
             "type": "integer",
@@ -3220,6 +4406,486 @@
         ],
         "title": "PlaceSearchResponse"
       },
+      "PreviewRequest": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "User Id"
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "City"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "days": {
+            "type": "integer",
+            "maximum": 14.0,
+            "minimum": 1.0,
+            "title": "Days"
+          },
+          "party_size": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Party Size",
+            "default": 1
+          },
+          "preferences": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "minLength": 1
+                },
+                "type": "array",
+                "maxItems": 30
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferences"
+          },
+          "duration_focus": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "minLength": 1
+                },
+                "type": "array",
+                "maxItems": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Focus"
+          },
+          "visit_duration_mode": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "adaptive"
+            ],
+            "title": "Visit Duration Mode",
+            "default": "fixed"
+          },
+          "excluded_preferences": {
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Excluded Preferences"
+          },
+          "avoided_preferences": {
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Avoided Preferences"
+          },
+          "preference_weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "maxProperties": 30,
+            "title": "Preference Weights"
+          },
+          "free_only": {
+            "type": "boolean",
+            "title": "Free Only",
+            "default": false
+          },
+          "min_visit_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 720.0,
+                "minimum": 10.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Visit Minutes"
+          },
+          "max_leg_distance_km": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Leg Distance Km"
+          },
+          "unresolved_constraints": {
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Unresolved Constraints"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
+          },
+          "stops_per_day": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Stops Per Day",
+            "default": 3
+          },
+          "fill_day": {
+            "type": "boolean",
+            "title": "Fill Day",
+            "default": false
+          },
+          "day_stop_limits": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "maxProperties": 14,
+            "title": "Day Stop Limits"
+          },
+          "include_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "Attraction",
+                "Restaurant"
+              ]
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Include Types"
+          },
+          "daily_window": {
+            "$ref": "#/components/schemas/TimeWindow"
+          },
+          "day_windows": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TimeWindow"
+            },
+            "type": "object",
+            "maxProperties": 14,
+            "title": "Day Windows"
+          },
+          "breaks": {
+            "items": {
+              "$ref": "#/components/schemas/TimeWindow"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Breaks"
+          },
+          "meal_windows": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TimeWindow"
+            },
+            "propertyNames": {
+              "enum": [
+                "lunch",
+                "dinner"
+              ]
+            },
+            "type": "object",
+            "title": "Meal Windows"
+          },
+          "meal_start_times": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "lunch",
+                "dinner"
+              ]
+            },
+            "type": "object",
+            "title": "Meal Start Times"
+          },
+          "meal_break_is_rest": {
+            "type": "boolean",
+            "title": "Meal Break Is Rest",
+            "default": false
+          },
+          "start_location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Coordinate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end_location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Coordinate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "return_to_start": {
+            "type": "boolean",
+            "title": "Return To Start",
+            "default": false
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "driving",
+              "walking",
+              "cycling"
+            ],
+            "title": "Transport",
+            "default": "driving"
+          },
+          "allow_estimated_routes": {
+            "type": "boolean",
+            "title": "Allow Estimated Routes",
+            "default": false
+          },
+          "routing_provider": {
+            "type": "string",
+            "enum": [
+              "configured",
+              "ors"
+            ],
+            "title": "Routing Provider",
+            "default": "ors"
+          },
+          "max_daily_activity_minutes": {
+            "type": "integer",
+            "maximum": 1440.0,
+            "minimum": 30.0,
+            "title": "Max Daily Activity Minutes",
+            "default": 480
+          },
+          "activity_budget_mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "explicit"
+            ],
+            "title": "Activity Budget Mode",
+            "default": "explicit"
+          },
+          "candidate_limit": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 10.0,
+            "title": "Candidate Limit",
+            "default": 40
+          },
+          "distance_weight": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Distance Weight",
+            "default": 0.3
+          },
+          "duration_weight": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Duration Weight",
+            "default": 0.7
+          },
+          "optimizer": {
+            "type": "string",
+            "enum": [
+              "nearest_neighbor",
+              "greedy_insertion",
+              "greedy_2opt"
+            ],
+            "title": "Optimizer",
+            "default": "greedy_2opt"
+          },
+          "selected_place_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 80,
+            "title": "Selected Place Ids"
+          },
+          "max_daily_distance_km": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Daily Distance Km"
+          },
+          "max_leg_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 600.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Leg Minutes"
+          },
+          "max_origin_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 600.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Origin Minutes"
+          },
+          "required_place_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 80,
+            "title": "Required Place Ids"
+          },
+          "optional_place_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 80,
+            "title": "Optional Place Ids"
+          },
+          "excluded_place_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Excluded Place Ids"
+          },
+          "duration_overrides": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "type": "object",
+            "maxProperties": 80,
+            "title": "Duration Overrides"
+          },
+          "opening_overrides": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "items": {
+                  "$ref": "#/components/schemas/TimeWindow"
+                },
+                "type": "array",
+                "maxItems": 8
+              },
+              "propertyNames": {
+                "enum": [
+                  "mon",
+                  "tue",
+                  "wed",
+                  "thu",
+                  "fri",
+                  "sat",
+                  "sun"
+                ]
+              },
+              "type": "object"
+            },
+            "propertyNames": {
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "type": "object",
+            "maxProperties": 80,
+            "title": "Opening Overrides"
+          },
+          "visit_windows": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TimeWindow"
+            },
+            "propertyNames": {
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "type": "object",
+            "maxProperties": 80,
+            "title": "Visit Windows"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "user_id",
+          "city",
+          "start_date",
+          "days"
+        ],
+        "title": "PreviewRequest"
+      },
       "RecommendationItem": {
         "properties": {
           "place_id": {
@@ -3252,6 +4918,44 @@
               }
             ],
             "title": "Content Score"
+          },
+          "intent_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intent Score"
+          },
+          "mmr_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mmr Score"
+          },
+          "redundancy_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redundancy Score"
+          },
+          "fresh_since_last": {
+            "type": "boolean",
+            "title": "Fresh Since Last",
+            "default": false
           },
           "quality_score": {
             "type": "number",
@@ -3331,6 +5035,67 @@
       },
       "RecommendationRequest": {
         "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "tfidf",
+              "semantic",
+              "content_rating",
+              "personalized_mmr"
+            ],
+            "title": "Mode",
+            "default": "auto"
+          },
+          "preference_alpha": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Preference Alpha",
+            "default": 0.5
+          },
+          "mmr_lambda": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Mmr Lambda",
+            "default": 0.85
+          },
+          "mmr_pool_size": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Mmr Pool Size",
+            "default": 100
+          },
+          "diversity_policy": {
+            "type": "string",
+            "enum": [
+              "guarded",
+              "legacy"
+            ],
+            "title": "Diversity Policy",
+            "default": "guarded"
+          },
+          "mmr_relevance_tolerance": {
+            "type": "number",
+            "maximum": 0.2,
+            "minimum": 0.0,
+            "title": "Mmr Relevance Tolerance",
+            "default": 0.005
+          },
+          "personalized_content_weight": {
+            "type": "number",
+            "exclusiveMaximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Personalized Content Weight",
+            "default": 0.95
+          },
+          "refresh_variety": {
+            "type": "boolean",
+            "title": "Refresh Variety",
+            "default": true
+          },
           "user_id": {
             "type": "string",
             "maxLength": 128,
@@ -4015,6 +5780,74 @@
                 "type": "null"
               }
             ]
+          },
+          "total_visit_minutes": {
+            "type": "integer",
+            "title": "Total Visit Minutes",
+            "default": 0
+          },
+          "total_activity_minutes": {
+            "type": "integer",
+            "title": "Total Activity Minutes",
+            "default": 0
+          },
+          "total_elapsed_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Elapsed Minutes"
+          },
+          "remaining_window_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Window Minutes"
+          },
+          "completion_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Reason"
+          },
+          "total_distance_meters": {
+            "type": "number",
+            "title": "Total Distance Meters",
+            "default": 0
+          },
+          "total_travel_seconds": {
+            "type": "number",
+            "title": "Total Travel Seconds",
+            "default": 0
+          },
+          "total_break_minutes": {
+            "type": "integer",
+            "title": "Total Break Minutes",
+            "default": 0
+          },
+          "meal_pause_minutes": {
+            "type": "integer",
+            "title": "Meal Pause Minutes",
+            "default": 0
+          },
+          "fillable_tail_minutes": {
+            "type": "integer",
+            "title": "Fillable Tail Minutes",
+            "default": 0
           }
         },
         "additionalProperties": false,
@@ -4081,6 +5914,101 @@
             ],
             "title": "Preferences"
           },
+          "duration_focus": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "minLength": 1
+                },
+                "type": "array",
+                "maxItems": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Focus"
+          },
+          "visit_duration_mode": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "adaptive"
+            ],
+            "title": "Visit Duration Mode",
+            "default": "fixed"
+          },
+          "excluded_preferences": {
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Excluded Preferences"
+          },
+          "avoided_preferences": {
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Avoided Preferences"
+          },
+          "preference_weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "maxProperties": 30,
+            "title": "Preference Weights"
+          },
+          "free_only": {
+            "type": "boolean",
+            "title": "Free Only",
+            "default": false
+          },
+          "min_visit_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 720.0,
+                "minimum": 10.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Visit Minutes"
+          },
+          "max_leg_distance_km": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Leg Distance Km"
+          },
+          "unresolved_constraints": {
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Unresolved Constraints"
+          },
           "query": {
             "anyOf": [
               {
@@ -4096,10 +6024,23 @@
           },
           "stops_per_day": {
             "type": "integer",
-            "maximum": 6.0,
+            "maximum": 30.0,
             "minimum": 1.0,
             "title": "Stops Per Day",
             "default": 3
+          },
+          "fill_day": {
+            "type": "boolean",
+            "title": "Fill Day",
+            "default": false
+          },
+          "day_stop_limits": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "maxProperties": 14,
+            "title": "Day Stop Limits"
           },
           "include_types": {
             "items": {
@@ -4133,7 +6074,48 @@
             "maxItems": 5,
             "title": "Breaks"
           },
+          "meal_windows": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TimeWindow"
+            },
+            "propertyNames": {
+              "enum": [
+                "lunch",
+                "dinner"
+              ]
+            },
+            "type": "object",
+            "title": "Meal Windows"
+          },
+          "meal_start_times": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "lunch",
+                "dinner"
+              ]
+            },
+            "type": "object",
+            "title": "Meal Start Times"
+          },
+          "meal_break_is_rest": {
+            "type": "boolean",
+            "title": "Meal Break Is Rest",
+            "default": false
+          },
           "start_location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Coordinate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end_location": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Coordinate"
@@ -4163,6 +6145,72 @@
             "title": "Allow Estimated Routes",
             "default": true
           },
+          "routing_provider": {
+            "type": "string",
+            "enum": [
+              "configured",
+              "ors"
+            ],
+            "title": "Routing Provider",
+            "default": "configured"
+          },
+          "max_daily_activity_minutes": {
+            "type": "integer",
+            "maximum": 1440.0,
+            "minimum": 30.0,
+            "title": "Max Daily Activity Minutes",
+            "default": 480
+          },
+          "activity_budget_mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "explicit"
+            ],
+            "title": "Activity Budget Mode",
+            "default": "explicit"
+          },
+          "candidate_limit": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 10.0,
+            "title": "Candidate Limit",
+            "default": 40
+          },
+          "distance_weight": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Distance Weight",
+            "default": 0.3
+          },
+          "duration_weight": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Duration Weight",
+            "default": 0.7
+          },
+          "optimizer": {
+            "type": "string",
+            "enum": [
+              "nearest_neighbor",
+              "greedy_insertion",
+              "greedy_2opt"
+            ],
+            "title": "Optimizer",
+            "default": "greedy_2opt"
+          },
+          "selected_place_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 80,
+            "title": "Selected Place Ids"
+          },
           "max_daily_distance_km": {
             "anyOf": [
               {
@@ -4189,6 +6237,19 @@
             ],
             "title": "Max Leg Minutes"
           },
+          "max_origin_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 600.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Origin Minutes"
+          },
           "required_place_ids": {
             "items": {
               "type": "string",
@@ -4196,8 +6257,18 @@
               "minLength": 1
             },
             "type": "array",
-            "maxItems": 30,
+            "maxItems": 80,
             "title": "Required Place Ids"
+          },
+          "optional_place_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 80,
+            "title": "Optional Place Ids"
           },
           "excluded_place_ids": {
             "items": {
@@ -4440,11 +6511,29 @@
             "title": "Use Llm",
             "default": false
           },
+          "preview_only": {
+            "type": "boolean",
+            "title": "Preview Only",
+            "default": false
+          },
+          "draft_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Id"
+          },
           "intent": {
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^(general_chat|travel_qa|place_search|trip_planning|replanning)$"
+                "pattern": "^(general_chat|out_of_scope|provide_requirements|travel_qa|place_search|recommendation|trip_planning|replanning|new_trip|save_trip)$"
               },
               {
                 "type": "null"
@@ -4460,6 +6549,94 @@
           "message"
         ],
         "title": "UnifiedChatRequest"
+      },
+      "UnifiedChatResponse": {
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Conversation Id"
+          },
+          "intent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intent"
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Message"
+          },
+          "message_source": {
+            "type": "string",
+            "enum": [
+              "gemini",
+              "template_fallback",
+              "template",
+              "workflow"
+            ],
+            "title": "Message Source"
+          },
+          "degraded": {
+            "type": "boolean",
+            "title": "Degraded"
+          },
+          "pois": {
+            "items": {
+              "$ref": "#/components/schemas/RecommendationItem"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Pois"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatTripPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "conversation_id",
+          "status",
+          "message",
+          "message_source",
+          "degraded"
+        ],
+        "title": "UnifiedChatResponse"
       },
       "UserPreferences": {
         "properties": {

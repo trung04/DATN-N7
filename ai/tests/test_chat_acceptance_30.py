@@ -79,8 +79,7 @@ class ChatAcceptance30(unittest.TestCase):
 
     def test_TC06(self):
         d=self.speak('Gợi ý địa điểm phù hợp sở thích của tôi','recommendation')
-        self.assertEqual(d['status'],'answered');self.assertIn('recommend',self.calls)
-        self.assertEqual(d['pois'],[])
+        self.assertEqual(d['status'],'needs_clarification');self.assertFalse(self.calls)
         self.populate();self.client.put('/api/v1/users/u/preferences',json={'preferences':['biển']})
         self.speak('Gợi ý địa điểm phù hợp sở thích của tôi','recommendation')
         self.assertIn('recommend',self.calls)
