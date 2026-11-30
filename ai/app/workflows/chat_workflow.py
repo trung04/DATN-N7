@@ -79,15 +79,21 @@ class ChatWorkflow:
         if intent=='recommendation':
             from app.modules.recommendation.schemas import RecommendationRequest
             from app.tools.tool_registry import ToolRegistry
+            from app.agents.response_synthesizer import synthesize
             prefs=(understanding.fields.preferences if understanding else None) or conversation.get('draft',{}).get('preferences') or self.rec.store.preferences(body.user_id)
-            if not prefs and not self.rec.store.interactions(body.user_id):
-                return {'conversation_id':conversation['conversation_id'],'status':'needs_clarification','message':'Bạn thích trải nghiệm nào, chẳng hạn thiên nhiên, văn hóa hay ẩm thực?'}
             request=RecommendationRequest(user_id=body.user_id,preferences=prefs or None,
                 mode='personalized_mmr' if self.rec.store.interactions(body.user_id) else 'content_rating',
+                query=body.message[:2000],
                 city=(understanding.fields.city if understanding else None) or conversation.get('draft',{}).get('city'))
             result=ToolRegistry(self.rec,body.user_id).execute('recommend',{'request':request.model_dump(mode='json')})
-            result['answer']=f"Mình tìm được {result['total']} gợi ý theo sở thích của bạn."
-            return {'conversation_id':conversation['conversation_id'],'intent':intent,'result':result}
+            fallback=f"Mình tìm được {result['total']} gợi ý phù hợp với yêu cầu của bạn."
+            message,source=synthesize('recommendation',body.message,result,fallback) if body.use_llm else (fallback,'template')
+            result['answer']=message
+            conversation['recent_places']=[{'place_id':p['place_id'],'name':p['name'][:200]} for p in result['recommendations'][:3]]
+            conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':message}])
+            memory.save(body.user_id,conversation)
+            return {'conversation_id':conversation['conversation_id'],'intent':intent,'status':'answered','message':message,
+                    'message_source':source,'pois':result['recommendations'],'trip':None,'result':result}
         if intent=='save_trip':
             from app.database.repositories.trip_draft_repository import TripDraftRepository
             from app.database.repositories.demo_trip_repository import DemoTripRepository
@@ -105,7 +111,14 @@ class ChatWorkflow:
                 from app.workflows.draft_planning_workflow import DraftPlanningWorkflow
                 memory.save(body.user_id,conversation)
                 body=body.model_copy(update={'conversation_id':conversation['conversation_id'],'intent':intent})
-                return {'intent':intent,**DraftPlanningWorkflow(self.rec).chat(body,understanding=understanding)}
+                response={'intent':intent,**DraftPlanningWorkflow(self.rec).chat(body,understanding=understanding)}
+                if body.use_llm and response.get('trip') and response.get('status') in ('preview_created','preview_updated'):
+                    from app.agents.response_synthesizer import synthesize
+                    response['message'],response['message_source']=synthesize(
+                        'trip_planning',body.message,response['trip'],response['message'])
+                else:response['message_source']='template'
+                response['pois']=[]
+                return response
             fields=body.model_dump(exclude={"intent"})
             # Create the shared session before handing it to the planner workflow.
             memory.save(body.user_id,conversation)

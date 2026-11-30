@@ -36,7 +36,7 @@ class NaturalChatTests(unittest.TestCase):
         self.assertEqual(result['result']['answer'],decision.answer)
         self.assertEqual(memory.get(conv['conversation_id'],'u')['draft'],conv['draft'])
 
-    def test_complete_turn_creates_plan_once_without_confirmation_or_extra_llm(self):
+    def test_complete_turn_creates_plan_once_and_synthesizes_response(self):
         self.seed(fixtures.place('a'),fixtures.place('b'))
         decision=Understanding(intent='trip_planning',fields={'city':'Đà Nẵng','days':1,'start_date':'2099-12-25','preferences':['biển'],'party_size':2,'transport':'driving','daily_window':{'start':'09:00','end':'18:00'}})
         def matrix(points,*args):
@@ -44,7 +44,7 @@ class NaturalChatTests(unittest.TestCase):
         with patch('app.llm.client.GeminiClient.generate',return_value=decision) as llm,patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=matrix):
             result=self.chat('Tạo chuyến đi theo yêu cầu của tôi, khởi hành 25/12/2099')
         self.assertEqual(result['status'],'preview_created');self.assertIsNotNone(result['trip'])
-        self.assertEqual(llm.call_count,1)
+        self.assertEqual(llm.call_count,2)
 
     def test_only_missing_info_is_asked_and_requirements_accumulate(self):
         with patch('app.llm.client.GeminiClient.generate',side_effect=[Understanding(intent='trip_planning',fields={'city':'Đà Nẵng','days':3}),Understanding(intent='trip_planning',fields={'start_date':'2099-12-25'})]):
