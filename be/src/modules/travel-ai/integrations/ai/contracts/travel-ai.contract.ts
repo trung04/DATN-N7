@@ -1,9 +1,11 @@
 import { TravelAiException } from '../../../exceptions/travel-ai.exceptions';
 import type {
+  ChatResult,
   PlaceSearchInput,
   PlaceSearchPage,
   PlanPreview,
   Recommendation,
+  TravelChatIntent,
 } from '../../../interfaces/travel-ai.integration';
 
 export function readPlaceSearch(
@@ -89,6 +91,48 @@ export function readRecommendations(
       reasons: texts(row.reasons, 50, 500),
     };
   });
+}
+
+function readRecommendationItems(value: unknown): Recommendation[] {
+  return list(value, 12).map((item) => {
+    const row = record(item);
+    return {
+      placeId: text(row.place_id, 128),
+      type: placeType(row.place_type),
+      city: text(row.city, 120),
+      score: number(row.score),
+      reasons: texts(row.reasons, 50, 500),
+    };
+  });
+}
+
+export function readChat(
+  value: unknown,
+  expectedIntent: TravelChatIntent,
+): ChatResult {
+  const envelope = record(value);
+  if (envelope.intent !== undefined && envelope.intent !== expectedIntent)
+    invalid();
+  const intent: TravelChatIntent = expectedIntent;
+  const source = envelope.message_source ?? 'workflow';
+  if (
+    source !== 'gemini' &&
+    source !== 'template_fallback' &&
+    source !== 'template' &&
+    source !== 'workflow'
+  )
+    invalid();
+  return {
+    conversationId: text(envelope.conversation_id, 128),
+    intent,
+    status: text(envelope.status, 80),
+    message: text(envelope.message, 2000),
+    messageSource: source,
+    recommendations:
+      expectedIntent === 'recommendation'
+        ? readRecommendationItems(envelope.pois ?? [])
+        : [],
+  };
 }
 
 export function readPreview(value: unknown, userId: string): PlanPreview {

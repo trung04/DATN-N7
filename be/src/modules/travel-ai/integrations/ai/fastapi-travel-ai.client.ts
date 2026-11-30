@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { TravelAiException } from '../../exceptions/travel-ai.exceptions';
 import type {
+  ChatInput,
+  ChatResult,
   PlaceSearchInput,
   PlaceSearchPage,
   PlanInput,
@@ -12,6 +14,7 @@ import type {
   TravelAiIntegration,
 } from '../../interfaces/travel-ai.integration';
 import {
+  readChat,
   readPlaceSearch,
   readPreview,
   readRecommendations,
@@ -55,6 +58,19 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
       allow_estimated_routes: true,
     });
     return readPreview(result, input.userId);
+  }
+
+  async chat(input: ChatInput): Promise<ChatResult> {
+    const result = await this.post('/api/v1/chat', input.userId, {
+      user_id: input.userId,
+      message: input.message,
+      intent: input.intent,
+      conversation_id: input.conversationId ?? null,
+      context: input.context,
+      use_llm: true,
+      preview_only: input.intent === 'trip_planning',
+    });
+    return readChat(result, input.intent);
   }
 
   async searchPlaces(input: PlaceSearchInput): Promise<PlaceSearchPage> {

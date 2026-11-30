@@ -59,8 +59,28 @@ export interface PlaceSearchPage {
   usedSemanticRanking: boolean;
 }
 
+export type TravelChatIntent = 'recommendation' | 'trip_planning';
+
+export interface ChatInput {
+  userId: string;
+  message: string;
+  intent: TravelChatIntent;
+  conversationId?: string;
+  context: Record<string, unknown>;
+}
+
+export interface ChatResult {
+  conversationId: string;
+  intent: TravelChatIntent;
+  status: string;
+  message: string;
+  messageSource: 'gemini' | 'template_fallback' | 'template' | 'workflow';
+  recommendations: Recommendation[];
+}
+
 export interface TravelAiIntegration {
   recommend(input: RecommendInput): Promise<Recommendation[]>;
   preview(input: PlanInput): Promise<PlanPreview>;
+  chat(input: ChatInput): Promise<ChatResult>;
   searchPlaces(input: PlaceSearchInput): Promise<PlaceSearchPage>;
 }

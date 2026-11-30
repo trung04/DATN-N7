@@ -1,17 +1,20 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsDateString,
   IsInt,
+  IsEnum,
   IsNotEmpty,
   IsNumber,
   IsString,
+  IsOptional,
   Matches,
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) =>
@@ -73,4 +76,34 @@ export class PlanTravelRequest {
   @IsString()
   @MaxLength(1800)
   note: string;
+}
+
+export enum TravelChatIntentDto {
+  RECOMMENDATION = 'recommendation',
+  TRIP_PLANNING = 'trip_planning',
+}
+
+export class ChatTravelRequest {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  message: string;
+
+  @IsEnum(TravelChatIntentDto)
+  intent: TravelChatIntentDto;
+
+  @IsBoolean()
+  usePreferences = false;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(128)
+  conversationId?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PlanTravelRequest)
+  planner?: PlanTravelRequest;
 }

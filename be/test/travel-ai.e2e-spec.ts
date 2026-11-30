@@ -103,6 +103,25 @@ describe('Travel AI facade (local HTTP upstream)', () => {
       });
       return;
     }
+    if (req.url === '/api/v1/chat') {
+      reply(res, 200, {
+        conversation_id: 'conversation-demo',
+        intent: 'recommendation',
+        status: 'answered',
+        message: 'Mình gợi ý một địa điểm gần biển cho bạn.',
+        message_source: 'gemini',
+        pois: [
+          {
+            place_id: placeId,
+            place_type: 'Restaurant',
+            city: 'Đà Nẵng',
+            score: 0.91,
+            reasons: ['Phù hợp trải nghiệm ẩm thực'],
+          },
+        ],
+      });
+      return;
+    }
     if (req.url === '/api/v1/search/places') {
       reply(res, 200, {
         retrieval: 'local_exact_bge_bm25_rrf',
@@ -361,6 +380,41 @@ describe('Travel AI facade (local HTTP upstream)', () => {
         reason: 'Gần biển',
       }),
     ]);
+  });
+
+  it('orchestrates chat with server-owned identity and keeps restaurants', async () => {
+    const result = await request(app.getHttpServer())
+      .post('/api/v1/ai/chat')
+      .set('Cookie', cookie)
+      .send({
+        message: 'Tôi muốn trải nghiệm ẩm thực Đà Nẵng',
+        intent: 'recommendation',
+        usePreferences: true,
+      })
+      .expect(200);
+
+    expect(outbound).toEqual([
+      {
+        url: '/api/v1/chat',
+        key: serviceKey,
+        body: {
+          user_id: userId,
+          message: 'Tôi muốn trải nghiệm ẩm thực Đà Nẵng',
+          intent: 'recommendation',
+          conversation_id: null,
+          context: { preferences: ['Thiên nhiên', 'Biển'] },
+          use_llm: true,
+          preview_only: false,
+        },
+      },
+    ]);
+    expect(result.body).toEqual(
+      expect.objectContaining({
+        intent: 'recommendation',
+        messageSource: 'gemini',
+        pois: [expect.objectContaining({ id: placeId, type: 'restaurant' })],
+      }),
+    );
   });
 
   it('turns a provider preview into a saveable draft without inventing cost', async () => {
