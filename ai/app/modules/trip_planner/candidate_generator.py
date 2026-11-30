@@ -19,10 +19,12 @@ class CandidateGenerator:
     def generate(self, req, required=None, excluded=None, query=None):
         rows = {r["id"]:json.loads(r["data"]) for r in self.rec.store.places()}
         excluded = set(req.excluded_place_ids) | set(excluded or [])
+        if req.free_only:
+            excluded.update(pid for pid,p in rows.items() if not (p.get('price') or {}).get('is_free',False))
         # Explicit negative interests are matched to catalog content, never invented IDs.
         import re
         for pid,place in rows.items():
-            content=folded(' '.join(str(place.get(k) or '') for k in ('name','description','tags')))
+            content=folded(' '.join(str(place.get(k) or '') for k in ('name','description','tags','categories','travel_styles')))
             if any(re.search(r'\b'+re.escape(folded(term))+r'\b',content) for term in req.excluded_preferences):
                 excluded.add(pid)
         required = set(req.required_place_ids if required is None else required)
@@ -56,6 +58,28 @@ class CandidateGenerator:
                 scores[pid] = rank_candidate(rank,rec_scores.get(pid,0),p["rating"])
         for pid in required:
             scores.setdefault(pid,0.5)
+        for pid in req.optional_place_ids:
+            if pid in scores:scores[pid]=min(1,scores[pid]+.15)
+        # Rank interests before route minimization; soft dislikes never filter a venue.
+        if req.preference_weights or req.avoided_preferences:
+            from app.core.vectors import normalize
+            stored_vectors={row['id']:row.get('vector') for row in self.rec.store.places()}
+            terms=list(req.preference_weights)
+            vectors=self.rec.content.embedding.embed_batch(terms) if terms else []
+            profiles=[(normalize(v),req.preference_weights[t]) for t,v in zip(terms,vectors)]
+            total=sum(req.preference_weights.values()) or 1
+            for pid in scores:
+                p=rows[pid]
+                content=folded(' '.join(str(p.get(k) or '') for k in ('name','description','tags','categories')))
+                if profiles:
+                    raw=stored_vectors.get(pid)
+                    vector=normalize(json.loads(raw)) if isinstance(raw,str) and raw else None
+                    if vector is None or (profiles[0][0] is not None and vector.shape!=profiles[0][0].shape):
+                        vector=normalize(self.rec.content.embedding.embed_text(self.rec._text(p)))
+                    similarity=sum(w*float(q@vector) for q,w in profiles if q is not None and vector is not None)/total
+                    semantic_scores[pid]=similarity
+                    scores[pid]=.4*scores[pid]+.6*max(0,min(1,(similarity+1)/2))
+                if any(re.search(r'\b'+re.escape(folded(t))+r'\b',content) for t in req.avoided_preferences):scores[pid]*=.5
         if req.selected_place_ids:
             scores={pid:scores.get(pid,.5) for pid in req.selected_place_ids if pid not in excluded and rows[pid]['active']
                     and folded(rows[pid]['city'])==folded(req.city) and rows[pid]['place_type'] in req.include_types

@@ -562,3 +562,25 @@ python -m unittest discover -s tests -v
 Tests dùng embedding giả và Qdrant in-memory. Gemini/OSRM được mock hoặc tắt, không gọi dịch vụ trả phí. Kiểm thử logic không chứng minh chất lượng gợi ý/đường đi ngoài thực tế.
 
 Nguồn tích hợp: [OSRM Table API](https://project-osrm.org/docs/v5.24.0/api/#table-service), [Gemini generateContent](https://ai.google.dev/api/generate-content), [Gemini structured output](https://ai.google.dev/gemini-api/docs/structured-output).
+
+## Chatbot: năm vai trò prompt
+
+Luồng logic: tin nhắn + trạng thái → nhận diện ý định → hội thoại thường hoặc trích xuất thay đổi → code kiểm tra/gộp yêu cầu → tool nghiệp vụ → Gemini diễn đạt kết quả thật.
+
+- `INTENT_SYSTEM`: phân biệt hội thoại, ngoài phạm vi, tìm kiếm, gợi ý, lập/chỉnh lịch, cung cấp thông tin còn thiếu. Tên intent API cũ vẫn được giữ; `provide_requirements` tiếp tục tác vụ đang chờ, `out_of_scope` trả về luồng hội thoại.
+- `REQUIREMENTS_SYSTEM`: trích xuất thay đổi; null/không gửi = KEEP, giá trị mới = SET, `clear_fields` = CLEAR ràng buộc tùy chọn. Python kiểm tra danh sách được xóa, ngày, trường bắt buộc và tên địa điểm. Ngày tương đối dùng ngày server theo `Asia/Ho_Chi_Minh`.
+- `GENERAL_SYSTEM`: trả lời tự nhiên, hỏi đúng phần thiếu, không ép mọi câu hỏi thành lập lịch.
+- `TOOL_CALLING_SYSTEM`: chính sách chọn công cụ. `ChatWorkflow` và `ToolRegistry` thực thi bằng schema, whitelist và danh tính do ứng dụng cung cấp; LLM không tự chạy code hay tự cấp quyền.
+- `RESPONSE_SYSTEM`: viết phần giải thích từ kết quả đã tính. Chỉ gửi tối đa 5 địa điểm hoặc highlights của 3 ngày, cùng tổng số và cảnh báo; không gửi vector, ID hay dữ liệu tài khoản. Danh sách/lịch đầy đủ vẫn nằm trong JSON gốc, không bị cắt.
+
+Nhận diện ý định, trích xuất và câu trả lời thường dùng chung **một** lượt structured output. Sau tool có tối đa **một** lượt diễn đạt bổ sung. Đây là năm vai trò logic, không phải năm lần gọi Gemini. Phép tính đơn giản không gọi LLM; thiếu dữ liệu không gọi planner; `use_llm=false` giữ chế độ theo luật.
+
+Thử trên AI demo với Gemini được bật, hoặc gọi `POST /api/v1/chat` bằng service key (`X-API-Key`):
+
+```json
+{"user_id":"demo-user","message":"Gợi ý địa điểm thiên nhiên ở Đà Nẵng","use_llm":true,"preview_only":true}
+```
+
+Cần `GEMINI_API_KEY`, `GEMINI_MODEL` hợp lệ và `RECOMMENDATION_API_KEY`. Frontend đọc `message`; `result.answer` vẫn được giữ để tương thích. `result.results`, `result.recommendations` hoặc `trip.days` là kết quả nghiệp vụ gốc. Backend sản phẩm phải lấy `user_id` từ phiên đăng nhập, không từ LLM.
+
+Nếu bước diễn đạt lỗi hoặc sinh giờ/thứ tự khác dữ liệu, AI giữ kết quả tool và thông báo dự phòng. Bộ lọc này không thay thế đánh giá hallucination bằng người gán nhãn; không được coi một mẫu test nhỏ là bằng chứng chatbot đúng mọi tình huống.

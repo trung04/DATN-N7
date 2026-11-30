@@ -10,19 +10,21 @@ from app.agents.travel_qa_agent import TravelQAAgent
 from app.agents.place_search_agent import PlaceSearchAgent
 from app.agents.trip_planner_agent import TripPlannerAgent
 from app.memory.conversation_store import ConversationStore
-from app.core.exceptions import Conflict,NotFound
+from app.core.exceptions import Conflict,NotFound,PlanningInfeasible
 
 class UnifiedChatRequest(ChatRequest):
-    intent: str | None = Field(None,pattern=r"^(general_chat|travel_qa|place_search|recommendation|trip_planning|replanning|new_trip|save_trip)$")
+    intent: str | None = Field(None,pattern=r"^(general_chat|out_of_scope|provide_requirements|travel_qa|place_search|recommendation|trip_planning|replanning|new_trip|save_trip)$")
 
 class ChatWorkflow:
     def __init__(self,rec):self.rec=rec
     def run(self,body):
-        try:return self._run(body)
+        try:return self._present(body,self._run(body))
         except Conflict:
             return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Lịch đã có thay đổi. Bạn mở lại bản mới nhất rồi mình chỉnh tiếp nhé.'}
         except NotFound:
             return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Mình chưa tìm lại được cuộc trò chuyện hoặc lịch này. Bạn mở lại lịch, hoặc bắt đầu chuyến đi mới nhé.'}
+        except PlanningInfeasible:
+            return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Mình chưa xếp được lịch đáp ứng các điều kiện này. Bạn muốn đổi ngày, mở rộng khung giờ hay thay địa điểm bắt buộc? Lịch hiện tại vẫn được giữ nguyên.'}
         except (ValueError,ValidationError):
             return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Thông tin này chưa hợp lệ. Bạn kiểm tra lại ngày đi, số ngày hoặc khung giờ nhé.'}
         except HTTPException as exc:
@@ -30,6 +32,29 @@ class ChatWorkflow:
             return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa xử lý được lúc này. Bạn thử gửi lại sau một chút nhé; lịch hiện tại vẫn được giữ nguyên.'}
         except (TimeoutError,ConnectionError):
             return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa kết nối được lúc này. Bạn thử lại sau một chút nhé; lịch hiện tại vẫn được giữ.'}
+
+    def _present(self,body,output):
+        # Presentation can change prose only, never the tool's places, ordering, times or persisted plan.
+        result=output.get('result') or {}
+        result.pop('_source',None)
+        answer=output.get('message') or result.get('answer')
+        conversation=None
+        if output.get('conversation_id'):
+            memory=ConversationStore(self.rec.store)
+            try:conversation=memory.get(output['conversation_id'],body.user_id)
+            except NotFound:pass
+        if body.use_llm:
+            from app.agents.response_agent import present
+            state=(conversation or {}).get('recommendation_requirements' if output.get('intent')=='recommendation' else 'draft',{})
+            answer=present(body.message,output,state) or answer
+        if answer:
+            output['message']=answer
+            if isinstance(output.get('result'),dict):output['result']['answer']=answer
+            if conversation:
+                if conversation['messages'] and conversation['messages'][-1]['role']=='assistant':
+                    conversation['messages'][-1]['text']=answer
+                    memory.save(body.user_id,conversation)
+        return output
 
     def _run(self,body):
         memory=ConversationStore(self.rec.store)
@@ -59,7 +84,7 @@ class ChatWorkflow:
             from app.agents.chat_understanding import Understanding
             understanding=Understanding(intent='trip_planning',fields={pending[0]:int(body.message.strip())})
             intent='trip_planning'
-        elif direct['status']=='answered':
+        elif direct['status']=='answered' and (not body.use_llm or direct.get('_source')=='calculator'):
             intent='general_chat'
         elif not body.use_llm and pending==['duration_focus']:
             intent='trip_planning'
@@ -67,26 +92,50 @@ class ChatWorkflow:
             from app.agents.chat_understanding import understand
             understanding=understand(body.message,conversation,has_trip)
             intent=body.intent or understanding.intent
-            if intent=='replanning' and not any(getattr(understanding.fields,k) for k in ('add_text','remove_text','replacement_query')) and any(getattr(understanding.fields,k) is not None for k in ('city','days','start_date','transport','daily_window','preferences','party_size','fill_day','max_daily_activity_minutes','activity_budget_mode','duration_focus','visit_duration_mode','meal_windows','meal_start_times')):
+            if intent=='replanning' and not any(getattr(understanding.fields,k) for k in ('add_text','remove_text','replacement_query')) and (understanding.fields.clear_fields or understanding.fields.resolved_constraints or any(getattr(understanding.fields,k) is not None for k in ('city','days','start_date','transport','daily_window','preferences','party_size','fill_day','max_daily_activity_minutes','activity_budget_mode','duration_focus','visit_duration_mode','meal_windows','meal_start_times'))):
                 intent='trip_planning'
         elif body.intent is None and conversation.get('draft'):
             from app.modules.semantic_search.text_utils import folded
             text=folded(body.message)
             if intent=='general_chat' and (re.search(r'\b(ngay|nguoi|gio|di bo|o to|xe dap|mac dinh|xac nhan|doi|chuyen|thich)\b',text) or re.search(r'\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2}',body.message)):intent='trip_planning'
+        if intent=='out_of_scope':intent='general_chat'
+        if intent=='provide_requirements':
+            intent=conversation.get('active_task') or ('trip_planning' if conversation.get('draft') else None)
+            if intent not in ('trip_planning','replanning','recommendation','place_search'):
+                return {'conversation_id':conversation['conversation_id'],'status':'needs_clarification',
+                        'message':(understanding.answer if understanding else '') or 'Bạn muốn dùng thông tin này để tìm địa điểm, nhận gợi ý hay lập lịch trình?'}
+        if understanding and understanding.clarification_required and intent in ('place_search','travel_qa'):
+            question=understanding.answer or 'Bạn làm rõ địa điểm hoặc tiêu chí muốn tìm giúp mình nhé?'
+            conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':question}])
+            memory.save(body.user_id,conversation)
+            return {'conversation_id':conversation['conversation_id'],'status':'needs_clarification','message':question}
         if intent=='new_trip':
             fresh=memory.get(None,body.user_id);memory.save(body.user_id,fresh)
             return {'conversation_id':fresh['conversation_id'],'status':'new_trip','trip':None,'message':'Mình bắt đầu chuyến đi mới nhé. Bạn muốn đến đâu?'}
         if intent=='recommendation':
             from app.modules.recommendation.schemas import RecommendationRequest
             from app.tools.tool_registry import ToolRegistry
-            prefs=(understanding.fields.preferences if understanding else None) or conversation.get('draft',{}).get('preferences') or self.rec.store.preferences(body.user_id)
+            saved=conversation.setdefault('recommendation_requirements',{})
+            if understanding:
+                for key in ('preferences','city'):
+                    value=getattr(understanding.fields,key)
+                    if value is not None:saved[key]=value
+            conversation['active_task']='recommendation'
+            prefs=saved.get('preferences',conversation.get('draft',{}).get('preferences') or self.rec.store.preferences(body.user_id))
+            memory.save(body.user_id,conversation)
             if not prefs and not self.rec.store.interactions(body.user_id):
                 return {'conversation_id':conversation['conversation_id'],'status':'needs_clarification','message':'Bạn thích trải nghiệm nào, chẳng hạn thiên nhiên, văn hóa hay ẩm thực?'}
             request=RecommendationRequest(user_id=body.user_id,preferences=prefs or None,
                 mode='personalized_mmr' if self.rec.store.interactions(body.user_id) else 'content_rating',
-                city=(understanding.fields.city if understanding else None) or conversation.get('draft',{}).get('city'))
+                city=saved.get('city') or conversation.get('draft',{}).get('city'))
+            if understanding and understanding.clarification_required:
+                conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':understanding.answer}])
+                memory.save(body.user_id,conversation)
+                return {'conversation_id':conversation['conversation_id'],'status':'needs_clarification','message':understanding.answer}
             result=ToolRegistry(self.rec,body.user_id).execute('recommend',{'request':request.model_dump(mode='json')})
             result['answer']=f"Mình tìm được {result['total']} gợi ý theo sở thích của bạn."
+            conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':result['answer']}])
+            memory.save(body.user_id,conversation)
             return {'conversation_id':conversation['conversation_id'],'intent':intent,'result':result}
         if intent=='save_trip':
             from app.database.repositories.trip_draft_repository import TripDraftRepository
@@ -101,6 +150,7 @@ class ChatWorkflow:
             conversation['saved_trip']={**metadata,'draft_id':draft_id};memory.save(body.user_id,conversation)
             return {'conversation_id':conversation['conversation_id'],'status':'saved','message':'Mình đã lưu lịch trình cho bạn.','saved_trip_id':saved['id'],'saved_trip':metadata}
         if intent in ("trip_planning","replanning"):
+            conversation['active_task']='trip_planning'
             if body.preview_only:
                 from app.workflows.draft_planning_workflow import DraftPlanningWorkflow
                 memory.save(body.user_id,conversation)
@@ -113,6 +163,7 @@ class ChatWorkflow:
             result=TripPlannerAgent(self.rec).run(ChatRequest.model_validate(fields),understanding=understanding)
             return {"intent":intent,**result}
         if intent=="place_search":
+            conversation['active_task']='place_search'
             city=understanding.fields.city or conversation.get('draft',{}).get('city') if understanding else None
             result=PlaceSearchAgent(self.rec).search(PlaceSearchRequest(query=body.message[:2000],filters={'city':city} if city else {}))
             result['answer']=f"Mình tìm được {len(result['results'])} địa điểm trong dữ liệu hiện có." if result['results'] else 'Mình chưa tìm thấy địa điểm phù hợp trong dữ liệu hiện có. Bạn thử đổi khu vực hoặc tiêu chí nhé?'

@@ -6,6 +6,13 @@ from app.modules.semantic_search.text_utils import folded
 
 def check_inputs(message,draft,conversation):
     conversation.pop('input_confirmation',None)
+    if draft.get('unresolved_constraints'):
+        conversation['pending_fields']=[]
+        suffix=' Lịch hiện tại vẫn được giữ nguyên.' if conversation.get('draft_plan_id') or conversation.get('trip_id') else ' Mình chưa tạo lịch trình khi điều kiện này còn chặn.'
+        return 'Mình chưa bảo đảm được yêu cầu: '+ '; '.join(draft['unresolved_constraints'][:3])+'. Bạn muốn bỏ điều kiện này hay giữ lại để điều chỉnh yêu cầu?'+suffix
+    if (draft.get('return_to_start') or draft.get('max_origin_minutes')) and not draft.get('start_location'):
+        conversation['pending_fields']=[]
+        return 'Bạn gửi vị trí chính xác của khách sạn để mình tính cả chặng đi và về nhé?'
     if 'dung mac dinh' in folded(message):
         for key,value in {'party_size':1,'transport':'driving','daily_window':{'start':'09:00','end':'18:00'}}.items():
             draft.setdefault(key,value)

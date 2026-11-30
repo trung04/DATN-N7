@@ -4,6 +4,10 @@ class Conflict(ValueError):
 class NotFound(ValueError):
     pass
 
+class PlanningInfeasible(ValueError):
+    """Valid input whose mandatory visits cannot be scheduled; never a malformed date."""
+    pass
+
 def install_exception_handlers(application):
     from fastapi.responses import JSONResponse
     async def not_found(request, exc):

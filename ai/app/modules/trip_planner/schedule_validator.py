@@ -61,6 +61,9 @@ def schedule_route( route, day_number, req, candidates, matrix, anchor):
     for index in route:
         candidate = candidates[index]
         place = candidate["place"]
+        if req.max_origin_minutes is not None:
+            origin_time=matrix['minutes'][anchor][index] if anchor is not None else None
+            if origin_time is None or origin_time>req.max_origin_minutes:return None
         if previous is None:
             travel,km = 0,0.0
         else:
@@ -71,10 +74,12 @@ def schedule_route( route, day_number, req, candidates, matrix, anchor):
         travel=math.ceil(travel)
         if req.max_leg_minutes is not None and travel > req.max_leg_minutes:
             return None
+        if req.max_leg_distance_km is not None and km>req.max_leg_distance_km:return None
         movement_breaks=visit_breaks(req,breaks,'lunch') if place['place_type']=='Restaurant' else breaks
         departure = advance(current,travel,movement_breaks) if travel else current
         arrival = departure+travel
         duration = req.duration_overrides.get(place["place_id"],candidate.get('visit_minutes',place["duration_minutes"] or (45 if place["place_type"]=="Restaurant" else 60)))
+        if req.min_visit_minutes is not None:duration=max(duration,req.min_visit_minutes)
         intervals,source = opening_for(place,day,req)
         available = intervals if intervals is not None else [(begin,end)]
         available=suitable_intervals(place,available,day)
@@ -136,6 +141,7 @@ def schedule_route( route, day_number, req, candidates, matrix, anchor):
         travel = math.ceil(travel)
         if req.max_leg_minutes is not None and travel > req.max_leg_minutes:
             return None
+        if req.max_leg_distance_km is not None and km>req.max_leg_distance_km:return None
         departure = advance(current,travel,breaks) if travel else current
         current = departure+travel
         if current > end:
@@ -181,6 +187,7 @@ def validate_stored_trip(rec,stored,trip_id):
     for day in result["days"]:
         used_meals=set()
         window=req.day_windows.get(day["day"],req.daily_window)
+        if len(day['activities'])>req.stop_limit(day['day']):errors.append('Vượt số địa điểm tối đa trong ngày')
         previous=None
         for activity in day["activities"]:
             pid=activity["place_id"]
@@ -189,6 +196,9 @@ def validate_stored_trip(rec,stored,trip_id):
             if pid in seen or pid not in places or not places[pid]["active"]:
                 errors.append(f"Địa điểm trùng, không còn tồn tại hoặc ngừng hoạt động: {pid}")
             seen.add(pid)
+            if pid in req.excluded_place_ids:errors.append(f'Địa điểm bị loại trừ: {pid}')
+            if req.min_visit_minutes is not None and activity['duration_minutes']<req.min_visit_minutes:errors.append(f'Thiếu thời gian tham quan tối thiểu: {pid}')
+            if req.max_leg_distance_km is not None and activity['distance_from_previous_km']>req.max_leg_distance_km:errors.append(f'Vượt khoảng cách mỗi chặng: {pid}')
             if (previous and departure<previous) or arrival>start or end<=start:
                 errors.append(f"Thứ tự thời gian không hợp lệ: {pid}")
             begin,end_min=start.hour*60+start.minute,end.hour*60+end.minute
@@ -204,6 +214,9 @@ def validate_stored_trip(rec,stored,trip_id):
                 assumptions.append(f"Thời lượng tham quan ước tính: {pid}")
             if pid in places:
                 p=places[pid]
+                if req.free_only and not (p.get('price') or {}).get('is_free',False):errors.append(f'Chưa xác minh miễn phí: {pid}')
+                content=folded(' '.join(str(p.get(k) or '') for k in ('name','description','tags','categories','travel_styles')))
+                if any(re.search(r'\b'+re.escape(folded(term))+r'\b',content) for term in req.excluded_preferences):errors.append(f'Vi phạm sở thích loại trừ: {pid}')
                 if p['place_type']=='Restaurant':
                     slots=[name for left,right,name in meal_slots(req,p,activity['duration_minutes'],minutes(window.start),minutes(window.end)) if begin>=left and end_min<=right]
                     if not slots:errors.append(f'Nhà hàng ngoài giờ bữa ăn đã thống nhất: {pid}')
