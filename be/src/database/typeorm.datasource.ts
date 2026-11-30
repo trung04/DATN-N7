@@ -1,3 +1,7 @@
+import { CreateTouristProfiles1794500016000 } from './migrations/1794500016000-CreateTouristProfiles';
+import { AddTravelPreferenceCategories1794500017000 } from './migrations/1794500017000-AddTravelPreferenceCategories';
+import { TwoFactorCredentialEntity } from '../modules/auth/entities/two-factor-credential.entity';
+import { CreateUserTwoFactorCredentials1794500018000 } from './migrations/1794500018000-CreateUserTwoFactorCredentials';
 import 'reflect-metadata';
 import { config as loadEnvironment } from 'dotenv';
 import { DataSource } from 'typeorm';
@@ -5,11 +9,13 @@ import { validateEnvironment } from '../config/environment.validation';
 import { AmenityEntity } from '../modules/amenities/entities/amenity.entity';
 import { RoomAmenityEntity } from '../modules/rooms/entities/room-amenity.entity';
 import { RoomEntity } from '../modules/rooms/entities/room.entity';
+import { RoomImageEntity } from '../modules/rooms/entities/room-image.entity';
 import { AdminEntity } from '../modules/users/entities/admin.entity';
 import { HotelOwnerEntity } from '../modules/users/entities/hotel-owner.entity';
 import { TopicEntity } from '../modules/users/entities/topic.entity';
 import { TouristEntity } from '../modules/users/entities/tourist.entity';
 import { TravelPreferenceTopicEntity } from '../modules/users/entities/travel-preference-topic.entity';
+import { TravelPreferenceCategoryEntity } from '../modules/users/entities/travel-preference-category.entity';
 import { TravelPreferenceEntity } from '../modules/users/entities/travel-preference.entity';
 import { UserEntity } from '../modules/users/entities/user.entity';
 import { UserImageEntity } from '../modules/users/entities/user-image.entity';
@@ -29,6 +35,7 @@ import { BookingEntity } from '../modules/bookings/entities/booking.entity';
 import { BookingRoomEntity } from '../modules/bookings/entities/booking-room.entity';
 import { BookingRoomChildEntity } from '../modules/bookings/entities/booking-room-child.entity';
 import { BookingIdempotencyKeyEntity } from '../modules/bookings/entities/booking-idempotency-key.entity';
+import { BookingSettingsEntity } from '../modules/bookings/entities/booking-settings.entity';
 import { HotelEntity } from '../modules/hotels/entities/hotel.entity';
 import { HotelDocumentEntity } from '../modules/hotels/entities/hotel-document.entity';
 import { HotelReviewHistoryEntity } from '../modules/hotels/entities/hotel-review-history.entity';
@@ -70,6 +77,7 @@ import { NotificationEntity } from '../modules/notifications/entities/notificati
 import { NotificationEmailDeliveryEntity } from '../modules/notifications/entities/notification-email-delivery.entity';
 import { CreateNotifications1794400009000 } from './migrations/1794400009000-CreateNotifications';
 import { CreateTravelPreferences1794500003000 } from './migrations/1794500003000-CreateTravelPreferences';
+import { AddTopicForeignKeyToPlaceTopics1794500003500 } from './migrations/1794500003500-AddTopicForeignKeyToPlaceTopics';
 import { AddItineraryDestinationCity1794500004000 } from './migrations/1794500004000-AddItineraryDestinationCity';
 import { CreateSettlementBatches1794500005000 } from './migrations/1794500005000-CreateSettlementBatches';
 import { SettlementBatchEntity } from '../modules/bookings/entities/settlement-batch.entity';
@@ -82,6 +90,17 @@ import { RoomGuestPolicyEntity } from '../modules/rooms/entities/room-guest-poli
 import { AddRoomGuestPolicies1794500009000 } from './migrations/1794500009000-AddRoomGuestPolicies';
 import { CreateNotificationEmailOutbox1794500010000 } from './migrations/1794500010000-CreateNotificationEmailOutbox';
 import { AddSePaySandboxSettlementPayout1794500011000 } from './migrations/1794500011000-AddSePaySandboxSettlementPayout';
+import { AddImageFallbackUrl1794500012000 } from './migrations/1794500012000-AddImageFallbackUrl';
+import { AddHotelCoordinates1794500013000 } from './migrations/1794500013000-AddHotelCoordinates';
+import { AddHotelDocumentFiles1794500014000 } from './migrations/1794500014000-AddHotelDocumentFiles';
+import { AddCancellationPolicyTiers1794500015000 } from './migrations/1794500015000-AddCancellationPolicyTiers';
+import { UseVnpaySandboxPayments1794500016000 } from './migrations/1794500016000-UseVnpaySandboxPayments';
+import { UsePayosPayments1794500017000 } from './migrations/1794500017000-UsePayosPayments';
+import { AddPayosSettlementPayout1794500018000 } from './migrations/1794500018000-AddPayosSettlementPayout';
+import { AddHotelOwnerBankBin1794500019000 } from './migrations/1794500019000-AddHotelOwnerBankBin';
+import { CreateBookingSettings1794500020000 } from './migrations/1794500020000-CreateBookingSettings';
+import { CreatePlatformSettings1794500021000 } from './migrations/1794500021000-CreatePlatformSettings';
+import { PlatformSettingsEntity } from '../modules/platform-settings/platform-settings.repository';
 
 loadEnvironment();
 const environment = validateEnvironment(process.env);
@@ -97,6 +116,7 @@ export default new DataSource({
   entities: [
     AmenityEntity,
     RoomEntity,
+    RoomImageEntity,
     RoomAmenityEntity,
     RoomGuestPolicyEntity,
     UserEntity,
@@ -106,6 +126,7 @@ export default new DataSource({
     TopicEntity,
     TravelPreferenceEntity,
     TravelPreferenceTopicEntity,
+    TravelPreferenceCategoryEntity,
     ImageEntity,
     UserImageEntity,
     UserFavoriteEntity,
@@ -123,6 +144,8 @@ export default new DataSource({
     BookingRoomEntity,
     BookingRoomChildEntity,
     BookingIdempotencyKeyEntity,
+    BookingSettingsEntity,
+    PlatformSettingsEntity,
     SettlementBatchEntity,
     SettlementItemEntity,
     SettlementBatchEventEntity,
@@ -134,6 +157,7 @@ export default new DataSource({
     ReviewModerationHistoryEntity,
     NotificationEntity,
     NotificationEmailDeliveryEntity,
+    TwoFactorCredentialEntity,
   ],
   migrations: [
     CreateAmenities1793696400000,
@@ -169,6 +193,7 @@ export default new DataSource({
     UseSePayV2SandboxOrders1794400008000,
     CreateNotifications1794400009000,
     CreateTravelPreferences1794500003000,
+    AddTopicForeignKeyToPlaceTopics1794500003500,
     AddItineraryDestinationCity1794500004000,
     CreateSettlementBatches1794500005000,
     CreateSettlementBatchEvents1794500006000,
@@ -177,6 +202,19 @@ export default new DataSource({
     AddRoomGuestPolicies1794500009000,
     CreateNotificationEmailOutbox1794500010000,
     AddSePaySandboxSettlementPayout1794500011000,
+    AddImageFallbackUrl1794500012000,
+    AddHotelCoordinates1794500013000,
+    AddHotelDocumentFiles1794500014000,
+    AddCancellationPolicyTiers1794500015000,
+    UseVnpaySandboxPayments1794500016000,
+    UsePayosPayments1794500017000,
+    AddPayosSettlementPayout1794500018000,
+    CreateTouristProfiles1794500016000,
+    AddTravelPreferenceCategories1794500017000,
+    CreateUserTwoFactorCredentials1794500018000,
+    AddHotelOwnerBankBin1794500019000,
+    CreateBookingSettings1794500020000,
+    CreatePlatformSettings1794500021000,
   ],
   synchronize: false,
   logging: false,

@@ -18,7 +18,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
           : false,
         autoLoadEntities: true,
         synchronize: false,
-        migrationsRun: false,
+        migrationsRun: true,
         logging: false,
         poolSize: config.getOrThrow<number>('DATABASE_POOL_SIZE'),
         connectTimeoutMS: config.getOrThrow<number>(

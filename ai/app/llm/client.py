@@ -65,5 +65,10 @@ class GeminiClient:
         raise HTTPException(503,message) from None
 
     def extract(self,message,context,schema):
-        result=self.generate(REQUIREMENTS_SYSTEM,json.dumps({"message":message,"context":context},ensure_ascii=False),schema)
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        bounded={k:v for k,v in context.items() if k in schema.model_fields}
+        result=self.generate(REQUIREMENTS_SYSTEM,json.dumps({"message":message,"context":bounded,
+            "current_date":datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date().isoformat(),
+            "timezone":"Asia/Ho_Chi_Minh"},ensure_ascii=False),schema)
         return result.model_dump(mode="json",exclude_none=True)

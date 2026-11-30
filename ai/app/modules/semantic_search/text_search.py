@@ -1,15 +1,15 @@
-from .schemas import SearchFilters
-from .text_utils import folded, contains, negative_before, feature_key, place_features, FEATURES, TYPES, STOPWORDS
 """Vietnamese place search: conservative constraints + BM25 + exact BGE cosine + RRF.
 
 This is rule-based parsing, not an LLM. Unsupported requirements are surfaced rather
 than claimed satisfied. Search never reads user history or adds exploratory results.
 """
+from .text_schemas import SearchFilters
+from .bm25 import bm25
+from .text_utils import folded, contains, negative_before, feature_key, place_features, FEATURES, TYPES
+
 import json
-import math
 import re
 import uuid
-from collections import Counter
 
 import numpy as np
 
@@ -91,19 +91,6 @@ def interpret(body, catalog):
     return result, inferred, warnings, unsupported
 
 
-def bm25(query, documents):
-    terms = set(folded(query).split()) - STOPWORDS
-    counts = [Counter(folded(doc).split()) for doc in documents]
-    average = sum(sum(c.values()) for c in counts) / max(1, len(counts)) or 1
-    scores = [0.0] * len(documents)
-    for term in terms:
-        df = sum(term in c for c in counts)
-        idf = math.log(1 + (len(counts) - df + 0.5) / (df + 0.5))
-        for index, count in enumerate(counts):
-            tf = count[term]
-            if tf:
-                scores[index] += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * sum(count.values()) / average))
-    return scores
 
 
 class PlaceSearchService:
@@ -171,6 +158,7 @@ class PlaceSearchService:
         lexical_rank = {i: rank for rank,i in enumerate(sorted((i for i,v in enumerate(lexical) if v > 0),
             key=lambda i: (-lexical[i], eligible[i]["p"]["place_id"])), 1)}
         results = []
+        ratings = {}
         for i, c in enumerate(eligible):
             similarity = similarities.get(i)
             if body.min_similarity is not None and (similarity is None or similarity < body.min_similarity):
@@ -192,7 +180,12 @@ class PlaceSearchService:
                 "place_type": c["p"]["place_type"], "city": c["p"]["city"], "score": score,
                 "semantic_score": similarity, "keyword_score": lexical[i], "exact_name_match": exact_name,
                 "distance_km": c["distance"], "image_url": c["p"]["image_url"], "reasons": reasons})
+            ratings[c["p"]["place_id"]] = c["p"]["rating"] or 0
         results.sort(key=lambda r: (-int(r["exact_name_match"]) if body.method=='hybrid' else 0, -r["score"], r["place_id"]))
+        if body.sort_by == 'name':
+            results.sort(key=lambda r: folded(r["name"]), reverse=body.sort_order == 'desc')
+        elif body.sort_by == 'rating':
+            results.sort(key=lambda r: ratings[r["place_id"]], reverse=body.sort_order == 'desc')
         if stale:
             warnings.append(f"{stale} địa điểm chưa có embedding đúng model/nội dung; " + ('không tham gia BGE thuần' if body.method=='bge' else 'chỉ tham gia nguồn từ khóa'))
         if not results:

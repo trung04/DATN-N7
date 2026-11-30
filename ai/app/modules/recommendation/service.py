@@ -1,4 +1,3 @@
-from app.core.timing import measure
 """Place indexing and the current content-based + Bayesian rating service."""
 import hashlib
 import json
@@ -15,7 +14,7 @@ from .place_document import DOCUMENT_VERSION, place_document
 from .schemas import PlaceData
 
 logger = logging.getLogger(__name__)
-RANKING_VERSION = "explicit-content-rating-personalized-mmr-rotation-v3"
+RANKING_VERSION = 'auto-content-rating-guarded-mmr-v2'
 
 
 class RecommendationService:
@@ -31,13 +30,12 @@ class RecommendationService:
     def _text(self, place):
         return place_document(place, getattr(self.embedding, "max_text_length", 8000))
 
-    def upsert_places(self, places, *, return_embeddings=False, timings=None):
+    def upsert_places(self, places, *, return_embeddings=False):
         results = []
         with self.lock:
             for item in places:
                 place = item.model_dump(mode="json")
-                with measure(timings, "PREPROCESS"):
-                    text = self._text(place)
+                text = self._text(place)
                 digest = hashlib.sha256((self.model + text).encode()).hexdigest()
                 with self.store.connection() as db:
                     old = db.execute("SELECT vector,content_hash,model FROM places WHERE id=?", (item.place_id,)).fetchone()
@@ -45,8 +43,7 @@ class RecommendationService:
                 if reused:
                     vector = json.loads(old[0])
                 else:
-                    with measure(timings, "EMBEDDING"):
-                        value = normalize(self.embedding.embed_text(text))
+                    value = normalize(self.embedding.embed_text(text))
                     if value is None or len(value) != self.embedding.dimensions:
                         raise ValueError("Model trả embedding rỗng hoặc sai số chiều")
                     vector = value.tolist()
@@ -56,8 +53,7 @@ class RecommendationService:
                         (item.place_id, json.dumps(place, ensure_ascii=False), json.dumps(vector), digest, self.model))
                 indexed = True
                 try:
-                    with measure(timings, "QDRANT_WRITE"):
-                        self.content.upsert(place, vector, self.model)
+                    self.content.upsert(place, vector, self.model)
                 except Exception:
                     logger.exception("Qdrant indexing pending for %s", item.place_id)
                     indexed = False
@@ -91,6 +87,9 @@ class RecommendationService:
 
     def recommend(self, request, *, now=None, log=True):
         with self.lock:
+            if request.mode in ('tfidf', 'semantic'):
+                from .content_baselines import recommend_baseline
+                return recommend_baseline(self, request, now=now, log=log)
             return recommend_content_rating(self, request, now=now, log=log)
 
     def status(self):
@@ -99,8 +98,8 @@ class RecommendationService:
         return {"collection": self.content.collection, "vector_name": self.content.vector_name,
                 "document_version": DOCUMENT_VERSION, "reviews_in_place_vector": False,
                 "places": len(rows), "pending_index": sum(not r["indexed"] or r["model"] != self.model or not r["content_hash"] for r in rows),
-                "embedding_model": self.model, "model_version": self.version, "mode": "content_rating",
-                "supported_modes": ["content_rating", "personalized_mmr"],
+                "embedding_model": self.model, "model_version": self.version, "mode": "auto",
+                "supported_modes": ['auto', 'tfidf', 'semantic', 'content_rating', 'personalized_mmr'],
                 "ranking_config": {"content_weight": self.config.content_weight / total,
                                    "quality_weight": self.config.quality_weight / total,
                                    "prior_strength": self.config.prior_strength,

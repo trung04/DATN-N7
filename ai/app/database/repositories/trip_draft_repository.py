@@ -1,7 +1,7 @@
 import json
 import uuid
 from datetime import datetime,timedelta,timezone
-from app.core.exceptions import Conflict,NotFound
+from app.core.exceptions import Conflict,NotFound,PlanningInfeasible
 
 
 class TripDraftRepository:
@@ -18,8 +18,8 @@ class TripDraftRepository:
     def put(self,request,result,draft_id=None,expected_version=None):
         existing=self.get(draft_id,request.user_id) if draft_id else None
         if existing and existing['version']!=expected_version:raise Conflict('Bản xem trước đã đổi; tải lại phiên bản mới')
-        if result['unscheduled_required_place_ids']:raise ValueError('Không thể xếp các địa điểm bắt buộc: '+', '.join(result['unscheduled_required_place_ids']))
-        if not any(day['activities'] for day in result['days']):raise ValueError('Không có lịch trình khả thi; bản nháp cũ không bị thay đổi')
+        if result['unscheduled_required_place_ids']:raise PlanningInfeasible('Không thể xếp các địa điểm bắt buộc: '+', '.join(result['unscheduled_required_place_ids']))
+        if not any(day['activities'] for day in result['days']):raise PlanningInfeasible('Không có lịch trình khả thi; bản nháp cũ không bị thay đổi')
         uid=draft_id or str(uuid.uuid4());version=existing['version']+1 if existing else 1
         data={'draft_id':uid,'version':version,'request':request.model_dump(mode='json'),
               'result':{**result,'trip_id':uid,'draft_id':uid,'version':version,'user_id':request.user_id,'preview_only':True,'saved':False}}

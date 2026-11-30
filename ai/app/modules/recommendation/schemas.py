@@ -22,29 +22,7 @@ class OpeningInterval(Contract):
         return self
 
 
-class PlacePrice(Contract):
-    is_free: bool
-    min_price: float = Field(ge=0,le=1e12)
-    max_price: float = Field(ge=0,le=1e12)
-    currency: str = Field(pattern=r"^[A-Z]{3}$")
-
-    @model_validator(mode="after")
-    def consistent(self):
-        if self.max_price < self.min_price or (self.is_free and (self.min_price or self.max_price)):
-            raise ValueError("Inconsistent place price")
-        return self
-
-class PlaceContact(Contract):
-    phone: str | None = Field(None,max_length=30)
-    website: str | None = Field(None,max_length=2000)
-
 class PlaceData(Contract):
-    best_visit_times: list[Text] = Field(default_factory=list,max_length=20)
-    suitable_for: list[Text] = Field(default_factory=list,max_length=30)
-    price: PlacePrice | None = None
-    contact: PlaceContact | None = None
-    source: str | None = Field(None,max_length=20)
-
     place_id: Identifier
     name: Text
     place_type: Literal["Hotel", "Restaurant", "Attraction"]
@@ -76,7 +54,7 @@ class PlaceData(Contract):
     source_embedding_status: Text | None = None
     active: bool = True
 
-    @field_validator('name','city','description','categories','amenities','tags','travel_styles','best_visit_times','suitable_for')
+    @field_validator('name','city','description','categories','amenities','tags','travel_styles')
     @classmethod
     def factual_encoding(cls,value):
         from .place_document import validate_encoding
@@ -176,10 +154,13 @@ class InteractionEvent(Contract):
 
 
 class RecommendationRequest(Contract):
-    mode: Literal["content_rating", "personalized_mmr"] = "content_rating"
+    mode: Literal['auto', 'tfidf', 'semantic', 'content_rating', 'personalized_mmr'] = 'auto'
     preference_alpha: float = Field(0.5, ge=0, le=1)
-    mmr_lambda: float = Field(0.7, ge=0, le=1)
+    mmr_lambda: float = Field(0.85, ge=0, le=1)
     mmr_pool_size: int = Field(100, ge=1, le=500)
+    diversity_policy: Literal['guarded', 'legacy'] = 'guarded'
+    mmr_relevance_tolerance: float = Field(0.005, ge=0, le=0.2)
+    personalized_content_weight: float = Field(0.95, gt=0, lt=1)
     refresh_variety: bool = True
     user_id: Identifier
     include_service_places: bool = False
@@ -198,8 +179,8 @@ class RecommendationRequest(Contract):
 
     @model_validator(mode="after")
     def location(self):
-        if self.mode == "personalized_mmr" and self.mmr_pool_size < self.limit:
-            raise ValueError("mmr_pool_size must be >= limit")
+        if self.mode in ('auto', 'personalized_mmr') and self.mmr_pool_size < self.limit:
+            raise ValueError('mmr_pool_size must be >= limit for auto/personalized_mmr')
         if (self.latitude is None) != (self.longitude is None):
             raise ValueError("latitude và longitude phải có cùng nhau")
         if self.radius_km is not None and self.latitude is None:
@@ -214,6 +195,7 @@ class RecommendationItem(Contract):
     city: str
     score: float
     content_score: float | None = None
+    intent_score: float | None = None
     mmr_score: float | None = None
     redundancy_score: float | None = None
     fresh_since_last: bool = False

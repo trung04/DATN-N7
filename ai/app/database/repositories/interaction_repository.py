@@ -5,12 +5,6 @@ from app.core.exceptions import Conflict, NotFound
 
 
 class InteractionRepository:
-    def demo_users(self):
-        with self.connection() as db:
-            return [dict(row) for row in db.execute("""SELECT u.id AS user_id, count(i.id) AS event_count
-                FROM users u JOIN recommendation_interactions i ON i.user_id=u.id
-                WHERE substr(u.id,1,11)='demo-beach-' GROUP BY u.id ORDER BY max(i.occurred_at) DESC LIMIT 50""")]
-
     def save_interaction(self, user_id, event):
         data = event.model_dump(mode="json")
         data["occurred_at"] = event.occurred_at.isoformat()

@@ -36,7 +36,7 @@ class PersonalizedTests(unittest.TestCase):
         self.assertEqual(self.embedding.calls,calls)
         other=self.client.post('/api/v1/recommendations',json={'user_id':'other','mode':'personalized_mmr'}).json()
         self.assertFalse(other['diagnostics']['history_available'])
-        self.assertEqual(self.recommend(preferences=[])['strategy'],'rating_fallback')
+        self.assertEqual(self.recommend(mode='content_rating',preferences=[])['strategy'],'rating_fallback')
 
     def test_negative_rating_excludes_and_latest_rating_restores(self):
         self.seed(fixtures.place('a'),fixtures.place('b'))
@@ -74,7 +74,7 @@ class PersonalizedTests(unittest.TestCase):
         self.assertFalse(result['diagnostics']['history_available'])
         self.assertEqual(result['diagnostics']['history_places_without_vector'],1)
 
-    def test_visible_history_and_demo_profile_list(self):
+    def test_visible_history(self):
         self.seed(fixtures.place('a'))
         body,_=self.event('a','favorite',active=True)
         history=self.client.get('/api/v1/users/u/interactions').json()
@@ -82,11 +82,6 @@ class PersonalizedTests(unittest.TestCase):
         self.assertEqual(history['items'][0]['place_name'],fixtures.place('a')['name'])
         self.assertEqual(history['positive_place_weights'],{'a':3.})
         self.assertEqual(self.client.get('/api/v1/users/other/interactions').json()['total'],0)
-        self.client.put('/api/v1/users/demo-beach-test/preferences',json={'preferences':[]})
-        body['event_id']='demo-event'
-        self.client.post('/api/v1/users/demo-beach-test/interactions',json=body)
-        demos=self.client.get('/api/v1/recommendation/demo-users').json()['items']
-        self.assertEqual(demos,[{'user_id':'demo-beach-test','event_count':1}])
         self.assertEqual(self.client.get('/api/v1/users/u/interactions?limit=0').status_code,422)
 
     def test_aggregation_caps_views_and_removes_state(self):

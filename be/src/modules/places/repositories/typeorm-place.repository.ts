@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError, Repository } from 'typeorm';
-import { PlaceEntity } from '../entities/place.entity';
+import { PlaceEntity, type PlaceOpeningHours } from '../entities/place.entity';
 import {
   ExternalProviderConflictException,
   InvalidPlaceCatalogValueException,
@@ -9,12 +9,15 @@ import {
 import type {
   CreatePlaceData,
   FindPlacesOptions,
+  FindMapPlacesOptions,
   PlaceDetailsData,
   PlaceCatalogOptions,
   PlaceCatalogWriteData,
   PlacePage,
   PlaceRepository,
   PlaceSummaryData,
+  MapPlacePointData,
+  PlacePriceData,
 } from '../interfaces/place.repository.interface';
 
 interface PlaceCatalogRow {
@@ -42,6 +45,19 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
     return this.repository.findOneBy({ id });
   }
 
+  async findImageObjectKey(placeId: string, imageId: string): Promise<string | null> {
+    const rows = (await this.repository.query(
+      `SELECT i.object_key
+       FROM place_images pi
+       JOIN places p ON p.id = pi.place_id AND p.deleted_at IS NULL
+       JOIN images i ON i.id = pi.image_id AND i.deleted_at IS NULL
+       WHERE pi.place_id = $1 AND pi.image_id = $2 AND pi.deleted_at IS NULL
+         AND i.storage_provider = 'MINIO' AND i.object_key LIKE 'places/%'`,
+      [placeId, imageId],
+    )) as Array<{ object_key: string }>;
+    return rows[0]?.object_key ?? null;
+  }
+
   async findDetailsById(id: string): Promise<PlaceDetailsData | null> {
     const place = await this.findById(id);
     if (!place) return null;
@@ -62,6 +78,24 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
         `"place"."search_document"
           @@ websearch_to_tsquery('simple', :search)`,
         { search: options.search },
+      );
+    }
+    if (options.city) {
+      query.andWhere('place.city = :city', { city: options.city });
+    }
+    if (options.categoryCode) {
+      query.andWhere(
+        `EXISTS (
+          SELECT 1
+          FROM place_category_mappings mapping
+          INNER JOIN place_categories category
+            ON category.id = mapping.place_category_id
+           AND category.deleted_at IS NULL
+          WHERE mapping.place_id = place.id
+            AND mapping.deleted_at IS NULL
+            AND category.code = :categoryCode
+        )`,
+        { categoryCode: options.categoryCode },
       );
     }
     if (options.status) {
@@ -89,8 +123,17 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
       status: 'place.status',
     };
 
+    if (options.rankedIds) {
+      query
+        .andWhere('place.id = ANY(CAST(:rankedIds AS uuid[]))', {
+          rankedIds: options.rankedIds,
+        })
+        .orderBy('array_position(CAST(:rankedIds AS uuid[]), place.id)', 'ASC');
+    } else {
+      query.orderBy(sortColumns[options.sortBy], options.sortOrder);
+    }
+
     const [places, total] = await query
-      .orderBy(sortColumns[options.sortBy], options.sortOrder)
       .addOrderBy('place.id', 'ASC')
       .skip((options.page - 1) * options.limit)
       .take(options.limit)
@@ -102,16 +145,199 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
     };
   }
 
+  async findMapPoints(
+    options: FindMapPlacesOptions,
+  ): Promise<MapPlacePointData[]> {
+    const cardColumns = options.includeCardDetails
+      ? `,
+          place.address,
+          place.city,
+          place.description,
+          place.average_rating AS "averageRating",
+          place.review_count AS "reviewCount",
+          place.estimated_visit_duration_minutes AS "estimatedVisitDurationMinutes",
+          place.opening_times AS "openingHours",
+          primary_image."primaryImageUrl",
+          reference_price.price`
+      : '';
+    const cardJoins = options.includeCardDetails
+      ? `
+        LEFT JOIN LATERAL (
+          SELECT CASE
+            WHEN image.storage_provider = 'MINIO' AND image.object_key LIKE 'places/%'
+            THEN '/api/v1/places/' || place.id || '/images/' || image.id || '/file'
+            ELSE image.image_url
+          END AS "primaryImageUrl"
+          FROM place_images place_image
+          INNER JOIN images image
+            ON image.id = place_image.image_id AND image.deleted_at IS NULL
+          WHERE place_image.place_id = place.id AND place_image.deleted_at IS NULL
+          ORDER BY place_image.image_order, place_image.id
+          LIMIT 1
+        ) primary_image ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT jsonb_build_object(
+            'isFree', candidate.min_price = 0 AND candidate.max_price = 0,
+            'minPrice', candidate.min_price,
+            'maxPrice', candidate.max_price,
+            'currency', candidate.currency,
+            'pricingUnit', candidate.pricing_unit,
+            'description', candidate.description
+          ) AS price
+          FROM reference_prices candidate
+          WHERE candidate.place_id = place.id
+            AND candidate.deleted_at IS NULL
+            AND (candidate.valid_from IS NULL OR candidate.valid_from <= CURRENT_DATE)
+            AND (candidate.valid_until IS NULL OR candidate.valid_until >= CURRENT_DATE)
+          ORDER BY CASE WHEN candidate.cost_type = 'ADMISSION' THEN 0 ELSE 1 END,
+                   candidate.valid_from DESC NULLS LAST,
+                   candidate.id
+          LIMIT 1
+        ) reference_price ON TRUE`
+      : '';
+    const rows = (await this.repository.query(
+      `
+        SELECT
+          place.id,
+          place.name,
+          category.code AS "categoryCode",
+          category.name AS "categoryName",
+          place.latitude,
+          place.longitude
+          ${cardColumns}
+        FROM places place
+        LEFT JOIN LATERAL (
+          SELECT candidate.code, candidate.name
+          FROM place_category_mappings mapping
+          INNER JOIN place_categories candidate
+            ON candidate.id = mapping.place_category_id
+           AND candidate.deleted_at IS NULL
+          WHERE mapping.place_id = place.id
+            AND mapping.deleted_at IS NULL
+          ORDER BY mapping.created_at, candidate.code
+          LIMIT 1
+        ) category ON TRUE
+        ${cardJoins}
+        WHERE place.deleted_at IS NULL
+          AND place.status = 'ACTIVE'
+          AND place.location IS NOT NULL
+          AND ST_Intersects(
+            place.location,
+            ST_MakeEnvelope($1, $2, $3, $4, 4326)::geography
+          )
+          AND (
+            cardinality($5::varchar[]) = 0
+            OR EXISTS (
+              SELECT 1
+              FROM place_category_mappings selected_mapping
+              INNER JOIN place_categories selected_category
+                ON selected_category.id = selected_mapping.place_category_id
+               AND selected_category.deleted_at IS NULL
+              WHERE selected_mapping.place_id = place.id
+                AND selected_mapping.deleted_at IS NULL
+                AND selected_category.code = ANY($5::varchar[])
+            )
+          )
+        ORDER BY place.average_rating DESC NULLS LAST,
+                 place.review_count DESC,
+                 place.id ASC
+        LIMIT $6
+      `,
+      [
+        options.west,
+        options.south,
+        options.east,
+        options.north,
+        options.categoryCodes,
+        options.limit,
+      ],
+    )) as Array<{
+      id: string;
+      name: string;
+      categoryCode: string | null;
+      categoryName: string | null;
+      latitude: string | number;
+      longitude: string | number;
+      address?: string | null;
+      city?: string | null;
+      description?: string | null;
+      averageRating?: string | number;
+      reviewCount?: number;
+      estimatedVisitDurationMinutes?: number | null;
+      primaryImageUrl?: string | null;
+      openingHours?: PlaceOpeningHours | null;
+      price?: (PlacePriceData & { isFree: boolean }) | null;
+    }>;
+
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      categoryCode: row.categoryCode,
+      categoryName: row.categoryName,
+      latitude: Number(row.latitude),
+      longitude: Number(row.longitude),
+      ...(options.includeCardDetails
+        ? {
+            address: row.address ?? null,
+            city: row.city ?? null,
+            description: row.description ?? null,
+            averageRating: Number(row.averageRating ?? 0),
+            reviewCount: row.reviewCount ?? 0,
+            estimatedVisitDurationMinutes: row.estimatedVisitDurationMinutes ?? null,
+            primaryImageUrl: row.primaryImageUrl ?? null,
+            openingHours: row.openingHours ?? null,
+            price: row.price ?? null,
+          }
+        : {}),
+    }));
+  }
+
   async findCatalogOptions(): Promise<PlaceCatalogOptions> {
-    const [categories, topics] = (await Promise.all([
+    const [cityRows, categories, topics] = (await Promise.all([
+      this.repository.query(
+        `SELECT DISTINCT city FROM places
+         WHERE deleted_at IS NULL AND status = 'ACTIVE'
+           AND city IS NOT NULL AND btrim(city) <> ''
+         ORDER BY city`,
+      ),
       this.repository.query(
         `SELECT code, name FROM place_categories WHERE deleted_at IS NULL ORDER BY name`,
       ),
       this.repository.query(
         `SELECT code, name FROM topics WHERE deleted_at IS NULL ORDER BY name`,
       ),
+    ])) as [Array<{ city: string }>, PlaceCatalogOptions['categories'], PlaceCatalogOptions['topics']];
+    return { cities: cityRows.map((row) => row.city), categories, topics };
+  }
+
+  async findPreferenceOptions(): Promise<PlaceCatalogOptions> {
+    const [categories, topics] = (await Promise.all([
+      this.repository.query(`
+        SELECT DISTINCT category.code, category.name
+        FROM place_categories category
+        INNER JOIN place_category_mappings mapping
+          ON mapping.place_category_id = category.id AND mapping.deleted_at IS NULL
+        INNER JOIN places place
+          ON place.id = mapping.place_id
+          AND place.deleted_at IS NULL
+          AND place.status = 'ACTIVE'
+        WHERE category.deleted_at IS NULL
+        ORDER BY category.name
+      `),
+      this.repository.query(`
+        SELECT DISTINCT topic.code, topic.name
+        FROM topics topic
+        INNER JOIN place_topics mapping
+          ON mapping.topic_id = topic.id AND mapping.deleted_at IS NULL
+        INNER JOIN places place
+          ON place.id = mapping.place_id
+          AND place.deleted_at IS NULL
+          AND place.status = 'ACTIVE'
+        WHERE topic.deleted_at IS NULL
+        ORDER BY topic.name
+      `),
     ])) as [PlaceCatalogOptions['categories'], PlaceCatalogOptions['topics']];
-    return { categories, topics };
+    return { cities: [], categories, topics };
   }
 
   async create(data: CreatePlaceData, catalog: PlaceCatalogWriteData): Promise<PlaceEntity> {
@@ -200,14 +426,27 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
       }
     }
 
-    if (catalog.imageUrl !== undefined) {
+    if (catalog.uploadedImage || catalog.imageUrl !== undefined) {
       await manager.query(
         `UPDATE place_images SET deleted_at = now(), updated_at = now()
          WHERE place_id = $1 AND deleted_at IS NULL`,
         [placeId],
       );
-      if (catalog.imageUrl) {
-        let images = (await manager.query(
+      if (catalog.uploadedImage) {
+        const { objectKey, byteSize, width, height } = catalog.uploadedImage;
+        await manager.query(
+          `WITH uploaded AS (
+             INSERT INTO images (storage_provider, object_key, content_type,
+                                 byte_size, width, height, alt_text, source_provider)
+             VALUES ('MINIO', $2, 'image/webp', $3, $4, $5, $6, 'ADMIN')
+             RETURNING id
+           )
+           INSERT INTO place_images (place_id, image_id, image_order)
+           SELECT $1, id, 1 FROM uploaded`,
+          [placeId, objectKey, byteSize, width, height, catalog.imageAltText ?? null],
+        );
+      } else if (catalog.imageUrl) {
+        const images = (await manager.query(
           `SELECT id FROM images
            WHERE image_url = $1 AND deleted_at IS NULL LIMIT 1`,
           [catalog.imageUrl],
@@ -305,7 +544,11 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
           COALESCE((
             SELECT jsonb_agg(
               jsonb_build_object(
-                'imageUrl', i.image_url,
+                'imageUrl', CASE
+                  WHEN i.storage_provider = 'MINIO' AND i.object_key LIKE 'places/%'
+                  THEN '/api/v1/places/' || p.id || '/images/' || i.id || '/file'
+                  ELSE i.image_url
+                END,
                 'imageOrder', pi.image_order,
                 'altText', i.alt_text,
                 'attributionText', i.attribution_text

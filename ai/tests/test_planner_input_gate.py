@@ -12,20 +12,15 @@ class InputGateTests(unittest.TestCase):
         self.assertIn('phương tiện',message);self.assertIn('số người',message)
         self.assertNotIn('transport',draft)
 
-    def test_defaults_are_disclosed_and_need_separate_confirmation(self):
+    def test_defaults_and_complete_changes_plan_without_confirmation(self):
         draft=self.draft();conv={}
-        self.assertIn('Xác nhận yêu cầu',check_inputs('dùng mặc định',draft,conv))
-        self.assertEqual(draft['daily_window'],{'start':'09:00','end':'18:00'})
-        self.assertIsNone(check_inputs('xác nhận',draft,conv))
-
-    def test_changes_invalidate_confirmation(self):
-        draft=self.draft();conv={};check_inputs('dùng mặc định',draft,conv)
+        self.assertIsNone(check_inputs('dung mac dinh',draft,conv))
+        self.assertEqual(draft['transport'],'driving')
         draft['party_size']=4
-        self.assertIn('Xác nhận yêu cầu',check_inputs('xác nhận',draft,conv))
-        self.assertIsNone(check_inputs('xác nhận',draft,conv))
+        self.assertIsNone(check_inputs('4 nguoi',draft,conv))
 
     def test_no_confirmation_without_preferences_or_with_past_date(self):
         draft=self.draft();draft.pop('preferences');conv={}
-        self.assertIn('sở thích',check_inputs('dùng mặc định',draft,conv))
+        self.assertIn('trải nghiệm',check_inputs('dùng mặc định',draft,conv))
         draft['preferences']=['biển'];draft['start_date']='2000-01-01'
         self.assertIn('đã qua',check_inputs('xác nhận',draft,conv))

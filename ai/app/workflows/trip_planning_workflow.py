@@ -22,14 +22,22 @@ class TripPlanningWorkflow:
         result=ToolRegistry(self.rec,request.user_id).execute("optimize_trip",{"request":request.model_dump(mode="json")})
         return self.repo.save(request,result)
 
-    def chat(self,body):
+    def chat(self,body,understanding=None):
         rec,repo,engine=self.rec,self.repo,self.engine
         conversation=self.conversations.get(body.conversation_id,body.user_id)
         trip_id=body.trip_id or conversation.get("trip_id")
         stored=repo.get(trip_id,body.user_id) if trip_id else None
         context=merge_context(conversation,body.context,stored)
-        extracted=RequirementExtractor(rec.store).extract(body.message,context,body.use_llm)
+        extracted=RequirementExtractor(rec.store).extract(body.message,context,body.use_llm,
+            fields_override=understanding.fields.model_dump(mode='json',exclude_none=True) if understanding else None)
         response={"conversation_id":conversation["conversation_id"],"extraction":extracted,"trip":None}
+        from app.modules.trip_planner.input_gate import check_inputs
+        clarification=check_inputs(body.message,extracted['draft'],conversation) if extracted['draft'].get('unresolved_constraints') else None
+        if clarification:
+            conversation['draft']=extracted['draft']
+            conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':clarification}])
+            self.conversations.save(body.user_id,conversation)
+            return {**response,'status':'needs_clarification','message':clarification}
         if trip_id:
             conversation["trip_id"]=trip_id
             current=json.loads(stored["result"])
@@ -38,7 +46,7 @@ class TripPlanningWorkflow:
             if body.expected_version is not None and body.expected_version!=stored["version"]:
                 raise Conflict("expected_version cũ; tải lại lịch trình")
             if not day or not fields.get("remove_text") or day>len(current["days"]):
-                response.update(status="needs_clarification",message="Hãy nêu ngày và tên địa điểm cần bỏ/thay; hoặc dùng PATCH /trips/{id}/days/{day} để sửa chính xác")
+                response.update(status="needs_clarification",message="Bạn muốn bỏ hoặc thay địa điểm nào, vào ngày mấy của chuyến đi?")
             else:
                 remove=folded(fields["remove_text"])
                 matches=[]
@@ -47,7 +55,7 @@ class TripPlanningWorkflow:
                     if remove in folded(p["name"]+" "+" ".join(p["categories"])):
                         matches.append(p["place_id"])
                 if len(matches)!=1:
-                    response.update(status="needs_clarification",message="Chưa xác định duy nhất địa điểm cần bỏ; hãy nêu tên đầy đủ hoặc dùng place_id qua API chỉnh ngày")
+                    response.update(status="needs_clarification",message="Mình chưa rõ bạn muốn bỏ điểm nào. Bạn cho mình tên đầy đủ nhé?")
                 else:
                     edit=DayEdit(user_id=body.user_id,expected_version=stored["version"],remove_place_ids=matches,
                         replacement_query=fields.get("replacement_query"))

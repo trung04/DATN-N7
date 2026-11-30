@@ -1,0 +1,48 @@
+"""One bounded LLM turn for intent, explicit requirement changes and ordinary replies."""
+import json
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from typing import Literal
+from pydantic import Field
+from app.modules.recommendation.schemas import Contract
+from app.modules.trip_planner.requirement_extractor import RequirementFields
+from app.llm.client import GeminiClient
+from app.llm.prompts import INTENT_SYSTEM, REQUIREMENTS_SYSTEM, GENERAL_SYSTEM, TOOL_CALLING_SYSTEM
+
+
+class Understanding(Contract):
+    intent: Literal['general_chat','out_of_scope','provide_requirements','travel_qa','place_search','recommendation','trip_planning','replanning','new_trip','save_trip'] = Field(description='Discover venues: place_search. Match personal tastes/history: recommendation. One venue facts: travel_qa. Destination overview: general_chat. New concrete trip: trip_planning. Short requirements for an active task: provide_requirements. Unrelated specialist requests: out_of_scope. City mentions alone never request a planner.')
+    fields: RequirementFields = Field(default_factory=RequirementFields)
+    answer: str = Field('',max_length=2000)
+    clarification_required: bool = False
+    ask_fields: list[Literal['city','start_date','days','preferences','party_size','transport','daily_window','duration_focus']] = Field(default_factory=list,max_length=2)
+
+
+def understand(message,conversation,has_trip):
+    context={k:v for k,v in conversation.get('draft',{}).items() if k in RequirementFields.model_fields}
+    history=[{'role':m['role'],'text':m['text'][:350]} for m in conversation.get('messages',[])[-6:]]
+    system=ORCHESTRATION_SYSTEM
+    return GeminiClient().generate(system,json.dumps({'message':message,'requirements':context,
+        'current_date':datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date().isoformat(),'timezone':'Asia/Ho_Chi_Minh',
+        'recent_messages':history,'pending_fields':conversation.get('pending_fields',[]),'recent_places':conversation.get('recent_places',[])[:3],
+        'active_task':conversation.get('active_task'), 'active_requirements':conversation.get('recommendation_requirements',{}),
+        'computed_trip':conversation.get('trip_summary',[]),'has_trip':has_trip},ensure_ascii=False),Understanding)
+
+
+# One structured understanding call implements the logical intent/extraction branch;
+# backend validation and tool execution happen afterward, outside the model.
+ORCHESTRATION_SYSTEM = "\n\n".join((
+    INTENT_SYSTEM,
+    "For GENERAL/OUT_OF_SCOPE answer with GENERAL_SYSTEM and leave requirement changes empty. "
+    "For travel tasks use REQUIREMENTS_SYSTEM and TOOL_CALLING_SYSTEM; do not claim tools already ran.",
+    GENERAL_SYSTEM, REQUIREMENTS_SYSTEM, TOOL_CALLING_SYSTEM,
+    """Hard prohibitions use excluded_preferences; mild dislikes use avoided_preferences. A mandatory named venue overrides a soft dislike, not a hard prohibition. Optional venues are preferences, never required_place_names. Ordered tastes use preference_weights; explicit percentages become fractions. Food-only uses include_types=[Restaurant]. Respect per-day times/caps via day_windows/day_stop_limits, explicit rest via breaks, free-only via free_only, minimum dwell via min_visit_minutes, walking distance via max_leg_distance_km. A broad hotel area is not a coordinate: clarify its exact location. Return to hotel needs start_location. Keep unsupported mandatory requests in unresolved_constraints; do not pretend they are implemented. Clarify conflicts, ambiguous edits and unsupported requests; never regenerate unaffected days. Never turn a soft goal (relaxation, accessibility preference, photography) into invented hard numeric limits. Keep these in preferences. Multiple distinct cities require clarification, not a chosen city.
+Carry experiential goals and traveler suitability into search preferences, not only party size. Separate a vague desired pace from an explicit stop cap: ask for a target rather than invent one. Missing verified accessibility, crowd, capacity or road data cannot be promised; preserve that limitation for clarification. When changing only some days, record the scope in unresolved_constraints unless an existing supported single-day edit exactly represents the request.
+Optional named venues use optional_place_names and preferences, never duration_focus unless MORE TIME is explicitly requested. Vague time-of-day or wanting to start later supplies no exact clock times: clarify, do not invent numeric hours. Preserve cultural/local-experience intent in searchable topic preferences.
+Travel efficiency is already a soft route-optimizer objective, not an unsupported road restriction. Preserve vague efficiency goals without inventing hard caps or rejecting them. Distinguish rest intervals (breaks) from restaurant visits (meal_windows). Multiple same-day sessions can use their outer daily_window plus breaks covering every gap; keep both sessions.
+If requirements conflict or your answer says a condition cannot be met, set clarification_required=true and ask which condition to change; never append a newly generated itinerary to that warning. Never interpret comparative preference as prohibition.
+Meals default to lunch 11:30-13:30 and dinner 18:00-20:00. Only explicit user meal-time changes set meal_windows or meal_start_times and use trip_planning. Never move meals just to fill free time.
+Understand informal language, groups, transport synonyms and AM/PM. Use current_date; date ranges include both endpoints. For impossible/past dates, missing month/year, uncertain durations/references: clarification_required=true, ask briefly, uncertain fields null. Airplane is not local transport.
+Only trip creation requires city,start_date,days,preferences,party_size,transport,daily_window. Discovery needs no trip form: city is an optional filter; recommendation can run with preferences/history alone. Ask at most two essential missing ask_fields, never known fields or confirmation. Explicit defaults only: party_size=1,transport=driving,daily_window=09:00-18:00. fill_day=true unless stops capped. A daily window is not a separate activity-minute limit: leave max_daily_activity_minutes unset unless explicitly capped; requests to use the whole window set activity_budget_mode=auto. Never invent durations or sunset times.
+"""
+))

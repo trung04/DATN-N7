@@ -41,23 +41,31 @@ export type VerificationStatus = 'PENDING' | 'VERIFIED' | 'REJECTED' | 'NEEDS_IN
 export type ReviewStatus = 'VISIBLE' | 'HIDDEN' | 'PENDING'
 
 export interface AdminUserMetadata { username: string; googleAccountLinked: boolean; firstName: string | null; lastName: string | null; displayName: string | null; phoneNumber: string | null; dateOfBirth: string | null; gender: AdminUserGender | null; status: AdminUserStatus; role: AdminUserRole; isEmailVerified: boolean; createdAt: string; updatedAt: string }
-export interface User { id: string; name: string; email: string; role: Role; phone?: string; avatar?: string; verified: boolean; passwordHash?: string; deletionRequestedAt?: string; dateOfBirth?: string | null; gender?: AdminUserGender | null; adminMetadata?: AdminUserMetadata }
-export interface UserProfileInput { name: string; phone?: string | null; dateOfBirth?: string | null; gender?: AdminUserGender | null }
+export interface User { id: string; name: string; email: string; role: Role; phone?: string; avatar?: string; verified: boolean; googleAccountLinked?: boolean; isTwoFactorEnabled?: boolean; passwordHash?: string; deletionRequestedAt?: string; dateOfBirth?: string | null; gender?: AdminUserGender | null; bio?: string | null; adminMetadata?: AdminUserMetadata }
+export interface TwoFactorRequired { requiresTwoFactor: true }
+export interface TwoFactorSetup { secret: string; otpauthUri: string }
+export interface TwoFactorRecoveryCodes { recoveryCodes: string[] }
+export interface TwoFactorVerification { user: User; returnTo: string }
+export interface UserProfileInput { name: string; phone?: string | null; dateOfBirth?: string | null; gender?: AdminUserGender | null; bio?: string | null }
 export type PartnerHotelStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'ACTIVE' | 'REJECTED' | 'INACTIVE' | 'SUSPENDED'
 export type HotelDocumentType = 'BUSINESS_LICENSE' | 'HOTEL_LICENSE' | 'OWNERSHIP_DOCUMENT' | 'TAX_DOCUMENT' | 'OTHER'
-export interface PartnerHotelDocument { id: string; documentType: HotelDocumentType; documentNumber: string; fileUrl: string; issuedAt: string | null; expiresAt: string | null; createdAt: string; updatedAt: string }
-export interface HotelImage { id: string; hotelId: string; url: string; previewUrl: string; contentType: string; byteSize: number; width: number; height: number; createdAt: string }
-export interface PartnerHotel { id: string; ownerUserId: string; placeId: string | null; name: string; legalName: string; taxCode: string; description: string | null; address: string; phoneNumber: string; email: string; starRating: number | null; checkInTime: string; checkOutTime: string; status: PartnerHotelStatus; submittedAt: string | null; reviewedAt: string | null; reviewedBy: string | null; rejectionReason: string | null; documents: PartnerHotelDocument[]; images: HotelImage[]; createdAt: string; updatedAt: string }
+export interface HotelDocumentFile { id: string; url: string; contentType: string; byteSize: number; width: number; height: number }
+export interface PartnerHotelDocument { id: string; documentType: HotelDocumentType; documentNumber: string; fileUrl: string; files?: HotelDocumentFile[]; issuedAt: string | null; expiresAt: string | null; createdAt: string; updatedAt: string }
+export interface HotelImage { illustrative?: boolean; id: string; hotelId: string; url: string; previewUrl: string; contentType: string | null; byteSize: number | null; width: number | null; height: number | null; createdAt: string }
+export interface RoomImage extends Omit<HotelImage, "hotelId"> { roomId: string; imageOrder: number; sourceUrl: string | null; attributionText: string | null; illustrative: boolean }
+export interface PartnerHotel { latitude?: number | null; longitude?: number | null; id: string; ownerUserId: string; placeId: string | null; name: string; legalName: string; taxCode: string; description: string | null; address: string; phoneNumber: string; email: string; starRating: number | null; checkInTime: string; checkOutTime: string; status: PartnerHotelStatus; submittedAt: string | null; reviewedAt: string | null; reviewedBy: string | null; rejectionReason: string | null; documents: PartnerHotelDocument[]; images: HotelImage[]; createdAt: string; updatedAt: string }
 export interface PartnerHotelPage { data: PartnerHotel[]; meta: { page: number; limit: number; total: number } }
 export interface PartnerHotelQuery { page: number; limit: number; search?: string; status?: PartnerHotelStatus; sortBy: 'createdAt' | 'name' | 'status'; sortOrder: 'ASC' | 'DESC' }
-export interface PartnerHotelInput { placeId?: string | null; name: string; legalName: string; taxCode: string; description?: string | null; address: string; phoneNumber: string; email: string; starRating?: number | null; checkInTime: string; checkOutTime: string }
+export interface PartnerHotelInput { latitude?: number | null; longitude?: number | null; placeId?: string | null; name: string; legalName: string; taxCode: string; description?: string | null; address: string; phoneNumber: string; email: string; starRating?: number | null; checkInTime: string; checkOutTime: string }
 export interface PartnerHotelDocumentInput { documentType: HotelDocumentType; documentNumber: string; fileUrl: string; issuedAt?: string | null; expiresAt?: string | null }
+export type HotelDocumentUploadInput = Omit<PartnerHotelDocumentInput, 'fileUrl'>
 export type AdminHotelReviewAction = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'SUSPENDED' | 'REACTIVATED' | 'DEACTIVATED'
 export type AdminHotelReviewCommand = 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE'
 export interface AdminHotelReviewHistory { id: string; hotelId: string; actorUserId: string; action: AdminHotelReviewAction; reason: string | null; createdAt: string }
 export type RoomOperationalStatus = 'AVAILABLE' | 'MAINTENANCE' | 'OUT_OF_SERVICE'
 export interface AmenityOption { id: string; code: string; name: string }
-export interface HotelOwnerProfile { userId: string; bankName: string | null; bankAccountNumber: string | null; bankAccountHolder: string | null }
+export interface BankOption { bin: string; code: string; shortName: string; name: string }
+export interface HotelOwnerProfile { userId: string; bankName: string | null; bankBin?: string | null; bankAccountNumber: string | null; bankAccountHolder: string | null }
 export interface HotelOwnerPage { data: HotelOwnerProfile[]; meta: { page: number; limit: number; total: number } }
 export interface ManagedRoom { id: string; hotelId: string; roomNumber: string; maxOccupancy: number; pricePerNight: number; currency: string; description: string | null; operationalStatus: RoomOperationalStatus; roomType: string; amenities: AmenityOption[]; createdAt: string; updatedAt: string }
 export interface ManagedRoomPage { data: ManagedRoom[]; meta: { page: number; limit: number; total: number } }
@@ -65,23 +73,33 @@ export interface ManagedRoomInput { hotelId: string; roomNumber: string; maxOccu
 export interface RoomGuestPolicy { id: string; hotelId: string; roomType: string; maxAdults: number; maxChildren: number; adultAgeFrom: number; freeChildMaxAge: number; childSurchargePerNight: number; createdAt: string; updatedAt: string }
 export type RoomGuestPolicyInput = Pick<RoomGuestPolicy, 'hotelId' | 'roomType' | 'maxAdults' | 'maxChildren' | 'freeChildMaxAge' | 'childSurchargePerNight'>
 export interface RoomGuestAllocation { roomId: string; adultCount: number; childAges: number[] }
-export interface CancellationPolicy { id: string; hotelId: string; name: string; cancelHours: number; penaltyPercent: number; cancellationAllowed: boolean; description: string | null; isActive: boolean; createdAt: string; updatedAt: string }
-export interface CancellationPolicyInput { hotelId: string; name: string; cancelHours: number; penaltyPercent: number; cancellationAllowed: boolean; description?: string | null; isActive?: boolean }
-export interface CancellationPolicyScheduleRule { id: string; name: string; cancelHours: number; penaltyPercent: number; cancellationAllowed: boolean; description: string | null }
+export interface CancellationPolicyTier { upToHours: number | null; feePercent: number | null }
+export interface CancellationPolicy { id: string; hotelId: string; name: string; cancelHours: number; penaltyPercent: number; cancellationAllowed: boolean; tiers?: CancellationPolicyTier[]; description: string | null; isActive: boolean; createdAt: string; updatedAt: string }
+export interface CancellationPolicyInput { hotelId: string; name: string; cancelHours?: number; penaltyPercent?: number; cancellationAllowed?: boolean; tiers?: CancellationPolicyTier[]; description?: string | null; isActive?: boolean }
+export interface CancellationPolicyScheduleRule { id: string; name: string; cancelHours: number; penaltyPercent: number; cancellationAllowed: boolean; tiers?: CancellationPolicyTier[]; description: string | null }
 export interface CancellationPolicySchedule { hotelId: string; version: string; complete: boolean; issue: string | null; rules: CancellationPolicyScheduleRule[] }
-export interface CancellationPolicySnapshot { version: string; basis?: 'HOURS_AFTER_BOOKING' | 'HOURS_BEFORE_CHECK_IN'; cancelHours?: number; penaltyPercent?: number; cancellationAllowed?: boolean; policyName?: string; policyDescription?: string | null; timezone: 'Asia/Ho_Chi_Minh'; checkInTime: string; rules: Array<{ id: string; name: string; cancelHours?: number; penaltyPercent?: number; minHoursAfterBooking?: number; maxHoursAfterBooking?: number | null; minHoursBeforeCheckIn?: number; maxHoursBeforeCheckIn?: number | null; cancellationAllowed: boolean; cancellationFeeRate: number | null; description: string | null }> }
+export interface CancellationPolicySnapshot { version: string; basis?: 'HOURS_AFTER_BOOKING' | 'HOURS_BEFORE_CHECK_IN'; cancelHours?: number; penaltyPercent?: number; cancellationAllowed?: boolean; policyName?: string; policyDescription?: string | null; inclusiveHourLimits?: true; timezone: 'Asia/Ho_Chi_Minh'; checkInTime: string; rules: Array<{ id: string; name: string; cancelHours?: number; penaltyPercent?: number; minHoursAfterBooking?: number; maxHoursAfterBooking?: number | null; minHoursBeforeCheckIn?: number; maxHoursBeforeCheckIn?: number | null; cancellationAllowed: boolean; cancellationFeeRate: number | null; description: string | null }> }
 export type ManagedBookingStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'COMPLETED'
 export type ManagedPaymentStatus = 'PENDING' | 'PAYMENT_PENDING' | 'PAID' | 'FAILED' | 'EXPIRED'
 export type ManagedRefundStatus = 'NONE' | 'PENDING' | 'PROCESSING' | 'REFUNDED' | 'FAILED'
 export type ManagedSettlementStatus = 'PENDING' | 'PROCESSING' | 'SETTLED' | 'FAILED'
 export interface ManagedBookingRoom { id: string; roomId: string; roomNumberSnapshot: string; roomTypeSnapshot: string; maxOccupancySnapshot: number; adultCount?: number | null; maxAdultsSnapshot?: number | null; maxChildrenSnapshot?: number | null; adultAgeFromSnapshot?: number | null; freeChildMaxAgeSnapshot?: number | null; childSurchargePerNightSnapshot?: number | null; childGuests?: Array<{ ageAtCheckIn: number; surchargePerNightSnapshot: number }>; pricePerNight: number; currency: string; numberOfNights: number; subtotal: number }
-export interface ManagedBooking { id: string; hotelId: string; touristId: string; bookingCode: string; createdAt: string; checkInDate: string; checkOutDate: string; adultCount: number; childCount: number; guestName: string; guestEmail: string; guestPhone: string; specialRequests: string | null; bookingStatus: ManagedBookingStatus; cancelledAt: string | null; totalAmount: number; currency: string; amount: number; paymentMethod: string | null; paymentStatus: ManagedPaymentStatus; paidAt: string | null; settlementBaseAmount: number | null; commissionAmount: number | null; partnerReceivableAmount: number | null; settlementStatus: ManagedSettlementStatus; settledAt: string | null; cancellationPolicyId: string | null; cancellationFeeRateSnapshot: number | null; cancellationDescriptionSnapshot: string | null; cancellationFeeAmount: number | null; refundAmount: number | null; refundReason: string | null; refundStatus: ManagedRefundStatus; refundRequestedAt: string | null; refundProcessingAt: string | null; refundAttempt: number; refundFailureReason: string | null; refundFailedAt: string | null; refundedAt: string | null; refundTransactionId: string | null; roomItems: ManagedBookingRoom[] }
+export interface ManagedBooking { id: string; hotelId: string; touristId: string; bookingCode: string; createdAt: string; checkInDate: string; checkOutDate: string; adultCount: number; childCount: number; guestName: string; guestEmail: string; guestPhone: string; specialRequests: string | null; bookingStatus: ManagedBookingStatus; cancelledAt: string | null; totalAmount: number; currency: string; amount: number; paymentMethod: string | null; paymentStatus: ManagedPaymentStatus; paidAt: string | null; settlementBaseAmount: number | null; commissionAmount: number | null; partnerReceivableAmount: number | null; settlementStatus: ManagedSettlementStatus; settledAt: string | null; cancellationPolicyId: string | null; cancellationFeeRateSnapshot: number | null; cancellationDescriptionSnapshot: string | null; cancellationFeeAmount: number | null; refundAmount: number | null; refundReason: string | null; refundStatus: ManagedRefundStatus; manualRefund: boolean; hasRefundDestination?: boolean; paymentProvider?: 'PAYOS' | 'LEGACY_LIVE' | 'LEGACY_TEST' | null; refundRequestedAt: string | null; refundProcessingAt: string | null; refundAttempt: number; refundFailureReason: string | null; refundFailedAt: string | null; refundedAt: string | null; refundTransactionId: string | null; roomItems: ManagedBookingRoom[] }
 export interface BookingListQuery { page: number; limit: number; search?: string; hotelId?: string; bookingStatus?: ManagedBookingStatus; paymentStatus?: ManagedPaymentStatus; settlementStatus?: ManagedSettlementStatus; refundStatus?: ManagedRefundStatus; createdFrom?: string; createdTo?: string; sortBy: 'createdAt' | 'bookingCode' | 'totalAmount' | 'amount'; sortOrder: 'ASC' | 'DESC' }
-export interface TravelPreference { userId: string; interests: string[]; budget: number; style: string; transport: string; destinations: string[] }
-export interface Destination { id: string; name: string; city: string; region: string; category: string; description: string; tags: string[]; price: number; openingHours?: string; image?: string; rating?: number; lat?: number; lng?: number }
+export interface PreferenceTaxonomy { code: string; name: string }
+export interface PlaceTaxonomy extends PreferenceTaxonomy { id: string; description: string | null }
+export interface CreatePlaceTaxonomyInput { code: string; name: string; description: string | null }
+export interface UpdatePlaceTaxonomyInput { name?: string; description?: string | null }
+export interface PreferenceOptions { categories: PreferenceTaxonomy[]; topics: PreferenceTaxonomy[] }
+export interface TravelPreference { userId: string; categories: PreferenceTaxonomy[]; topics: PreferenceTaxonomy[]; budget: number; style: string; transport: string; destinations: string[] }
+export interface TravelPreferenceInput { categoryCodes: string[]; topicCodes: string[]; budget: number; style: string; transport: string; destinations: string[] }
+export interface Destination { id: string; name: string; city: string; region: string; category: string; description: string; tags: string[]; price: number; openingHours?: string; image?: string; rating?: number; reviewCount?: number; estimatedVisitDurationMinutes?: number; lat?: number; lng?: number }
+export interface MapPlacePoint { id: string; source: 'MAPBOX' | 'BACKEND'; name: string; categoryCode: string | null; categoryName: string | null; lat: number; lng: number; address?: string | null; city?: string | null; description?: string | null; rating?: number; reviewCount?: number; estimatedVisitDurationMinutes?: number | null; image?: string | null; openingHours?: string; price?: number }
+export interface MapPlaceQuery { bbox: [number, number, number, number]; zoom: number; categoryCodes: string[]; view?: 'marker' | 'card' }
+export interface MapPlacePage { data: MapPlacePoint[]; meta: { returned: number; limit: number; truncated: boolean; zoom: number; provider?: 'MAPBOX' | 'BACKEND_FALLBACK' } }
 export type PlaceStatus = 'ACTIVE' | 'INACTIVE'
 export interface PlaceCatalogOption { code: string; name: string }
-export interface PlaceCatalogOptions { categories: PlaceCatalogOption[]; topics: PlaceCatalogOption[] }
+export interface PlaceCatalogOptions { cities: string[]; categories: PlaceCatalogOption[]; topics: PlaceCatalogOption[] }
 export interface AdminPlace {
   id: string; name: string; city: string | null; category: string | null; address: string | null
   latitude: number | null; longitude: number | null; status: PlaceStatus; description: string | null
@@ -105,11 +123,12 @@ export interface PlaceAdminInput {
   imageAltText: string | null
   referencePrice: { minPrice: number; maxPrice: number; currency: string; pricingUnit: string; description: string } | null
 }
-export type PlaceAdminRequest = Omit<PlaceAdminInput, 'address' | 'description' | 'openingTime'> & {
+export type PlaceAdminRequest = Omit<PlaceAdminInput, 'address' | 'description' | 'openingTime' | 'imageUrl'> & {
   address: string | null; description: string | null; openingTime: string | null
+  imageUrl?: string | null
 }
 export interface CancellationTerms { basis?: 'HOURS_AFTER_BOOKING' | 'HOURS_BEFORE_CHECK_IN'; freeForHoursAfterBooking?: number; freeUntilHours?: number; lateFeeRate: number; checkInHour?: number }
-export interface Hotel { id: string; name: string; city: string; area: string; address: string; description: string; stars: number; rating?: number; amenities: string[]; image?: string; partnerId: string; cancellationPolicy: string; cancellationTerms: CancellationTerms; placeId?: string; lat?: number; lng?: number }
+export interface Hotel { imageIllustrative?: boolean; id: string; name: string; city: string; area: string; address: string; description: string; stars: number; rating?: number; amenities: string[]; image?: string; partnerId: string; cancellationPolicy: string; cancellationTerms: CancellationTerms; placeId?: string; lat?: number; lng?: number }
 export interface RoomType { id: string; hotelId: string; name: string; description: string; capacity: number; area: number; bed: string; basePrice: number; amenities: string[]; image?: string; roomNumber?: string; operationalStatus?: RoomOperationalStatus }
 export interface RoomInventory { roomId: string; date: string; offered: number; price: number; revision: number }
 export interface Restaurant { id: string; name: string; city: string; area: string; cuisine: string; description: string; price: number; openingHours: string; rating?: number; image?: string }
@@ -137,9 +156,29 @@ export interface Partner { id: string; userId: string; name: string; email: stri
 export interface ServiceCategory { id: string; name: string; description: string; active: boolean }
 export interface TravelService { id: string; name: string; categoryId: string; partnerId: string; city: string; price: number; active: boolean }
 export interface Settlement { id: string; partnerId: string; hotelId: string; periodStart: string; periodEnd: string; bookingIds: string[]; gross: number; commission: number; adjustment: number; net: number; status: SettlementStatus; revision: number; transferReference?: string }
+export interface BookingSettings { commissionRate: number; updatedAt: string | null }
+export type PlatformSettingValue = string | number | boolean
+export interface PlatformSettingField {
+  key: string
+  label: string
+  kind: 'text' | 'secret' | 'number' | 'boolean'
+  value: PlatformSettingValue | null
+  configured: boolean
+  readOnly: boolean
+  min?: number
+  max?: number
+}
+export interface PlatformSettingSection {
+  section: string
+  label: string
+  description: string
+  revision: number
+  updatedAt: string | null
+  fields: PlatformSettingField[]
+}
 export interface SettlementBatchItem { id: string; settlementBatchId: string; bookingId: string; bookingCodeSnapshot: string; checkOutDateSnapshot: string; paymentReferenceSnapshot: string | null; currencySnapshot: string; grossAmount: number; commissionRateSnapshot: number; commissionAmount: number; netAmount: number; createdAt: string }
 export interface SettlementBatchEvent { id: string; settlementBatchId: string; fromStatus: SettlementStatus | null; toStatus: SettlementStatus; actorUserId: string | null; note: string | null; transferReference: string | null; createdAt: string }
-export interface SettlementBatch { id: string; hotelId: string; hotelNameSnapshot: string; ownerUserId: string; periodStart: string; periodEnd: string; currency: string; bookingCount: number; grossAmount: number; commissionAmount: number; adjustmentAmount: number; netAmount: number; status: SettlementStatus; bankNameSnapshot: string; bankAccountNumberSnapshot: string; bankAccountHolderSnapshot: string; approvedBy: string | null; approvedAt: string | null; processingAt: string | null; paidAt: string | null; failedAt: string | null; failureReason: string | null; transferReference: string | null; transferMode?: 'MANUAL' | 'SEPAY_BANKHUB_SANDBOX'; providerTransferId?: string | null; revision: number; createdAt: string; updatedAt: string; items: SettlementBatchItem[]; events: SettlementBatchEvent[] }
+export interface SettlementBatch { id: string; hotelId: string; hotelNameSnapshot: string; ownerUserId: string; periodStart: string; periodEnd: string; currency: string; bookingCount: number; grossAmount: number; commissionAmount: number; adjustmentAmount: number; netAmount: number; status: SettlementStatus; bankNameSnapshot: string; bankAccountNumberSnapshot: string; bankAccountHolderSnapshot: string; approvedBy: string | null; approvedAt: string | null; processingAt: string | null; paidAt: string | null; failedAt: string | null; failureReason: string | null; transferReference: string | null; transferMode?: 'MANUAL' | 'LEGACY_SIMULATED' | 'PAYOS'; payoutUnavailableReason?: string | null; providerTransferId?: string | null; revision: number; createdAt: string; updatedAt: string; items: SettlementBatchItem[]; events: SettlementBatchEvent[] }
 
 export interface AppData {
   version: number
@@ -165,6 +204,13 @@ export interface AppData {
 }
 
 export interface PlannerInput { city: string; startDate: string; endDate: string; adults: number; children: number; budget: number; interests: string[]; style: string; note: string }
-export interface PlannerResult { trip: Itinerary; stops: Stopover[]; activities: TravelActivity[]; totalCost: number; explanation: string; costBreakdown?: { lodging: number; food: number; activities: number }; reasons?: Record<string, string>; input?: PlannerInput }
+export interface TravelRecommendation { id: string; type: 'destination' | 'hotel' | 'restaurant'; name: string; city: string; price: number | null; tags: string[]; description: string; score: number; reason: string }
+export interface PlannerResult { trip: Itinerary; stops: Stopover[]; activities: Array<Omit<TravelActivity, 'cost'> & { cost: number | null }>; totalCost: number | null; explanation: string; warnings?: string[]; costBreakdown?: { lodging: number; food: number; activities: number }; reasons?: Record<string, string>; input?: PlannerInput; aiChat?: { conversationId: string; draftId: string; version: number } }
+export interface PlannerChatInput { message: string; conversationId?: string; draftId?: string; expectedVersion?: number }
+export interface PlannerChatReply {
+  conversationId: string; message: string; status: string; saved: boolean;
+  plan?: { id: string; version: number; city: string; startDate: string; partySize: number; summary: string; warnings: string[];
+    days: Array<{ date: string; activities: Array<{ placeId: string; name: string; latitude: number; longitude: number; start: string; end: string; note: string }> }> };
+}
 export interface BookingInput { hotelId: string; roomId: string; roomIds?: string[]; roomGuests?: RoomGuestAllocation[]; idempotencyKey?: string; cancellationPolicyVersion?: string; checkIn: string; checkOut: string; rooms: number; adults: number; children: number; guestName: string; guestEmail: string; guestPhone: string; specialRequest: string }
 export interface AppError { code: string; message: string; status?: number }
