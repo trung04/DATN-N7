@@ -50,12 +50,16 @@ export function PlannerPage() {
     setBusy(true)
     setMessage('')
     try {
-      const result = await repo.plan({ ...form, note })
-      setDraft(result)
+      const planner = { ...form, note }
+      const result = await repo.chat({
+        intent: 'trip_planning',
+        planner,
+        message: `Lập lịch trình ${form.city} từ ${form.startDate} đến ${form.endDate} cho ${form.adults} người lớn và ${form.children} trẻ em. Sở thích: ${form.interests.join(', ')}. Phong cách: ${form.style}. ${note}`.trim(),
+      })
+      setDraft(null)
       setActiveDay(0)
       setRefinement('')
-      if (typeof result.totalCost === 'number' && result.totalCost > form.budget) tell('Chi phí ước tính vượt ngân sách. Hãy giảm hoạt động hoặc điều chỉnh ngân sách.', 'error')
-      else tell('Đã tạo bản nháp. Bạn có thể tinh chỉnh, sửa tên hoạt động hoặc lưu chuyến đi.', 'success')
+      tell(result.message, 'success')
     } catch (error) { tell(errorMessage(error)) } finally { setBusy(false) }
   }
 

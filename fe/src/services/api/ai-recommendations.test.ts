@@ -25,4 +25,24 @@ describe('travel recommendation API', () => {
       usePreferences: true,
     })
   })
+
+  it('sends the chat intent and planner payload without client identity', async () => {
+    transport.mockResolvedValueOnce({
+      data: { conversationId: 'c1', intent: 'recommendation', status: 'answered', message: 'ok', messageSource: 'gemini', pois: [] },
+      status: 200, statusText: 'OK', headers: {}, config: {},
+    })
+    await api.chat({
+      message: 'Tôi muốn trải nghiệm ẩm thực Đà Nẵng',
+      intent: 'recommendation',
+      usePreferences: true,
+    })
+
+    const config = transport.mock.calls[0]?.[0] as AxiosRequestConfig
+    expect(config).toMatchObject({ method: 'post', url: '/ai/chat' })
+    expect(JSON.parse(config.data as string)).toEqual({
+      message: 'Tôi muốn trải nghiệm ẩm thực Đà Nẵng',
+      intent: 'recommendation',
+      usePreferences: true,
+    })
+  })
 })

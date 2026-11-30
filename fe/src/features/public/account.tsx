@@ -950,11 +950,13 @@ export function RecommendationsPage() {
     setLoading(true);
     setMessage("");
     try {
-      const items = await repo.recommend(
-        query + " " + extra,
-        { userId: user?.id, usePreferences: usePreference },
-      );
-      setResults(items.filter((item) => item.type !== "restaurant"));
+      const response = await repo.chat({
+        message: [query, extra].filter(Boolean).join(" "),
+        intent: "recommendation",
+        usePreferences: usePreference,
+      });
+      setResults(response.pois);
+      setMessage(response.message);
     } catch (error) {
       setMessage(errorMessage(error));
       setResults(null);
@@ -1017,7 +1019,7 @@ export function RecommendationsPage() {
           </label>
         )}
         <div className="mt-4">
-          <Feedback message={message} kind="error" />
+          <Feedback message={message} kind={results ? "success" : "error"} />
         </div>
       </Card>
       {loading && (

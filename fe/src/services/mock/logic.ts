@@ -1,4 +1,4 @@
-import type { AdminUser, AdminUserPage, AdminUserQuery, AppData, Booking, BookingInput, CreateAdminUserInput, Itinerary, Payment, PlannerInput, PlannerResult, RoomType, Stopover, TravelActivity, TravelPreferenceInput, TravelRecommendation, TwoFactorRecoveryCodes, TwoFactorSetup, TwoFactorVerification, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
+import type { AdminUser, AdminUserPage, AdminUserQuery, AppData, Booking, BookingInput, CreateAdminUserInput, Itinerary, Payment, PlannerInput, PlannerResult, RoomType, Stopover, TravelActivity, TravelChatInput, TravelChatResponse, TravelPreferenceInput, TravelRecommendation, TwoFactorRecoveryCodes, TwoFactorSetup, TwoFactorVerification, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
 import { assert } from '@/lib/errors'
 import { addDay, nights, overlap, stayDays, todayPlus, uid } from '@/lib/utils'
 import { DEMO_PASSWORD } from './seed'
@@ -260,6 +260,15 @@ export const mock = {
       const matches = terms.filter(t => searchable.includes(t))
       return { ...item, score: matches.length, reason: matches.length ? 'Phù hợp: ' + matches.slice(0, 3).join(', ') : 'Có trong danh mục du lịch của hệ thống' }
     }).sort((a, b) => b.score - a.score).slice(0, 12)
+  },
+  chat: async (input: TravelChatInput): Promise<TravelChatResponse> => {
+    if (input.intent === 'recommendation') {
+      const pois = await mock.recommend(input.message, { usePreferences: input.usePreferences })
+      return { conversationId: uid('conversation'), intent: input.intent, status: 'answered', message: `Mình tìm được ${pois.length} gợi ý trong dữ liệu demo phù hợp với yêu cầu của bạn.`, messageSource: 'template', pois }
+    }
+    assert(input.planner, 'INPUT', 'Cần thông tin chuyến đi để lập lịch trình.')
+    const result = await mock.plan(input.planner)
+    return { conversationId: uid('conversation'), intent: input.intent, status: 'preview_created', message: `Mình đã tạo bản xem trước ${result.trip.name}. Lịch này chưa được lưu.`, messageSource: 'template', pois: [] }
   },
   plan: async (input: PlannerInput): Promise<PlannerResult> => {
     assert(input.city.trim(), 'CITY', 'Vui lòng chọn điểm đến.')
