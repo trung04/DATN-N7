@@ -2,31 +2,63 @@
 # docker compose --env-file ai/.env -f ai/compose.ai.yml up -d --build
 name: datn-n7-ai
 services:
+  ai-postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${AI_POSTGRES_DB:-tourism_ai}
+      POSTGRES_USER: ${AI_POSTGRES_USER:-tourism_ai}
+      POSTGRES_PASSWORD: ${AI_POSTGRES_PASSWORD:?Set AI_POSTGRES_PASSWORD in ai/.env}
+    volumes:
+      - ai_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [ai-internal]
+
   qdrant:
     image: qdrant/qdrant:v1.20.0
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:${QDRANT_PORT:-6335}:6333"
     volumes:
       - qdrant_data:/qdrant/storage
+    networks: [ai-internal]
+
   ai:
     build:
       context: .
     restart: unless-stopped
-    env_file: .env
+    env_file: ${AI_ENV_FILE:-.env}
     environment:
+      AI_DATABASE_BACKEND: postgres
+      DATABASE_URL: postgresql://${AI_POSTGRES_USER:-tourism_ai}:${AI_POSTGRES_PASSWORD:?Set AI_POSTGRES_PASSWORD in ai/.env}@ai-postgres:5432/${AI_POSTGRES_DB:-tourism_ai}
       QDRANT_URL: http://qdrant:6333
       RECOMMENDATION_API_KEY: ${RECOMMENDATION_API_KEY:?Set RECOMMENDATION_API_KEY in ai/.env}
-      RECOMMENDATION_DB_PATH: /app/data/recommendation.sqlite3
       TRIP_ORS_CACHE_PATH: /app/data/route_matrix_cache.sqlite3
     ports:
-      - "127.0.0.1:${AI_PORT:-9002}:9000"
+      - "${AI_BIND_HOST:-127.0.0.1}:${AI_PORT:-9002}:9000"
     volumes:
-      - ai_data:/app/data
+      - ai_runtime_data:/app/data
       - hf_cache:/root/.cache/huggingface
     depends_on:
-      - qdrant
+      ai-postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/ready', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 180s
+      retries: 5
+    networks: [ai-internal]
+
+networks:
+  ai-internal:
+
 volumes:
+  ai_postgres_data:
   qdrant_data:
-  ai_data:
+  ai_runtime_data:
   hf_cache:

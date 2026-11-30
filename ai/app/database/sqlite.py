@@ -7,6 +7,9 @@ from .repositories.user_repository import UserRepository
 from .repositories.interaction_repository import InteractionRepository
 
 class Store(PlaceRepository, RecommendationRepository, UserRepository, InteractionRepository):
+    dialect = "sqlite"
+    manages_schema = False
+
     def __init__(self, path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.path = str(path)
@@ -39,3 +42,10 @@ class Store(PlaceRepository, RecommendationRepository, UserRepository, Interacti
                 yield db
         finally:
             db.close()
+
+    def ping(self):
+        with self.connection() as db:
+            db.execute("SELECT 1").fetchone()
+
+    def close(self):
+        return None

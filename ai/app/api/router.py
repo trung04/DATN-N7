@@ -7,7 +7,7 @@ from app.core.config import env
 from app.modules.semantic_search.router import router as semantic_router
 from app.modules.recommendation.router import router as recommendation_router
 from app.modules.trip_planner.router import router as trip_router
-from app.workflows.chat_workflow import ChatWorkflow,UnifiedChatRequest
+from app.workflows.chat_workflow import ChatWorkflow,UnifiedChatRequest,UnifiedChatResponse
 
 router=APIRouter()
 router.include_router(semantic_router)
@@ -35,8 +35,14 @@ def health(request: Request):
 
 @router.get("/ready")
 def ready(request: Request):
-    try:request.app.state.qdrant.get_collections()
-    except Exception:raise HTTPException(503,"Qdrant chưa sẵn sàng; recommendation có thể dùng local fallback")
+    try:
+        request.app.state.store.ping()
+    except Exception:
+        raise HTTPException(503, "AI database chưa sẵn sàng") from None
+    try:
+        request.app.state.qdrant.get_collections()
+    except Exception:
+        raise HTTPException(503, "Qdrant chưa sẵn sàng") from None
     return {"status":"ready","pending_index":request.app.state.recommendation.status()["pending_index"]}
 
 @router.get("/qdrant/collection-info")
@@ -49,6 +55,6 @@ def collection_info(request: Request):
         logger.exception("Không thể lấy thông tin collection")
         raise HTTPException(500,"Không thể lấy thông tin collection từ Qdrant")
 
-@router.post("/api/v1/chat",dependencies=[Depends(authorize)],tags=["Travel assistant"])
+@router.post("/api/v1/chat",response_model=UnifiedChatResponse,dependencies=[Depends(authorize)],tags=["Travel assistant"])
 def chat(body: UnifiedChatRequest,request: Request):
     return ChatWorkflow(request.app.state.recommendation).run(body)

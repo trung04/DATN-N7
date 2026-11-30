@@ -950,11 +950,15 @@ export function RecommendationsPage() {
     setLoading(true);
     setMessage("");
     try {
-      const items = await repo.recommend(
-        query + " " + extra,
-        usePreference ? user?.id : undefined,
-      );
-      setResults(items.filter((item) => item.type !== "restaurant"));
+      const response = await repo.chat({
+        message: [query, extra].filter(Boolean).join(" "),
+        intent: "recommendation",
+        usePreferences: usePreference,
+      });
+      if (response.result.type !== "recommendation")
+        throw new Error("Phản hồi gợi ý không hợp lệ.");
+      setResults(response.result.pois);
+      setMessage(response.message);
     } catch (error) {
       setMessage(errorMessage(error));
       setResults(null);
@@ -1017,7 +1021,7 @@ export function RecommendationsPage() {
           </label>
         )}
         <div className="mt-4">
-          <Feedback message={message} kind="error" />
+          <Feedback message={message} kind={results ? "success" : "error"} />
         </div>
       </Card>
       {loading && (

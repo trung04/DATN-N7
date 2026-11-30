@@ -2270,7 +2270,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/UnifiedChatResponse"
+                }
               }
             }
           },
@@ -2728,6 +2730,501 @@
           "message"
         ],
         "title": "ChatRequest"
+      },
+      "ChatTripActivity": {
+        "properties": {
+          "place_id": {
+            "type": "string",
+            "title": "Place Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "place_type": {
+            "type": "string",
+            "title": "Place Type"
+          },
+          "latitude": {
+            "type": "number",
+            "title": "Latitude"
+          },
+          "longitude": {
+            "type": "number",
+            "title": "Longitude"
+          },
+          "start_time": {
+            "type": "string",
+            "title": "Start Time"
+          },
+          "end_time": {
+            "type": "string",
+            "title": "End Time"
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "title": "Duration Minutes"
+          },
+          "duration_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Source"
+          },
+          "meal_slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meal Slot"
+          },
+          "time_intent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Intent"
+          },
+          "estimated_sunset_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Sunset Time"
+          },
+          "departure_time": {
+            "type": "string",
+            "title": "Departure Time"
+          },
+          "arrival_time": {
+            "type": "string",
+            "title": "Arrival Time"
+          },
+          "travel_time_from_previous": {
+            "type": "integer",
+            "title": "Travel Time From Previous"
+          },
+          "distance_from_previous_km": {
+            "type": "number",
+            "title": "Distance From Previous Km"
+          },
+          "waiting_minutes": {
+            "type": "integer",
+            "title": "Waiting Minutes"
+          },
+          "recommendation_score": {
+            "type": "number",
+            "title": "Recommendation Score"
+          },
+          "opening_hours_checked": {
+            "type": "boolean",
+            "title": "Opening Hours Checked"
+          },
+          "opening_hours_source": {
+            "type": "string",
+            "title": "Opening Hours Source"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order"
+          },
+          "travel_from_previous_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Travel From Previous Seconds"
+          },
+          "distance_from_previous_meters": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance From Previous Meters"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "review_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Count"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "place_id",
+          "name",
+          "place_type",
+          "latitude",
+          "longitude",
+          "start_time",
+          "end_time",
+          "duration_minutes",
+          "departure_time",
+          "arrival_time",
+          "travel_time_from_previous",
+          "distance_from_previous_km",
+          "waiting_minutes",
+          "recommendation_score",
+          "opening_hours_checked",
+          "opening_hours_source",
+          "notes"
+        ],
+        "title": "ChatTripActivity"
+      },
+      "ChatTripDay": {
+        "properties": {
+          "day": {
+            "type": "integer",
+            "title": "Day"
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "window": {
+            "$ref": "#/components/schemas/TimeWindow"
+          },
+          "activities": {
+            "items": {
+              "$ref": "#/components/schemas/ChatTripActivity"
+            },
+            "type": "array",
+            "title": "Activities"
+          },
+          "return_leg": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReturnLeg"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_distance_km": {
+            "type": "number",
+            "title": "Total Distance Km"
+          },
+          "total_travel_minutes": {
+            "type": "integer",
+            "title": "Total Travel Minutes"
+          },
+          "end_time": {
+            "type": "string",
+            "title": "End Time"
+          },
+          "validation": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Validation"
+          },
+          "routing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoutingSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_visit_minutes": {
+            "type": "integer",
+            "title": "Total Visit Minutes",
+            "default": 0
+          },
+          "total_activity_minutes": {
+            "type": "integer",
+            "title": "Total Activity Minutes",
+            "default": 0
+          },
+          "total_elapsed_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Elapsed Minutes"
+          },
+          "remaining_window_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Window Minutes"
+          },
+          "completion_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Reason"
+          },
+          "total_distance_meters": {
+            "type": "number",
+            "title": "Total Distance Meters",
+            "default": 0
+          },
+          "total_travel_seconds": {
+            "type": "number",
+            "title": "Total Travel Seconds",
+            "default": 0
+          },
+          "total_break_minutes": {
+            "type": "integer",
+            "title": "Total Break Minutes",
+            "default": 0
+          },
+          "meal_pause_minutes": {
+            "type": "integer",
+            "title": "Meal Pause Minutes",
+            "default": 0
+          },
+          "fillable_tail_minutes": {
+            "type": "integer",
+            "title": "Fillable Tail Minutes",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "day",
+          "date",
+          "window",
+          "activities",
+          "return_leg",
+          "total_distance_km",
+          "total_travel_minutes",
+          "end_time",
+          "validation"
+        ],
+        "title": "ChatTripDay"
+      },
+      "ChatTripPreview": {
+        "properties": {
+          "trip_id": {
+            "type": "string",
+            "title": "Trip Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "city": {
+            "type": "string",
+            "title": "City"
+          },
+          "start_date": {
+            "type": "string",
+            "title": "Start Date"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "party_size": {
+            "type": "integer",
+            "title": "Party Size"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ChatTripDay"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "routing": {
+            "$ref": "#/components/schemas/RoutingSummary"
+          },
+          "optimizer": {
+            "type": "string",
+            "title": "Optimizer"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "unscheduled_required_place_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unscheduled Required Place Ids"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "budget_optimized": {
+            "type": "boolean",
+            "title": "Budget Optimized"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "last_edit": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Edit"
+          },
+          "draft_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Draft Id"
+          },
+          "preview_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Preview Only"
+          },
+          "saved": {
+            "type": "boolean",
+            "const": false,
+            "title": "Saved"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "trip_id",
+          "version",
+          "user_id",
+          "city",
+          "start_date",
+          "timezone",
+          "party_size",
+          "days",
+          "routing",
+          "optimizer",
+          "status",
+          "unscheduled_required_place_ids",
+          "warnings",
+          "budget_optimized",
+          "summary",
+          "draft_id",
+          "preview_only",
+          "saved"
+        ],
+        "title": "ChatTripPreview"
       },
       "Coordinate": {
         "properties": {
@@ -6052,6 +6549,94 @@
           "message"
         ],
         "title": "UnifiedChatRequest"
+      },
+      "UnifiedChatResponse": {
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Conversation Id"
+          },
+          "intent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intent"
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Message"
+          },
+          "message_source": {
+            "type": "string",
+            "enum": [
+              "gemini",
+              "template_fallback",
+              "template",
+              "workflow"
+            ],
+            "title": "Message Source"
+          },
+          "degraded": {
+            "type": "boolean",
+            "title": "Degraded"
+          },
+          "pois": {
+            "items": {
+              "$ref": "#/components/schemas/RecommendationItem"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Pois"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatTripPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "conversation_id",
+          "status",
+          "message",
+          "message_source",
+          "degraded"
+        ],
+        "title": "UnifiedChatResponse"
       },
       "UserPreferences": {
         "properties": {

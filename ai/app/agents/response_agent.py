@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class GroundedResponse(Contract):
-    answer: str = Field(min_length=1, max_length=5000)
+    answer: str = Field(min_length=1, max_length=2000)
 
 
 def tool_evidence(output):

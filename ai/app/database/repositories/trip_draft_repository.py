@@ -7,8 +7,9 @@ from app.core.exceptions import Conflict,NotFound,PlanningInfeasible
 class TripDraftRepository:
     def __init__(self,store):
         self.store=store
-        with store.connection() as db:
-            db.execute('CREATE TABLE IF NOT EXISTS trip_previews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,expires_at TEXT NOT NULL)')
+        if not getattr(store,"manages_schema",False):
+            with store.connection() as db:
+                db.execute('CREATE TABLE IF NOT EXISTS trip_previews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,expires_at TEXT NOT NULL)')
     def get(self,draft_id,user_id):
         with self.store.connection() as db:
             row=db.execute('SELECT data FROM trip_previews WHERE id=? AND user_id=? AND expires_at>?',

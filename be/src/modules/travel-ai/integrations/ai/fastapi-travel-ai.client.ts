@@ -1,7 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
 import { TravelAiException } from '../../exceptions/travel-ai.exceptions';
 import type {
+  ChatInput,
+  ChatResult,
   PlaceSearchInput,
   PlaceSearchPage,
   PlanInput,
@@ -11,6 +14,7 @@ import type {
   TravelAiIntegration,
 } from '../../interfaces/travel-ai.integration';
 import {
+  readChat,
   readPlaceSearch,
   readPreview,
   readRecommendations,
@@ -56,6 +60,19 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
     return readPreview(result, input.userId);
   }
 
+  async chat(input: ChatInput): Promise<ChatResult> {
+    const result = await this.post('/api/v1/chat', input.userId, {
+      user_id: input.userId,
+      message: input.message,
+      intent: input.intent,
+      conversation_id: input.conversationId ?? null,
+      context: input.context,
+      use_llm: true,
+      preview_only: input.intent === 'trip_planning',
+    });
+    return readChat(result, input.intent, input.userId);
+  }
+
   async searchPlaces(input: PlaceSearchInput): Promise<PlaceSearchPage> {
     const result = await this.post('/api/v1/search/places', null, {
       query: input.query,
@@ -83,6 +100,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
       userId ? timeoutMs : Math.min(timeoutMs, searchTimeoutMs),
     );
     const startedAt = Date.now();
+    const requestId = randomUUID();
     let status: number | undefined;
 
     if (
@@ -100,7 +118,11 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
         method: 'POST',
         redirect: 'error',
         signal,
-        headers: { 'Content-Type': 'application/json', 'X-API-Key': key },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-API-Key': key,
+          'X-Request-ID': requestId,
+        },
         body: JSON.stringify(body),
       });
       status = response.status;
@@ -124,6 +146,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
         path,
         status,
         durationMs: Date.now() - startedAt,
+        requestId,
         code: failure.code,
       });
       throw failure;

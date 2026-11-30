@@ -6,10 +6,12 @@ import { PlaceNotFoundException } from '../../places/exceptions/place.exceptions
 import { PlacesService } from '../../places/services/places.service';
 import { TravelPreferencesService } from '../../users/services/travel-preferences.service';
 import type {
+  ChatTravelRequest,
   PlanTravelRequest,
   RecommendTravelRequest,
 } from '../dtos/requests/travel-ai.request';
 import type {
+  TravelChatResponse,
   TravelPlanResponse,
   TravelRecommendationResponse,
 } from '../dtos/responses/travel-ai.response';
@@ -60,29 +62,103 @@ export class TravelAiService {
     for (const result of results) {
       if (result && !unique.has(result.id)) unique.set(result.id, result);
     }
-    if (candidates.some((item) => item.type !== 'Restaurant') && !unique.size) {
+    if (candidates.length && !unique.size) {
       throw new TravelAiException('catalog');
     }
     return [...unique.values()];
+  }
+
+  async chat(
+    userId: string,
+    input: ChatTravelRequest,
+  ): Promise<TravelChatResponse> {
+    let context: Record<string, unknown> = {};
+    if (input.intent === 'recommendation') {
+      const saved = input.usePreferences
+        ? await this.preferences.findForUser(userId)
+        : null;
+      context = {
+        preferences: saved
+          ? [...saved.categories, ...saved.topics].map((item) => item.name)
+          : [],
+      };
+    } else {
+      if (!input.planner) {
+        throw new BadRequestException(
+          'Cần thông tin chuyến đi cho yêu cầu lập lịch trình.',
+        );
+      }
+      const { days, guests } = this.planBounds(input.planner);
+      context = {
+        city: input.planner.city,
+        start_date: input.planner.startDate,
+        days,
+        party_size: guests,
+        preferences: [
+          ...new Set(
+            input.planner.interests.map((item) => item.trim()).filter(Boolean),
+          ),
+        ],
+        duration_focus: [],
+        transport: 'driving',
+        daily_window: { start: '09:00', end: '18:00' },
+        query: [input.planner.style, input.planner.note]
+          .filter(Boolean)
+          .join('. '),
+        stops_per_day: input.planner.style === 'Nghỉ dưỡng' ? 2 : 3,
+        routing_provider: 'configured',
+        allow_estimated_routes: true,
+      };
+    }
+
+    const result = await this.ai.chat({
+      userId,
+      message: input.message,
+      intent: input.intent,
+      conversationId: input.conversationId,
+      context,
+    });
+    const common = {
+      conversationId: result.conversationId,
+      status: result.status,
+      message: result.message,
+      messageSource: result.messageSource,
+      degraded: result.degraded,
+    };
+    if (result.intent === 'recommendation') {
+      const hydrated = await Promise.all(
+        result.recommendations.map((candidate) =>
+          this.recommendation(candidate),
+        ),
+      );
+      const pois = hydrated.filter(
+        (item): item is TravelRecommendationResponse => item !== null,
+      );
+      if (result.recommendations.length && !pois.length) {
+        throw new TravelAiException('catalog');
+      }
+      return {
+        ...common,
+        intent: result.intent,
+        result: { type: 'recommendation', pois },
+      };
+    }
+    const preview =
+      result.preview && input.planner
+        ? await this.planResponse(userId, input.planner, result.preview)
+        : null;
+    return {
+      ...common,
+      intent: result.intent,
+      result: { type: 'trip_preview', preview },
+    };
   }
 
   async plan(
     userId: string,
     input: PlanTravelRequest,
   ): Promise<TravelPlanResponse> {
-    const start = Date.parse(input.startDate);
-    const days = (Date.parse(input.endDate) - start) / dayMs + 1;
-    const guests = input.adults + input.children;
-    if (days < 1 || days > 10 || !Number.isInteger(days) || guests > 100) {
-      throw new BadRequestException(
-        'Chuyến đi cần từ 1 đến 10 ngày và tối đa 100 khách.',
-      );
-    }
-    const today = new Date(Date.now() + vietnamOffset)
-      .toISOString()
-      .slice(0, 10);
-    if (input.startDate < today)
-      throw new BadRequestException('Ngày bắt đầu không được ở quá khứ.');
+    const { days, guests } = this.planBounds(input);
 
     const preview = await this.ai.preview({
       userId,
@@ -97,6 +173,16 @@ export class TravelAiService {
       stopsPerDay: input.style === 'Nghỉ dưỡng' ? 2 : 3,
     });
 
+    return this.planResponse(userId, input, preview);
+  }
+
+  private async planResponse(
+    userId: string,
+    input: PlanTravelRequest,
+    preview: PlanPreview,
+  ): Promise<TravelPlanResponse> {
+    const start = Date.parse(input.startDate);
+    const { days, guests } = this.planBounds(input);
     this.validateSchedule(preview, input.startDate, start, days, guests);
     const activities = preview.days.flatMap((day) => day.activities);
     if (!activities.length) throw new TravelAiException('noPlan');
@@ -123,6 +209,23 @@ export class TravelAiService {
         return { activity, place: record.place };
       }),
     );
+  }
+
+  private planBounds(input: PlanTravelRequest) {
+    const days =
+      (Date.parse(input.endDate) - Date.parse(input.startDate)) / dayMs + 1;
+    const guests = input.adults + input.children;
+    if (days < 1 || days > 10 || !Number.isInteger(days) || guests > 100) {
+      throw new BadRequestException(
+        'Chuyến đi cần từ 1 đến 10 ngày và tối đa 100 khách.',
+      );
+    }
+    const today = new Date(Date.now() + vietnamOffset)
+      .toISOString()
+      .slice(0, 10);
+    if (input.startDate < today)
+      throw new BadRequestException('Ngày bắt đầu không được ở quá khứ.');
+    return { days, guests };
   }
 
   private validateSchedule(
@@ -169,8 +272,7 @@ export class TravelAiService {
   private async recommendation(
     candidate: Recommendation,
   ): Promise<TravelRecommendationResponse | null> {
-    if (candidate.type === 'Restaurant' || !isUUID(candidate.placeId, '4'))
-      return null;
+    if (!isUUID(candidate.placeId, '4')) return null;
     const common = {
       score: candidate.score,
       reason: candidate.reasons.join(' · '),
@@ -190,7 +292,7 @@ export class TravelAiService {
             id: hotel.id,
             type: 'hotel',
             name: hotel.name,
-        city: candidate.city,
+            city: candidate.city,
             price: null,
             tags: [],
             description: hotel.description ?? '',
@@ -202,7 +304,7 @@ export class TravelAiService {
     return {
       ...common,
       id: record.place.id,
-      type: 'destination',
+      type: candidate.type === 'Restaurant' ? 'restaurant' : 'destination',
       name: record.place.name,
       city: record.place.city ?? candidate.city,
       price: record.price?.currency === 'VND' ? record.price.minPrice : null,

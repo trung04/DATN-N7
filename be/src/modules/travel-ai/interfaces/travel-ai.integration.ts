@@ -59,8 +59,40 @@ export interface PlaceSearchPage {
   usedSemanticRanking: boolean;
 }
 
+export type TravelChatIntent = 'recommendation' | 'trip_planning';
+
+export interface ChatInput {
+  userId: string;
+  message: string;
+  intent: TravelChatIntent;
+  conversationId?: string;
+  context: Record<string, unknown>;
+}
+
+interface ChatResultBase {
+  conversationId: string;
+  intent: TravelChatIntent;
+  status: string;
+  message: string;
+  messageSource: 'gemini' | 'template_fallback' | 'template' | 'workflow';
+  degraded: boolean;
+}
+
+export type ChatResult =
+  | (ChatResultBase & {
+      intent: 'recommendation';
+      recommendations: Recommendation[];
+      preview: null;
+    })
+  | (ChatResultBase & {
+      intent: 'trip_planning';
+      recommendations: [];
+      preview: PlanPreview | null;
+    });
+
 export interface TravelAiIntegration {
   recommend(input: RecommendInput): Promise<Recommendation[]>;
   preview(input: PlanInput): Promise<PlanPreview>;
+  chat(input: ChatInput): Promise<ChatResult>;
   searchPlaces(input: PlaceSearchInput): Promise<PlaceSearchPage>;
 }

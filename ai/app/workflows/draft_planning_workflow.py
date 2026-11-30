@@ -1,6 +1,6 @@
 """Preview-only orchestration: real tools compute schedules, explicit backend save commits business data."""
 from app.modules.trip_planner.schemas import TripRequest,DayEdit
-from app.modules.trip_planner.requirement_extractor import RequirementExtractor
+from app.modules.trip_planner.requirement_extractor import RequirementExtractor,RequirementFields
 from app.modules.trip_planner.itinerary_optimizer import PlanningEngine
 from app.database.repositories.trip_draft_repository import TripDraftRepository
 from app.memory.conversation_store import ConversationStore
@@ -29,6 +29,12 @@ class DraftPlanningWorkflow:
         context={**(old['request'] if old else {}),**conv.get('draft',{}),**body.context}
         context.pop('user_id',None)
         overrides=understanding.fields.model_dump(mode='json',exclude_none=True) if understanding else None
+        # Fields already validated by the Web contract are authoritative. The LLM
+        # may extract additional natural-language constraints, but cannot rewrite
+        # explicit form values such as city, date, duration or party size.
+        authoritative={key:value for key,value in body.context.items()
+                       if key in RequirementFields.model_fields and value is not None}
+        if authoritative:overrides={**(overrides or {}),**authoritative}
         if conv.get('pending_fields')==['duration_focus'] and 'duration_focus' not in (overrides or {}):
             text=folded(body.message)
             matched=[p for p in context.get('preferences',[]) if folded(p) in text]

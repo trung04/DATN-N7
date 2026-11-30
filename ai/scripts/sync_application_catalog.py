@@ -15,18 +15,18 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def local_origin(value):
+def service_origin(value):
     url = urlsplit(value)
     if (
         url.scheme not in {"http", "https"}
-        or url.hostname not in {"localhost", "127.0.0.1", "::1"}
+        or not url.hostname
         or url.username
         or url.password
         or url.path not in {"", "/"}
         or url.query
         or url.fragment
     ):
-        raise argparse.ArgumentTypeError("Use a loopback origin without a path.")
+        raise argparse.ArgumentTypeError("Use an HTTP(S) service origin without credentials or a path.")
     return value.rstrip("/")
 
 
@@ -97,15 +97,15 @@ def linked_hotels(opener, backend):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backend", default="http://127.0.0.1:3000", type=local_origin)
-    parser.add_argument("--ai", default="http://127.0.0.1:9000", type=local_origin)
+    parser.add_argument("--backend", default="http://127.0.0.1:3000", type=service_origin)
+    parser.add_argument("--ai", default="http://127.0.0.1:9000", type=service_origin)
     parser.add_argument("--env-file", default=".env")
     parser.add_argument("--city", required=True)
     args = parser.parse_args()
     values = dotenv_values(args.env_file)
-    key = values.get("AI_SERVICE_API_KEY") or values.get("RECOMMENDATION_API_KEY")
+    key = values.get("AI_API_KEY") or values.get("AI_SERVICE_API_KEY") or values.get("RECOMMENDATION_API_KEY")
     if not key:
-        parser.error("Set AI_SERVICE_API_KEY or RECOMMENDATION_API_KEY in the specified local env file.")
+        parser.error("Set AI_API_KEY or RECOMMENDATION_API_KEY in the specified env file.")
 
     opener = build_opener(NoRedirect())
     hotel_ids = linked_hotels(opener, args.backend)

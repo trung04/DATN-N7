@@ -7,13 +7,14 @@ from app.core.exceptions import Conflict, NotFound
 class TripRepository:
     def __init__(self, store):
         self.store = store
-        with store.connection() as db:
-            db.executescript("""
-                CREATE TABLE IF NOT EXISTS trips (
-                    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, version INTEGER NOT NULL,
-                    request TEXT NOT NULL, result TEXT NOT NULL, updated_at TEXT NOT NULL);
-                CREATE INDEX IF NOT EXISTS trip_user ON trips(user_id);
-            """)
+        if not getattr(store, "manages_schema", False):
+            with store.connection() as db:
+                db.executescript("""
+                    CREATE TABLE IF NOT EXISTS trips (
+                        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, version INTEGER NOT NULL,
+                        request TEXT NOT NULL, result TEXT NOT NULL, updated_at TEXT NOT NULL);
+                    CREATE INDEX IF NOT EXISTS trip_user ON trips(user_id);
+                """)
 
     def save(self, request, result):
         result = {**result, "trip_id":str(uuid.uuid4()), "version":1, "user_id":request.user_id}

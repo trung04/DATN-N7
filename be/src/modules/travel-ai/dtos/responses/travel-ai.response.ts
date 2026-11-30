@@ -2,7 +2,7 @@ import type { PlanTravelRequest } from '../requests/travel-ai.request';
 
 export interface TravelRecommendationResponse {
   id: string;
-  type: 'destination' | 'hotel';
+  type: 'destination' | 'hotel' | 'restaurant';
   name: string;
   city: string;
   price: number | null;
@@ -11,6 +11,30 @@ export interface TravelRecommendationResponse {
   score: number;
   reason: string;
 }
+
+interface TravelChatResponseBase {
+  conversationId: string;
+  status: string;
+  message: string;
+  messageSource: 'gemini' | 'template_fallback' | 'template' | 'workflow';
+  degraded: boolean;
+}
+
+export type TravelChatResponse =
+  | (TravelChatResponseBase & {
+      intent: 'recommendation';
+      result: {
+        type: 'recommendation';
+        pois: TravelRecommendationResponse[];
+      };
+    })
+  | (TravelChatResponseBase & {
+      intent: 'trip_planning';
+      result: {
+        type: 'trip_preview';
+        preview: TravelPlanResponse | null;
+      };
+    });
 
 export interface TravelPlanResponse {
   trip: {

@@ -1,0 +1,8 @@
+# Overlay for the web stack when AI is deployed on a different machine.
+# Run with: docker compose -f compose.yml -f compose.web.remote-ai.yml up -d --build
+services:
+  backend:
+    environment:
+      AI_BASE_URL: ${AI_BASE_URL:?Set the private remote AI_BASE_URL in .env}
+      AI_API_KEY: ${AI_API_KEY:?Set the remote AI_API_KEY in .env}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-90000}

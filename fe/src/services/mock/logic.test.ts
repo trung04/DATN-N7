@@ -20,7 +20,7 @@ describe('mock nghiệp vụ du lịch', () => {
     }
     localStorage.setItem('smarttravel.demo.v2', JSON.stringify({ ...data, preferences: [legacyPreference] }))
 
-    const results = await mock.recommend('zzzz', preference.userId)
+    const results = await mock.recommend('zzzz', { userId: preference.userId, usePreferences: true })
 
     expect(results[0]?.reason).toContain('biển')
     expect(snapshot().preferences[0]).toEqual({

@@ -6,6 +6,7 @@ import { Roles } from '../../authorization/decorators/roles.decorator';
 import { UserEntity, UserRole } from '../../users/entities/user.entity';
 import { SearchPlacesRequest } from '../dtos/requests/search-places.request';
 import {
+  ChatTravelRequest,
   PlanTravelRequest,
   RecommendTravelRequest,
 } from '../dtos/requests/travel-ai.request';
@@ -52,5 +53,15 @@ export class TravelAiController {
   })
   plan(@CurrentUser() user: UserEntity, @Body() input: PlanTravelRequest) {
     return this.travelAi.plan(user.id, input);
+  }
+
+  @ApiCookieAuth()
+  @Post('chat')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Ask the LLM to orchestrate recommendation or trip planning',
+  })
+  chat(@CurrentUser() user: UserEntity, @Body() input: ChatTravelRequest) {
+    return this.travelAi.chat(user.id, input);
   }
 }
