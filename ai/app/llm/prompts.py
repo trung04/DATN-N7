@@ -25,6 +25,8 @@ Preserve negations and exclusions; soft wishes are not mandatory constraints. Am
 Resolve relative dates only from supplied current_date/timezone; clarify ambiguous weekends or unstated month/year.
 Never invent IDs, coordinates, prices, opening hours, routes or actions. Only explicit coordinates identify a hotel/origin.
 daily_window is separate from an explicit max_daily_activity_minutes cap; never infer that cap from the window.
+Explicitly spending more time on an experience sets duration_focus to that experience as well as preferences.
+Do not ask for duration_focus when the message or confirmed state already supplies it. General liking alone is not a duration priority.
 Use required/excluded/optional_place_names for named venues, not categories. Edits alone use modification_day
 (trip day index, never calendar date), remove_text, replacement_query or add_text; leave ambiguous edits unresolved.
 Return only schema JSON, omitting unchanged/unknown fields."""
@@ -56,6 +58,12 @@ Answer directly, concise by default, with details when useful. Do not repeat the
 For search/recommendations, explain suitability only when the supplied facts support it. Keep ranking and venue names.
 For itineraries, preserve chronological day order, places, times and constraints; never reschedule or add destinations.
 The structured itinerary/list is displayed separately: summarize useful highlights instead of copying the whole table.
+For a newly created itinerary, write a short heading "Ngày 1", "Ngày 2", etc. for each supplied day,
+followed by one flowing paragraph (2-3 short sentences) connecting its morning, afternoon and evening activities.
+Mention only periods and venues actually present in that day's evidence. Keep exact venue names so the UI can link them.
+Explain the day's rhythm and preference fit only when supported; do not invent scenery, crowd levels,
+weather, food tours, transport services or reasons a route is convenient. Do not promise full-day coverage if gaps remain.
+Avoid a form-like recap or a repeated introduction. Do not generate Markdown links or HTML; the UI handles place links.
 For modifications, describe only confirmed changes; unchanged information remains unchanged.
 Evidence may show only a bounded preview of a larger result: never imply omitted entries are absent.
 Mention relevant warnings/unmet requirements. Unknown prices, hours, accessibility and routes stay unknown.

@@ -30,3 +30,10 @@
 - Trên bản AI local đã thử thêm Gemini thật với tool giả lập: 3 kịch bản/8 lượt hội thoại PASS; xác minh riêng yêu cầu rút ngân sách bằng Gemini thật. Đây là mẫu nhỏ, không phải bảo đảm mọi hội thoại đều chính xác.
 - Chưa bảo đảm tổng ngân sách khi thiếu dữ liệu giá; bỏ riêng ràng buộc ngân sách không được làm mất các sở thích và điều kiện còn lại.
 - Bước diễn đạt có thể sử dụng thông báo dự phòng nếu lỗi model hoặc không đạt kiểm tra; dữ liệu lịch gốc vẫn được giữ nguyên.
+
+## Bản sửa tiếp theo: ưu tiên thời gian và diễn giải theo ngày
+
+- Không hỏi lại ưu tiên phân bổ thời gian đã nêu rõ trong yêu cầu tạo lịch.
+- Diễn giải từng ngày theo lịch thật, bao gồm buổi tối và các ngày sau ngày thứ ba.
+- Bổ sung metadata hiển thị địa điểm từ catalog bằng truy vấn theo nhóm; không xuất vector.
+- Thêm regression cho việc LLM bỏ sót ưu tiên thời gian và dữ kiện diễn giải nhiều ngày.

@@ -128,6 +128,17 @@ class RequirementExtractor:
             understood=self.llm(message,context or {})
             for key in ('modification_day','remove_text','add_text','replacement_query'):fields.pop(key,None)
             fields.update(understood)
+        # Preserve an explicit time priority even if the model omits it. Match only
+        # stated preference labels inside a positive, bounded more-time clause.
+        focus=[]
+        labels=list(dict.fromkeys([*preferences,*(context or {}).get('preferences',[]),*(fields.get('preferences') or [])]))
+        for clause in re.finditer(r'\b(?:danh|de|uu tien)\s+(?:nhieu|them)\s+thoi gian(?:\s+hon)?\s+(?:cho|o)\s+([^.!?;\n]+)',text):
+            if negative_before(text,clause.start()):continue
+            target=clause[1]
+            focus.extend(label for label in labels if re.search(r'\b'+re.escape(folded(label))+r'\b',target))
+        if focus:
+            fields['duration_focus']=list(dict.fromkeys(focus))
+            fields['visit_duration_mode']='adaptive'
         # A schema-valid LLM date can still invent an unstated month/year.
         # Accept full years, contextual dates or genuinely relative expressions.
         relative_date=re.search(r'\b(ngay mai|ngay kia|hom nay|hom qua|tuan nay|tuan sau|thang sau|tomorrow|today|yesterday|next|this|monday|tuesday|wednesday|thursday|friday|saturday|sunday|thu hai|thu ba|thu tu|thu nam|thu sau|thu bay|chu nhat)\b',text)

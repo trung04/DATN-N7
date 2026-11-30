@@ -35,6 +35,11 @@ class ChatWorkflow:
 
     def _present(self,body,output):
         # Presentation can change prose only, never the tool's places, ordering, times or persisted plan.
+        activities = [activity for day in (output.get('trip') or {}).get('days', []) for activity in day.get('activities', [])]
+        if activities and hasattr(self.rec.store, 'place_display_metadata'):
+            metadata = self.rec.store.place_display_metadata([activity.get('place_id') for activity in activities])
+            for activity in activities:
+                activity.update(metadata.get(activity.get('place_id'), {}))
         result=output.get('result') or {}
         result.pop('_source',None)
         answer=output.get('message') or result.get('answer')

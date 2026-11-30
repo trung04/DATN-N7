@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class GroundedResponse(Contract):
-    answer: str = Field(min_length=1, max_length=2000)
+    answer: str = Field(min_length=1, max_length=5000)
 
 
 def tool_evidence(output):
@@ -42,11 +42,11 @@ def tool_evidence(output):
     if trip:
         evidence.update(city=trip.get('city'), total_days=len(trip.get('days', [])),
                         total_places=sum(len(d.get('activities', [])) for d in trip.get('days', [])),
-                        days=[{'day': d.get('day'), 'date': d.get('date'),
+                        days=[{'day': index + 1, 'date': d.get('date'),
                                'total_places': len(d.get('activities', [])),
                                'activities': [{k: a[k] for k in ('name', 'start_time', 'end_time') if k in a}
-                                              for a in d.get('activities', [])[:4]]}
-                              for d in trip.get('days', [])[:3]],
+                                              for a in d.get('activities', [])[:30]]}
+                              for index, d in enumerate(trip.get('days', [])[:14])],
                         warnings=[str(w)[:300] for w in trip.get('warnings', [])[:6]])
         return evidence
     return None

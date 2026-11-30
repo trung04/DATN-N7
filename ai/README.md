@@ -584,3 +584,11 @@ Thử trên AI demo với Gemini được bật, hoặc gọi `POST /api/v1/chat
 Cần `GEMINI_API_KEY`, `GEMINI_MODEL` hợp lệ và `RECOMMENDATION_API_KEY`. Frontend đọc `message`; `result.answer` vẫn được giữ để tương thích. `result.results`, `result.recommendations` hoặc `trip.days` là kết quả nghiệp vụ gốc. Backend sản phẩm phải lấy `user_id` từ phiên đăng nhập, không từ LLM.
 
 Nếu bước diễn đạt lỗi hoặc sinh giờ/thứ tự khác dữ liệu, AI giữ kết quả tool và thông báo dự phòng. Bộ lọc này không thay thế đánh giá hallucination bằng người gán nhãn; không được coi một mẫu test nhỏ là bằng chứng chatbot đúng mọi tình huống.
+
+## Bổ sung: diễn giải lịch theo ngày và ưu tiên thời gian
+
+- Trích xuất yêu cầu dành nhiều thời gian hơn cho một sở thích ngay trong tin nhắn tạo lịch; không hỏi lại khi thông tin đã có, kể cả khi LLM bỏ sót trường `duration_focus`.
+- Phản hồi lịch mới gồm tiêu đề từng ngày và đoạn tóm tắt sáng–chiều–tối dựa trên kết quả thật. LLM không thay đổi địa điểm, thứ tự hoặc giờ đã tối ưu; không tự tạo dịch vụ hay thông tin chưa xác minh.
+- Dữ kiện diễn giải giới hạn tối đa 14 ngày, 30 hoạt động/ngày, chỉ tên và thời gian. Độ dài câu trả lời tối đa 5.000 ký tự; dùng lại lượt diễn giải hiện có, không thêm lượt gọi LLM.
+- `trip.days[].activities[]` có thể bổ sung `image_url`, `rating`, `review_count`, `address`, `description` từ catalog. Các trường này tùy chọn, không suy diễn khi thiếu. Chỉ một truy vấn theo nhóm ID, không gửi vector.
+- API, xác thực và biến môi trường giữ nguyên. Cần build/restart AI để áp dụng; không bàn giao thay đổi frontend/backend hoặc giao diện demo trong commit này.

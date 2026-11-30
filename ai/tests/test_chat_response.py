@@ -11,6 +11,17 @@ from app.workflows.chat_workflow import ChatWorkflow, UnifiedChatRequest
 
 
 class ResponseTests(unittest.TestCase):
+    def test_day_narrative_evidence_includes_evening_and_all_days(self):
+        output = {'trip': {'city': 'Da Nang', 'days': [
+            {'date': f'2026-12-{15 + index}', 'activities': [
+                {'name': f'Place {index}-{hour}', 'start_time': f'{hour:02}:00', 'end_time': f'{hour+1:02}:00', 'vector': [1, 2]}
+                for hour in (8, 10, 12, 15, 19, 21)]} for index in range(4)]}}
+        evidence = tool_evidence(output)
+        self.assertEqual(len(evidence['days']), 4)
+        self.assertEqual(evidence['days'][3]['day'], 4)
+        self.assertEqual(evidence['days'][0]['activities'][-1]['start_time'], '21:00')
+        self.assertNotIn('vector', json.dumps(evidence))
+
     setUp=fixtures.APITests.setUp
     tearDown=fixtures.APITests.tearDown
 
