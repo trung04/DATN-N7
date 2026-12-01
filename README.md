@@ -15,6 +15,16 @@ docker compose ps
 
 Nếu đã có `.env` được cấu hình thì giữ nguyên, không sao chép đè. Không commit khóa hoặc đưa khóa vào frontend.
 
+### Tự động deploy nhánh `dev`
+
+GitHub Actions kiểm tra PR vào `dev`. Khi push vào `dev` qua hết CI, job `deploy-dev` kết nối SSH tới máy demo và cập nhật backend/frontend của project Compose `datn-n7`.
+
+1. Trên máy demo, giữ `.env` và `be/.env` tại `/opt/tourism-app`. Tài khoản SSH cần đọc được hai file này, ghi được thư mục `.deploy-dev` trong project và chạy được `docker compose`. Cài public key của CI cho tài khoản này.
+2. Trong GitHub Settings → Environments, tạo environment `dev` và cho phép deploy từ nhánh `dev`. Khai báo các biến `DEV_SSH_HOST`, `DEV_SSH_USER`, `DEV_SSH_KNOWN_HOSTS` và tùy chọn `DEV_SSH_PORT` (mặc định `22`). Host phải truy cập được từ GitHub-hosted runner. `DEV_SSH_KNOWN_HOSTS` là dòng `known_hosts` chứa public host key đã được đối chiếu trên máy demo.
+3. Lưu private key tương ứng vào environment secret `DEV_SSH_PRIVATE_KEY`. Push thay đổi lên `dev` và kiểm tra job `deploy-dev` trong tab Actions.
+
+Script checkout commit đã qua CI vào `/opt/tourism-app/.deploy-dev/source` và dùng lại cấu hình trên máy. Backend chạy migration khi khởi động. Job chỉ báo thành công sau khi `/health` và `/api/v1/places` trả về thành công qua frontend.
+
 | Dịch vụ | Địa chỉ |
 | --- | --- |
 | Frontend | http://localhost:8080 |

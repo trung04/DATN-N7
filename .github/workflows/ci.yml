@@ -2,16 +2,16 @@ name: CI
 
 on:
   pull_request:
-    branches: [dev, main]
+    branches: [dev]
   push:
-    branches: [dev, main]
+    branches: [dev]
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   frontend:
@@ -53,10 +53,47 @@ jobs:
       - run: npm test -- --runInBand
       - run: npm run build
 
-docker-build:
-    needs: [frontend, backend]
+  docker-build:
+      needs: [frontend, backend]
+      runs-on: ubuntu-latest
+      steps:
+        - uses: actions/checkout@v6
+        - run: docker build --target production -t datn-frontend:test fe
+        - run: docker build --target production -t datn-backend:test be
+
+  deploy-dev:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: docker-build
     runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
-      - run: docker build --target production -t datn-frontend:test fe
-      - run: docker build --target production -t datn-backend:test be
+        with:
+          persist-credentials: false
+      - name: Deploy to the demo host
+        env:
+          DEV_SSH_HOST: ${{ vars.DEV_SSH_HOST }}
+          DEV_SSH_USER: ${{ vars.DEV_SSH_USER }}
+          DEV_SSH_PORT: ${{ vars.DEV_SSH_PORT }}
+          DEV_SSH_PRIVATE_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}
+          DEV_SSH_KNOWN_HOSTS: ${{ vars.DEV_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${DEV_SSH_HOST:?Set DEV_SSH_HOST in the dev environment}"
+          : "${DEV_SSH_USER:?Set DEV_SSH_USER in the dev environment}"
+          : "${DEV_SSH_PRIVATE_KEY:?Set DEV_SSH_PRIVATE_KEY in the dev environment}"
+          : "${DEV_SSH_KNOWN_HOSTS:?Set DEV_SSH_KNOWN_HOSTS in the dev environment}"
+
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          umask 077
+          printf '%s\n' "$DEV_SSH_PRIVATE_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$DEV_SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+
+          ssh -F /dev/null -o BatchMode=yes -o ConnectTimeout=15 \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+            -i "$ssh_dir/key" -p "${DEV_SSH_PORT:-22}" -l "$DEV_SSH_USER" \
+            -- "$DEV_SSH_HOST" bash -s -- "$GITHUB_SHA" "$GITHUB_REPOSITORY" \
+            < scripts/deploy-dev.sh

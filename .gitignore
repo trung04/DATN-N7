@@ -13,6 +13,7 @@
 
 # Docker compose
 compose.yml0
+/.deploy-dev/
 
 # Logs
 **/*.log
