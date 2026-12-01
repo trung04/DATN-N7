@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Request
 from app.core.auth import authorize
 from app.modules.recommendation.schemas import Identifier
-from .schemas import TripRequest, TripResponse, DayEdit, ExtractRequest, ChatRequest, RouteMatrixRequest
+from .schemas import TripRequest, TripResponse, DayEdit, ExtractRequest, ChatRequest, RouteMatrixRequest, PreviewImportRequest
 from .itinerary_optimizer import PlanningEngine
 from app.database.repositories.trip_repository import TripRepository
 from .requirement_extractor import RequirementExtractor
@@ -27,6 +27,12 @@ class PreviewRequest(BaseTripRequest):
 def preview_trip(body:PreviewRequest,services=Depends(components)):
     from app.workflows.draft_planning_workflow import DraftPlanningWorkflow
     return DraftPlanningWorkflow(services[0]).create(body)
+
+
+@router.post('/trips/previews/import')
+def import_preview_snapshot(body:PreviewImportRequest,services=Depends(components)):
+    from app.workflows.draft_planning_workflow import DraftPlanningWorkflow
+    return DraftPlanningWorkflow(services[0]).import_snapshot(body)
 
 
 @router.get('/trips/previews/{draft_id}')

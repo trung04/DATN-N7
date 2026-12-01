@@ -16,6 +16,111 @@ class DraftPlanningWorkflow:
         from app.tools.tool_registry import ToolRegistry
         result=ToolRegistry(self.rec,request.user_id).execute('optimize_trip',{'request':request.model_dump(mode='json')})
         return self.repo.put(request,result)
+
+    def import_snapshot(self,body):
+        import json
+        from datetime import datetime,timedelta
+        places_by_id={}
+        for row in self.rec.store.places():
+            p=json.loads(row['data'])
+            if p.get('active') and folded(p.get('city',''))==folded(body.city):
+                places_by_id[p['place_id']]=p
+
+        by_day={item.day:item for item in body.day_plans}
+        days_out=[]
+        max_stops=3
+        total_places=0
+        seen_ids=set()
+        for day_idx in range(1,body.days+1):
+            day_date=(body.start_date+timedelta(days=day_idx-1)).isoformat()
+            snap_day=by_day.get(day_idx)
+            acts=[]
+            total_visit_minutes=0
+            last_end=f"{day_date}T{body.daily_window.start}:00+07:00"
+            for raw_act in (snap_day.activities if snap_day else []):
+                place=places_by_id.get(raw_act.place_id)
+                if not place or raw_act.place_id in seen_ids:
+                    continue
+                seen_ids.add(raw_act.place_id)
+                start_dt=datetime.fromisoformat(raw_act.start_time)
+                end_dt=datetime.fromisoformat(raw_act.end_time)
+                duration=max(15,int((end_dt-start_dt).total_seconds()//60))
+                total_visit_minutes+=duration
+                last_end=raw_act.end_time
+                acts.append({
+                    'place_id':place['place_id'],
+                    'name':place['name'],
+                    'place_type':place.get('place_type') or 'Attraction',
+                    'latitude':float(place['latitude']),
+                    'longitude':float(place['longitude']),
+                    'start_time':raw_act.start_time,
+                    'end_time':raw_act.end_time,
+                    'duration_minutes':duration,
+                    'departure_time':raw_act.start_time,
+                    'arrival_time':raw_act.start_time,
+                    'travel_time_from_previous':0,
+                    'distance_from_previous_km':0.0,
+                    'waiting_minutes':0,
+                    'recommendation_score':0.5,
+                    'opening_hours_checked':True,
+                    'opening_hours_source':'snapshot',
+                    'notes':list(raw_act.notes),
+                    'order':len(acts)+1,
+                })
+            max_stops=max(max_stops,len(acts))
+            total_places+=len(acts)
+            days_out.append({
+                'day':day_idx,
+                'date':day_date,
+                'window':body.daily_window.model_dump(mode='json'),
+                'activities':acts,
+                'return_leg':None,
+                'total_distance_km':0.0,
+                'total_travel_minutes':0,
+                'end_time':last_end,
+                'validation':{'all_opening_hours_known':True,'no_overlap':True},
+                'routing':{'source':'snapshot','estimated':True,'transport':body.transport},
+                'total_visit_minutes':total_visit_minutes,
+                'total_activity_minutes':total_visit_minutes,
+            })
+
+        request=TripRequest.model_validate({
+            'user_id':body.user_id,
+            'city':body.city,
+            'start_date':body.start_date.isoformat(),
+            'days':body.days,
+            'party_size':body.party_size,
+            'preferences':body.preferences,
+            'transport':body.transport,
+            'daily_window':body.daily_window.model_dump(mode='json'),
+            'stops_per_day':min(30,max_stops),
+            'routing_provider':'configured',
+            'allow_estimated_routes':True,
+        })
+        result={
+            'city':request.city,
+            'start_date':request.start_date.isoformat(),
+            'timezone':'Asia/Ho_Chi_Minh',
+            'party_size':request.party_size,
+            'days':days_out,
+            'routing':{'source':'snapshot','estimated':True,'transport':request.transport},
+            'optimizer':request.optimizer,
+            'status':'planned',
+            'unscheduled_required_place_ids':[],
+            'warnings':[],
+            'budget_optimized':False,
+            'summary':f"Đã đồng bộ bản nháp {request.days} ngày tại {request.city} gồm {total_places} địa điểm.",
+        }
+        preview=self.repo.put(request,result)
+        if body.conversation_id:
+            try:
+                conv=self.memory.get(body.conversation_id,body.user_id)
+                conv['draft_plan_id']=preview['draft_id']
+                conv['draft']={k:v for k,v in request.model_dump(mode='json').items() if k!='user_id'}
+                self.memory.save(body.user_id,conv)
+            except Exception:
+                pass
+        return preview
     def edit(self,draft_id,user_id,day,edit):
         import json
         old=self.repo.get(draft_id,user_id)

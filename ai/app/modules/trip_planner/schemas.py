@@ -165,6 +165,32 @@ class RouteMatrixRequest(Contract):
     allow_estimates: bool = True
 
 
+class SnapshotActivity(Contract):
+    place_id: Identifier
+    start_time: str = Field(min_length=16, max_length=35)
+    end_time: str = Field(min_length=16, max_length=35)
+    notes: list[Text] = Field(default_factory=list, max_length=20)
+
+
+class SnapshotDay(Contract):
+    day: int = Field(ge=1, le=14)
+    date: date
+    activities: list[SnapshotActivity] = Field(default_factory=list, max_length=30)
+
+
+class PreviewImportRequest(Contract):
+    user_id: Identifier
+    city: Text
+    start_date: date
+    days: int = Field(ge=1, le=14)
+    party_size: int = Field(1, ge=1, le=100)
+    preferences: list[Text] | None = Field(None, max_length=30)
+    transport: Literal["driving", "walking", "cycling"] = "driving"
+    daily_window: TimeWindow = Field(default_factory=lambda: TimeWindow(start="09:00", end="18:00"))
+    conversation_id: Identifier | None = None
+    day_plans: list[SnapshotDay] = Field(default_factory=list, max_length=14)
+
+
 class Activity(Contract):
     place_id: str
     name: str
