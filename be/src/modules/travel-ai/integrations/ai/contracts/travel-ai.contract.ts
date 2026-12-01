@@ -173,12 +173,14 @@ export function readChat(
   userId: string,
 ): ChatResult {
   const envelope = record(value);
-  const allowedGeneralChat =
-    expectedIntent === 'recommendation' && envelope.intent === 'general_chat';
+  const allowedAlternativeIntent =
+    (expectedIntent === 'recommendation' && envelope.intent === 'general_chat') ||
+    (expectedIntent === 'trip_planning' &&
+      (envelope.intent === 'replanning' || envelope.intent === 'general_chat'));
   if (
     envelope.intent !== undefined &&
     envelope.intent !== expectedIntent &&
-    !allowedGeneralChat
+    !allowedAlternativeIntent
   )
     invalid();
   const intent: TravelChatIntent = expectedIntent;
@@ -232,26 +234,65 @@ function readPreviewResult(
   )
     invalid();
 
+  const rawDays = list(result.days, 10);
+  let distanceSum = 0;
+  let hasDistance = false;
+  const days = rawDays.map((item) => {
+    const day = record(item);
+    if (
+      typeof day.total_distance_km === 'number' &&
+      Number.isFinite(day.total_distance_km) &&
+      day.total_distance_km >= 0
+    ) {
+      distanceSum += day.total_distance_km;
+      hasDistance = true;
+    }
+    return {
+      date: text(day.date, 10),
+      activities: list(day.activities, 30).map((item) => {
+        const activity = record(item);
+        return {
+          placeId: text(activity.place_id, 128),
+          start: text(activity.start_time, 35),
+          end: text(activity.end_time, 35),
+          notes: texts(activity.notes, 50, 1000),
+        };
+      }),
+    };
+  });
+
+  const city =
+    typeof result.city === 'string' && result.city.trim()
+      ? text(result.city, 120)
+      : undefined;
+  const version =
+    typeof result.version === 'number' &&
+    Number.isInteger(result.version) &&
+    result.version >= 1
+      ? result.version
+      : undefined;
+  const lastEdit =
+    result.last_edit && typeof result.last_edit === 'object'
+      ? (result.last_edit as Record<string, unknown>)
+      : null;
+  const changedDay =
+    lastEdit &&
+    typeof lastEdit.day === 'number' &&
+    Number.isInteger(lastEdit.day) &&
+    lastEdit.day >= 1
+      ? lastEdit.day
+      : null;
+
   return {
     id,
+    city,
+    version,
+    changedDay,
+    totalDistanceKm: hasDistance ? Math.round(distanceSum * 10) / 10 : null,
     startDate: text(result.start_date, 10),
     partySize: number(result.party_size),
     summary: text(result.summary, 2000),
     warnings: texts(result.warnings, 150, 1000),
-    days: list(result.days, 10).map((item) => {
-      const day = record(item);
-      return {
-        date: text(day.date, 10),
-        activities: list(day.activities, 30).map((item) => {
-          const activity = record(item);
-          return {
-            placeId: text(activity.place_id, 128),
-            start: text(activity.start_time, 35),
-            end: text(activity.end_time, 35),
-            notes: texts(activity.notes, 50, 1000),
-          };
-        }),
-      };
-    }),
+    days,
   };
 }

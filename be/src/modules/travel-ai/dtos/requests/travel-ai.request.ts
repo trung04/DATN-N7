@@ -10,6 +10,7 @@ import {
   IsNumber,
   IsString,
   IsOptional,
+  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -104,6 +105,83 @@ export class ExploreChatRequest {
   preferences?: string[];
 }
 
+export class CurrentTripDraftStopRequest {
+  @IsUUID('4')
+  placeId: string;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(35)
+  start: string;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(35)
+  end: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(1000)
+  note?: string;
+}
+
+export class CurrentTripDraftRequest {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  city: string;
+
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  startDate: string;
+
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  endDate: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  adults: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  children: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(999_999_999_999.99)
+  budget?: number;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(1800)
+  note?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(120, { each: true })
+  interests?: string[];
+
+  @IsArray()
+  @ArrayMaxSize(140)
+  @ValidateNested({ each: true })
+  @Type(() => CurrentTripDraftStopRequest)
+  stops: CurrentTripDraftStopRequest[] = [];
+}
+
 export class ChatTravelRequest {
   @Transform(trim)
   @IsString()
@@ -129,6 +207,27 @@ export class ChatTravelRequest {
   @IsString()
   @MaxLength(128)
   conversationId?: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(128)
+  draftId?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedVersion?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  syncSnapshot?: boolean;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CurrentTripDraftRequest)
+  currentDraft?: CurrentTripDraftRequest;
 
   @IsOptional()
   @ValidateNested()

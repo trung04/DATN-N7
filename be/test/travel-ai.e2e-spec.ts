@@ -121,19 +121,74 @@ describe('Travel AI facade (local HTTP upstream)', () => {
       });
       return;
     }
+    if (req.url === '/api/v1/trips/previews/import') {
+      reply(res, 200, {
+        draft_id: 'imported-draft-id',
+        version: 1,
+        result: {
+          draft_id: 'imported-draft-id',
+          trip_id: 'imported-draft-id',
+          version: 1,
+          user_id: userId,
+          city: 'Đà Nẵng',
+          preview_only: true,
+          saved: false,
+          status: 'planned',
+          timezone: 'Asia/Ho_Chi_Minh',
+          start_date: date,
+          party_size: 2,
+          summary: 'Imported snapshot',
+          warnings: [],
+          days: [
+            {
+              date,
+              total_distance_km: 0,
+              activities: [
+                {
+                  place_id: placeId,
+                  start_time: date + 'T09:00:00+07:00',
+                  end_time: date + 'T10:00:00+07:00',
+                  notes: ['Đã đồng bộ'],
+                },
+              ],
+            },
+          ],
+        },
+      });
+      return;
+    }
     if (req.url === '/api/v1/chat') {
       if ((body as { intent?: string }).intent === 'trip_planning') {
+        const msg = String((body as { message?: string }).message ?? '');
+        if (msg.includes('cần làm rõ')) {
+          reply(res, 200, {
+            conversation_id: 'conversation-plan',
+            intent: 'replanning',
+            status: 'needs_clarification',
+            message: 'Bạn muốn sửa ngày nào trong lịch trình?',
+            message_source: 'template',
+            degraded: false,
+            pois: [],
+            trip: null,
+          });
+          return;
+        }
+        const incomingDraftId = (body as { draft_id?: string | null }).draft_id;
         reply(res, 200, {
           conversation_id: 'conversation-plan',
-          intent: 'trip_planning',
-          status: 'preview_created',
-          message: 'Mình đã tạo lịch một ngày; đây là bản xem trước.',
+          intent: incomingDraftId ? 'replanning' : 'trip_planning',
+          status: incomingDraftId ? 'preview_updated' : 'preview_created',
+          message: incomingDraftId
+            ? 'Đã cập nhật ngày 1 theo yêu cầu của bạn.'
+            : 'Mình đã tạo lịch một ngày; đây là bản xem trước.',
           message_source: 'template_fallback',
           degraded: true,
           pois: [],
           trip: {
-            draft_id: draftId,
-            trip_id: draftId,
+            draft_id: incomingDraftId ?? draftId,
+            trip_id: incomingDraftId ?? draftId,
+            version: incomingDraftId ? 2 : 1,
+            city: 'Đà Nẵng',
             user_id: userId,
             preview_only: true,
             saved: false,
@@ -143,9 +198,11 @@ describe('Travel AI facade (local HTTP upstream)', () => {
             party_size: 2,
             summary: 'Lịch một ngày',
             warnings: ['Tuyến ước tính'],
+            last_edit: incomingDraftId ? { day: 1 } : null,
             days: [
               {
                 date,
+                total_distance_km: 6.4,
                 activities: [
                   {
                     place_id: placeId,
@@ -712,5 +769,62 @@ describe('Travel AI facade (local HTTP upstream)', () => {
       .get(`/api/v1/ai/places/${placeId}/reviews`)
       .expect(200);
     expect(degraded.body).toEqual({ total: 0, items: [] });
+  });
+
+  it('imports currentDraft snapshot before replanning chat and supports needs_clarification without preview', async () => {
+    const replan = await request(app.getHttpServer())
+      .post('/api/v1/ai/chat')
+      .set('Cookie', cookie)
+      .send({
+        intent: 'trip_planning',
+        message: 'Ngày 1 tối đa 2 điểm',
+        syncSnapshot: true,
+        currentDraft: {
+          city: 'Đà Nẵng',
+          startDate: date,
+          endDate: date,
+          adults: 2,
+          children: 0,
+          budget: 4000000,
+          stops: [
+            {
+              placeId,
+              start: `${date}T09:00`,
+              end: `${date}T10:00`,
+              note: 'Ghi chú tay',
+            },
+          ],
+        },
+      })
+      .expect(200);
+
+    expect(outbound.map((call) => call.url)).toEqual([
+      '/api/v1/trips/previews/import',
+      '/api/v1/chat',
+    ]);
+    expect(outbound[1]?.body).toMatchObject({
+      draft_id: 'imported-draft-id',
+      expected_version: 1,
+      context: {},
+    });
+    expect(replan.body.status).toBe('preview_updated');
+    expect(replan.body.result.preview).toMatchObject({
+      draftId: 'imported-draft-id',
+      draftVersion: 2,
+      changedDay: 1,
+      totalDistanceKm: 6.4,
+    });
+
+    const clarify = await request(app.getHttpServer())
+      .post('/api/v1/ai/chat')
+      .set('Cookie', cookie)
+      .send({
+        intent: 'trip_planning',
+        draftId: 'imported-draft-id',
+        message: 'Bỏ một điểm cần làm rõ',
+      })
+      .expect(200);
+    expect(clarify.body.status).toBe('needs_clarification');
+    expect(clarify.body.result).toEqual({ type: 'trip_preview', preview: null });
   });
 });

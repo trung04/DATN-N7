@@ -1,4 +1,9 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import { HotelsService } from '../../hotels/services/hotels.service';
 import { toHotelImageResponse } from '../../hotels/mappers/hotel-image.mapper';
@@ -8,6 +13,7 @@ import { PlacesService } from '../../places/services/places.service';
 import { TravelPreferencesService } from '../../users/services/travel-preferences.service';
 import type {
   ChatTravelRequest,
+  CurrentTripDraftRequest,
   ExploreChatRequest,
   PlanTravelRequest,
   RecommendTravelRequest,
@@ -34,6 +40,8 @@ const vietnamTime =
 
 @Injectable()
 export class TravelAiService {
+  private readonly logger = new Logger(TravelAiService.name);
+
   constructor(
     @Inject(TRAVEL_AI) private readonly ai: TravelAiIntegration,
     private readonly places: PlacesService,
@@ -107,6 +115,9 @@ export class TravelAiService {
     input: ChatTravelRequest,
   ): Promise<TravelChatResponse> {
     let context: Record<string, unknown> = {};
+    let effectiveDraftId = input.draftId;
+    let effectiveExpectedVersion = input.expectedVersion;
+
     if (input.intent === 'recommendation') {
       if (input.preferences !== undefined) {
         context = {
@@ -123,32 +134,81 @@ export class TravelAiService {
         };
       }
     } else {
-      if (!input.planner) {
+      if (!input.planner && !input.draftId && !input.currentDraft) {
         throw new BadRequestException(
-          'Cần thông tin chuyến đi cho yêu cầu lập lịch trình.',
+          'Cần thông tin chuyến đi hoặc bản nháp hiện tại cho yêu cầu lập lịch trình.',
         );
       }
-      const { days, guests } = this.planBounds(input.planner);
-      context = {
-        city: input.planner.city,
-        start_date: input.planner.startDate,
-        days,
-        party_size: guests,
-        preferences: [
-          ...new Set(
-            input.planner.interests.map((item) => item.trim()).filter(Boolean),
-          ),
-        ],
-        duration_focus: [],
-        transport: 'driving',
-        daily_window: { start: '09:00', end: '18:00' },
-        query: [input.planner.style, input.planner.note]
-          .filter(Boolean)
-          .join('. '),
-        stops_per_day: input.planner.style === 'Nghỉ dưỡng' ? 2 : 3,
-        routing_provider: 'configured',
-        allow_estimated_routes: true,
-      };
+
+      const snapshotHasCatalogStops = Boolean(
+        input.currentDraft?.stops?.length,
+      );
+      if (
+        input.currentDraft &&
+        snapshotHasCatalogStops &&
+        (!effectiveDraftId || input.syncSnapshot)
+      ) {
+        const imported = await this.tryImportDraftSnapshot(
+          userId,
+          input.currentDraft,
+          input.conversationId,
+        );
+        if (imported) {
+          effectiveDraftId = imported.id;
+          effectiveExpectedVersion = imported.version;
+        }
+      }
+
+      if (effectiveDraftId) {
+        // When editing an existing AI draft, leave context empty so user's natural
+        // chat instructions take precedence over previous form inputs.
+        context = {};
+      } else if (input.planner) {
+        const { days, guests } = this.planBounds(input.planner);
+        context = {
+          city: input.planner.city,
+          start_date: input.planner.startDate,
+          days,
+          party_size: guests,
+          preferences: [
+            ...new Set(
+              input.planner.interests
+                .map((item) => item.trim())
+                .filter(Boolean),
+            ),
+          ],
+          duration_focus: [],
+          transport: 'driving',
+          daily_window: { start: '09:00', end: '18:00' },
+          query: [input.planner.style, input.planner.note]
+            .filter(Boolean)
+            .join('. '),
+          stops_per_day: input.planner.style === 'Nghỉ dưỡng' ? 2 : 3,
+          routing_provider: 'configured',
+          allow_estimated_routes: true,
+        };
+      } else if (input.currentDraft) {
+        const draftAsPlan = this.draftToPlanInput(input.currentDraft);
+        const { days, guests } = this.planBounds(draftAsPlan);
+        context = {
+          city: draftAsPlan.city,
+          start_date: draftAsPlan.startDate,
+          days,
+          party_size: guests,
+          preferences: [
+            ...new Set(
+              draftAsPlan.interests.map((item) => item.trim()).filter(Boolean),
+            ),
+          ],
+          duration_focus: [],
+          transport: 'driving',
+          daily_window: { start: '09:00', end: '18:00' },
+          query: draftAsPlan.note,
+          stops_per_day: 3,
+          routing_provider: 'configured',
+          allow_estimated_routes: true,
+        };
+      }
     }
 
     const result = await this.ai.chat({
@@ -156,6 +216,8 @@ export class TravelAiService {
       message: input.message,
       intent: input.intent,
       conversationId: input.conversationId,
+      draftId: effectiveDraftId,
+      expectedVersion: effectiveExpectedVersion,
       context,
     });
     const common = {
@@ -173,15 +235,146 @@ export class TravelAiService {
         result: { type: 'recommendation', pois },
       };
     }
-    const preview =
-      result.preview && input.planner
-        ? await this.planResponse(userId, input.planner, result.preview)
-        : null;
+    const preview = result.preview
+      ? await this.planResponse(
+          userId,
+          this.effectivePlanInput(result.preview, input),
+          result.preview,
+        )
+      : null;
     return {
       ...common,
       intent: result.intent,
       result: { type: 'trip_preview', preview },
     };
+  }
+
+  private draftToPlanInput(draft: CurrentTripDraftRequest): PlanTravelRequest {
+    return {
+      city: draft.city,
+      startDate: draft.startDate,
+      endDate: draft.endDate,
+      adults: draft.adults,
+      children: draft.children,
+      budget: draft.budget && draft.budget > 0 ? draft.budget : 5_000_000,
+      interests: draft.interests ?? [],
+      style: 'Cân bằng',
+      note: draft.note ?? '',
+    };
+  }
+
+  private effectivePlanInput(
+    preview: PlanPreview,
+    input: ChatTravelRequest,
+  ): PlanTravelRequest {
+    const base =
+      input.planner ??
+      (input.currentDraft ? this.draftToPlanInput(input.currentDraft) : null);
+    const lastDayDate =
+      preview.days[preview.days.length - 1]?.date ??
+      base?.endDate ??
+      preview.startDate;
+    const baseGuests = base ? base.adults + base.children : preview.partySize;
+    const adults =
+      base && baseGuests === preview.partySize
+        ? base.adults
+        : Math.max(1, preview.partySize - (base?.children ?? 0));
+    const children =
+      base && baseGuests === preview.partySize
+        ? base.children
+        : Math.max(0, preview.partySize - adults);
+    return {
+      city: preview.city ?? base?.city ?? '',
+      startDate: preview.startDate,
+      endDate: lastDayDate,
+      adults,
+      children,
+      budget: base?.budget ?? 5_000_000,
+      interests: base?.interests ?? [],
+      style: base?.style ?? 'Cân bằng',
+      note: base?.note ?? '',
+    };
+  }
+
+  private async tryImportDraftSnapshot(
+    userId: string,
+    draft: CurrentTripDraftRequest,
+    conversationId?: string,
+  ): Promise<PlanPreview | null> {
+    const startMs = Date.parse(draft.startDate);
+    const endMs = Date.parse(draft.endDate);
+    const days = Math.round((endMs - startMs) / dayMs) + 1;
+    if (!Number.isInteger(days) || days < 1 || days > 10) return null;
+
+    const byDay = new Map<
+      number,
+      Array<{
+        placeId: string;
+        startTime: string;
+        endTime: string;
+        notes: string[];
+      }>
+    >();
+
+    for (const stop of draft.stops) {
+      const stopDate = stop.start.slice(0, 10);
+      const dayNumber = Math.round((Date.parse(stopDate) - startMs) / dayMs) + 1;
+      if (dayNumber < 1 || dayNumber > days) continue;
+      const list = byDay.get(dayNumber) ?? [];
+      list.push({
+        placeId: stop.placeId,
+        startTime: this.toVietnamIso(stop.start),
+        endTime: this.toVietnamIso(stop.end),
+        notes: stop.note?.trim() ? [stop.note.trim()] : [],
+      });
+      byDay.set(dayNumber, list);
+    }
+
+    const dayPlans = Array.from({ length: days }, (_, index) => {
+      const dayNum = index + 1;
+      const date = new Date(startMs + index * dayMs).toISOString().slice(0, 10);
+      const activities = (byDay.get(dayNum) ?? []).sort((a, b) =>
+        a.startTime.localeCompare(b.startTime),
+      );
+      return { day: dayNum, date, activities };
+    });
+
+    if (!dayPlans.some((day) => day.activities.length > 0)) return null;
+
+    try {
+      return await this.ai.importPreview({
+        userId,
+        city: draft.city,
+        startDate: draft.startDate,
+        days,
+        partySize: Math.max(1, draft.adults + draft.children),
+        preferences: draft.interests?.length ? draft.interests : undefined,
+        conversationId,
+        dayPlans,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Preview snapshot import failed; falling back to direct chat (${error instanceof Error ? error.message : 'unknown'})`,
+      );
+      return null;
+    }
+  }
+
+  private toVietnamIso(value: string): string {
+    const trimmed = value.trim();
+    if (vietnamTime.test(trimmed)) return trimmed;
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) {
+      return `${trimmed}:00+07:00`;
+    }
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(trimmed)) {
+      return `${trimmed}+07:00`;
+    }
+    const parsed = new Date(trimmed);
+    if (!Number.isNaN(parsed.getTime())) {
+      const shifted = new Date(parsed.getTime() + vietnamOffset);
+      return `${shifted.toISOString().slice(0, 19)}+07:00`;
+    }
+    return trimmed;
   }
 
   async plan(
