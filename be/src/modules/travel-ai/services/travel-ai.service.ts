@@ -13,6 +13,7 @@ import type {
   RecommendTravelRequest,
 } from '../dtos/requests/travel-ai.request';
 import type {
+  PlaceReviewsResponse,
   TravelChatResponse,
   TravelPlanResponse,
   TravelRecommendationResponse,
@@ -58,6 +59,19 @@ export class TravelAiService {
     });
 
     return this.hydrateRecommendations(candidates);
+  }
+
+  async placeReviews(placeId: string): Promise<PlaceReviewsResponse> {
+    const record = await this.activePlace(placeId);
+    if (!record) return { total: 0, items: [] };
+    try {
+      return await this.ai.placeReviews(placeId);
+    } catch (error) {
+      if (error instanceof TravelAiException) {
+        return { total: 0, items: [] };
+      }
+      throw error;
+    }
   }
 
   async exploreChat(
@@ -335,6 +349,9 @@ export class TravelAiService {
         rating: hotel.starRating ?? null,
         reviewCount: 0,
         image: firstImage ? toHotelImageResponse(firstImage).url : null,
+        openingHours: null,
+        bestVisitTimes: [],
+        estimatedVisitDurationMinutes: null,
         price: null,
         tags: [],
         description: hotel.description ?? '',
@@ -342,6 +359,16 @@ export class TravelAiService {
     }
     const record = await this.activePlace(candidate.placeId);
     if (!record) return null;
+    const categoryLabelMap: Record<string, string> = {
+      ATTRACTION: 'Điểm tham quan',
+      RESTAURANT: 'Nhà hàng',
+      HOTEL: 'Khách sạn',
+    };
+    const rawCategory = record.categories?.[0]?.name ?? record.category;
+    const resolvedCategory =
+      (rawCategory && categoryLabelMap[rawCategory.toUpperCase()]) ||
+      rawCategory ||
+      (candidate.type === 'Restaurant' ? 'Nhà hàng' : 'Điểm tham quan');
     return {
       ...common,
       id: record.place.id,
@@ -349,14 +376,16 @@ export class TravelAiService {
       name: record.place.name,
       city: record.place.city ?? candidate.city,
       address: record.place.address ?? null,
-      category:
-        record.category ??
-        (candidate.type === 'Restaurant' ? 'Nhà hàng' : 'Điểm tham quan'),
+      category: resolvedCategory,
       lat: record.place.latitude ?? null,
       lng: record.place.longitude ?? null,
       rating: record.place.averageRating ?? null,
       reviewCount: record.place.reviewCount ?? 0,
       image: record.primaryImageUrl ?? record.images?.[0]?.imageUrl ?? null,
+      openingHours: record.place.openingHours?.display ?? null,
+      bestVisitTimes: record.place.bestVisitTimes ?? [],
+      estimatedVisitDurationMinutes:
+        record.place.estimatedVisitDurationMinutes ?? null,
       price: record.price?.currency === 'VND' ? record.price.minPrice : null,
       tags: record.tags,
       description: record.place.description ?? '',

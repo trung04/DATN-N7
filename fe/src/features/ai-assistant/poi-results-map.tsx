@@ -1,29 +1,140 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import mapboxgl, { type Map as MapboxMap, type Marker } from 'mapbox-gl'
-import { MapPin, Maximize2, Minimize2 } from 'lucide-react'
+import { ArrowRight, MapPin, Maximize2, Minimize2, Star, X } from 'lucide-react'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import { hasValidCoordinates } from '@/lib/coordinates'
 import { mapboxLocaleVi } from '@/lib/mapbox-locale'
+import { travelImage } from '@/lib/travel-images'
 import { useMapboxToken } from '@/lib/use-mapbox-token'
-import type { ExplorePoiItem } from './types'
+import { currency } from '@/lib/utils'
+import { formatPoiCategory, type ExplorePoiItem } from './types'
 
 interface Props {
   items: ExplorePoiItem[]
   activeId?: string | null
   hoveredId?: string | null
+  onlyShowActiveMarker?: boolean
+  pinIndexOffset?: number
   expanded?: boolean
   onToggleExpand?: () => void
+  onClose?: () => void
   onSelectPoi: (id: string) => void
 }
 
 const DEFAULT_CENTER: [number, number] = [108.2022, 16.0544]
 
+function MapHoverCard({
+  item,
+  index,
+  position,
+  onMouseEnter,
+  onMouseLeave,
+  onClose,
+}: {
+  item: ExplorePoiItem
+  index: number
+  position: { x: number; y: number }
+  onMouseEnter: () => void
+  onMouseLeave: () => void
+  onClose: () => void
+}) {
+  const [imgFailed, setImgFailed] = useState(false)
+  const fallback = travelImage(item.city, item.type)
+  const imageSrc = !imgFailed && item.image ? item.image : fallback
+  const detailPath = item.type === 'hotel' ? `/hotels/${item.id}` : `/explore/${item.id}`
+  const categoryLabel = formatPoiCategory(item.category, item.type)
+
+  return (
+    <div
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      style={{ left: `${position.x}px`, top: `${position.y}px` }}
+      className="absolute z-30 -translate-x-1/2 -translate-y-full pb-3"
+    >
+      <div
+        role="dialog"
+        aria-label={`Thông tin nhanh ${item.name}`}
+        className="w-[264px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
+      >
+        <div className="flex gap-2.5 p-2.5">
+          <div className="relative h-16 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+            {imageSrc ? (
+              <img
+                src={imageSrc}
+                alt={item.name}
+                referrerPolicy="no-referrer"
+                onError={() => setImgFailed(true)}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-slate-400">
+                <MapPin size={18} />
+              </div>
+            )}
+            <span className="absolute left-1 top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#1E3A5F] px-1 text-[10px] font-bold text-white">
+              {index + 1}
+            </span>
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-1">
+              <p className="line-clamp-2 text-xs font-bold leading-snug text-slate-900">
+                {item.name}
+              </p>
+              <button
+                type="button"
+                aria-label="Đóng thẻ xem nhanh"
+                onClick={onClose}
+                className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X size={13} />
+              </button>
+            </div>
+            <p className="mt-0.5 truncate text-[11px] font-medium text-[#1E3A5F]">
+              {categoryLabel}
+            </p>
+            {typeof item.rating === 'number' && item.rating > 0 && (
+              <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-600">
+                <Star size={11} className="text-amber-500" fill="currentColor" />
+                <span className="font-semibold text-slate-900">{item.rating.toFixed(1)}</span>
+                {typeof item.reviewCount === 'number' && item.reviewCount > 0 && (
+                  <span>({item.reviewCount.toLocaleString('vi-VN')})</span>
+                )}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/80 px-2.5 py-2">
+          <span className="truncate text-[11px] text-slate-500">
+            {item.price !== null
+              ? item.price > 0
+                ? currency(item.price)
+                : 'Miễn phí'
+              : item.city}
+          </span>
+          <Link
+            to={detailPath}
+            className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#1E3A5F] hover:underline"
+          >
+            Xem chi tiết
+            <ArrowRight size={12} />
+          </Link>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function PoiResultsMap({
   items,
   activeId,
   hoveredId,
+  onlyShowActiveMarker = false,
+  pinIndexOffset = 0,
   expanded = false,
   onToggleExpand,
+  onClose,
   onSelectPoi,
 }: Props) {
   const token = useMapboxToken()
@@ -34,19 +145,27 @@ export function PoiResultsMap({
       return false
     }
   }, [])
+  const wrapperRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapboxMap | null>(null)
   const markersRef = useRef<Marker[]>([])
+  const closeHoverTimerRef = useRef<number | null>(null)
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState('')
+  const [markerPreviewId, setMarkerPreviewId] = useState<string | null>(null)
+  const [previewPos, setPreviewPos] = useState<{ x: number; y: number } | null>(null)
   const onSelectPoiEvent = useEffectEvent(onSelectPoi)
 
   const mappable = useMemo(
     () =>
       items
-        .map((item, index) => ({ item, index }))
-        .filter(({ item }) => hasValidCoordinates(item.lat ?? undefined, item.lng ?? undefined)),
-    [items],
+        .map((item, idx) => ({ item, index: pinIndexOffset + idx }))
+        .filter(({ item }) => {
+          if (!hasValidCoordinates(item.lat ?? undefined, item.lng ?? undefined)) return false
+          if (onlyShowActiveMarker) return Boolean(activeId && item.id === activeId)
+          return true
+        }),
+    [activeId, items, onlyShowActiveMarker, pinIndexOffset],
   )
   const mappableRef = useRef(mappable)
   useEffect(() => {
@@ -57,6 +176,61 @@ export function PoiResultsMap({
     () => mappable.map(({ item }) => `${item.id}:${item.lat}:${item.lng}`).join('|'),
     [mappable],
   )
+
+  const markerPreviewIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    markerPreviewIdRef.current = markerPreviewId
+  }, [markerPreviewId])
+
+  const cancelHoverClose = () => {
+    if (closeHoverTimerRef.current !== null) {
+      window.clearTimeout(closeHoverTimerRef.current)
+      closeHoverTimerRef.current = null
+    }
+  }
+
+  const scheduleHoverClose = () => {
+    cancelHoverClose()
+    closeHoverTimerRef.current = window.setTimeout(() => {
+      setMarkerPreviewId(null)
+    }, 350)
+  }
+
+  const computeCardPosition = (lng: number, lat: number) => {
+    const map = mapRef.current
+    const box = wrapperRef.current
+    if (!map || !box) return null
+    const projected = map.project([lng, lat])
+    const width = box.clientWidth || 360
+    const x = Math.max(142, Math.min(width - 142, projected.x + 16))
+    const y = Math.max(150, projected.y - 4)
+    return { x, y }
+  }
+
+  const syncPreviewPosition = useEffectEvent(() => {
+    const id = markerPreviewIdRef.current
+    if (!id) return
+    const target = mappableRef.current.find(({ item }) => item.id === id)
+    if (!target) {
+      setMarkerPreviewId(null)
+      return
+    }
+    setPreviewPos(computeCardPosition(target.item.lng!, target.item.lat!))
+  })
+
+  const openMarkerPreview = useEffectEvent((id: string, lng: number, lat: number) => {
+    cancelHoverClose()
+    setMarkerPreviewId(id)
+    setPreviewPos(computeCardPosition(lng, lat))
+  })
+
+  const scheduleMarkerLeave = useEffectEvent(() => {
+    scheduleHoverClose()
+  })
+
+  useEffect(() => {
+    return () => cancelHoverClose()
+  }, [])
 
   useEffect(() => {
     if (!token || !webglSupported || !containerRef.current) return
@@ -93,6 +267,12 @@ export function PoiResultsMap({
       setMapError('')
       setMapReady(true)
       map.resize()
+    })
+    map.on('dragstart', () => {
+      setMarkerPreviewId(null)
+    })
+    map.on('move', () => {
+      syncPreviewPosition()
     })
     map.on('error', () => {
       if (!loaded) {
@@ -143,8 +323,15 @@ export function PoiResultsMap({
         wrapper.append(label)
       }
 
+      wrapper.addEventListener('mouseenter', () => {
+        openMarkerPreview(item.id, item.lng!, item.lat!)
+      })
+      wrapper.addEventListener('mouseleave', () => {
+        scheduleMarkerLeave()
+      })
       wrapper.addEventListener('click', event => {
         event.stopPropagation()
+        openMarkerPreview(item.id, item.lng!, item.lat!)
         onSelectPoiEvent(item.id)
       })
 
@@ -177,6 +364,10 @@ export function PoiResultsMap({
     }
   }, [activeId, mapReady, mappable])
 
+  const previewEntry = markerPreviewId
+    ? mappable.find(({ item }) => item.id === markerPreviewId) ?? null
+    : null
+
   if (!token) {
     return (
       <div className="flex h-full min-h-[420px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
@@ -191,21 +382,58 @@ export function PoiResultsMap({
 
   return (
     <section
+      ref={wrapperRef}
       aria-label="Bản đồ vị trí địa điểm"
       className="relative h-full min-h-[460px] min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm lg:min-h-0"
     >
       <div ref={containerRef} className="h-full w-full" />
 
-      {onToggleExpand && (
-        <button
-          type="button"
-          onClick={onToggleExpand}
-          aria-label={expanded ? 'Thu gọn bản đồ' : 'Phóng to bản đồ'}
-          title={expanded ? 'Thu gọn bản đồ' : 'Phóng to bản đồ'}
-          className="absolute left-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-700 shadow-md transition hover:bg-white hover:text-[#1E3A5F]"
-        >
-          {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-        </button>
+      <div className="absolute left-3 top-3 z-20 flex items-center gap-2">
+        {onToggleExpand && (
+          <button
+            type="button"
+            onClick={onToggleExpand}
+            aria-label={expanded ? 'Thu gọn bản đồ' : 'Phóng to bản đồ'}
+            title={expanded ? 'Thu gọn bản đồ' : 'Phóng to bản đồ'}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-700 shadow-md transition hover:bg-white hover:text-[#1E3A5F]"
+          >
+            {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          </button>
+        )}
+
+        <div className="max-w-[220px] truncate rounded-full bg-white/95 px-3 py-1.5 text-[11px] font-medium text-slate-700 shadow-md ring-1 ring-slate-200/80">
+          {onlyShowActiveMarker
+            ? mappable.length > 0
+              ? `Đang ghim: ${mappable[0]!.item.name}`
+              : 'Bấm "Trên bản đồ" để ghim địa điểm'
+            : mappable.length > 0
+              ? `${mappable.length}/${items.length} điểm trên bản đồ`
+              : 'Chưa có tọa độ bản đồ'}
+        </div>
+
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng bản đồ"
+            title="Đóng bản đồ"
+            className="hidden h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-600 shadow-md transition hover:bg-white hover:text-slate-900 lg:flex"
+          >
+            <X size={16} />
+          </button>
+        )}
+      </div>
+
+      {previewEntry && previewPos && (
+        <MapHoverCard
+          key={previewEntry.item.id}
+          item={previewEntry.item}
+          index={previewEntry.index}
+          position={previewPos}
+          onMouseEnter={cancelHoverClose}
+          onMouseLeave={scheduleHoverClose}
+          onClose={() => setMarkerPreviewId(null)}
+        />
       )}
 
       {!webglSupported && (
@@ -231,12 +459,6 @@ export function PoiResultsMap({
           {mapError}
         </div>
       )}
-
-      <div className="absolute left-14 top-3 z-10 rounded-full bg-white/95 px-3 py-1.5 text-[11px] font-medium text-slate-700 shadow-md ring-1 ring-slate-200/80">
-        {mappable.length > 0
-          ? `${mappable.length}/${items.length} điểm trên bản đồ`
-          : 'Chưa có tọa độ bản đồ'}
-      </div>
     </section>
   )
 }

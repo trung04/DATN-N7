@@ -15,7 +15,15 @@ export interface MapLocation {
   lng?: number
 }
 
-export function DestinationMap({ place, emptyMessage = 'Địa điểm này chưa có tọa độ bản đồ.' }: { place: MapLocation; emptyMessage?: string }) {
+export function DestinationMap({
+  place,
+  emptyMessage = 'Địa điểm này chưa có tọa độ bản đồ.',
+  embedded = false,
+}: {
+  place: MapLocation
+  emptyMessage?: string
+  embedded?: boolean
+}) {
   const token = useMapboxToken()
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapboxMap | null>(null)
@@ -90,10 +98,10 @@ export function DestinationMap({ place, emptyMessage = 'Địa điểm này chư
     }
   }, [hasCoordinates, place.id, place.lat, place.lng, place.name, token])
 
-  return <section className="mt-10">
-    <h2 className="mb-4 text-2xl font-semibold text-[#1E3A5F]">Vị trí</h2>
-    {!hasCoordinates ? <div className="flex h-48 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-600">{emptyMessage}</div>
-      : !token ? <div className="flex h-48 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-600">Bản đồ chưa được cấu hình.</div>
+  return <section className={embedded ? '' : 'mt-10'}>
+    {!embedded && <h2 className="mb-4 text-2xl font-semibold text-[#1E3A5F]">Vị trí</h2>}
+    {!hasCoordinates ? <div className={'flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-600 ' + (embedded ? 'h-[420px]' : 'h-48')}>{emptyMessage}</div>
+      : !token ? <div className={'flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-600 ' + (embedded ? 'h-[420px]' : 'h-48')}>Bản đồ chưa được cấu hình.</div>
         : <div className="relative h-[420px] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
           {staticMapUrl && <img src={staticMapUrl} alt={`Bản đồ vị trí ${place.name}`} className="absolute inset-0 h-full w-full object-cover" onError={() => setError('Không tải được ảnh bản đồ dự phòng. Hãy kiểm tra kết nối tới Mapbox.')} />}
           <div ref={containerRef} className="h-full w-full transition-opacity duration-300" style={{ opacity: mapLoaded ? 1 : 0 }} aria-label={`Bản đồ vị trí ${place.name}`} />

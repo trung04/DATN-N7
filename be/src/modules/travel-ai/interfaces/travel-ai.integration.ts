@@ -91,9 +91,22 @@ export type ChatResult =
       preview: PlanPreview | null;
     });
 
+export interface PlaceReviewItem {
+  id: string;
+  rating: number;
+  text: string;
+  occurredAt: string | null;
+}
+
+export interface PlaceReviewsPage {
+  total: number;
+  items: PlaceReviewItem[];
+}
+
 export interface TravelAiIntegration {
   recommend(input: RecommendInput): Promise<Recommendation[]>;
   preview(input: PlanInput): Promise<PlanPreview>;
   chat(input: ChatInput): Promise<ChatResult>;
   searchPlaces(input: PlaceSearchInput): Promise<PlaceSearchPage>;
+  placeReviews(placeId: string): Promise<PlaceReviewsPage>;
 }

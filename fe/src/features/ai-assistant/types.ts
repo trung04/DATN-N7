@@ -32,9 +32,31 @@ export interface ExplorePoiItem {
   rating?: number | null
   reviewCount?: number
   image?: string | null
+  openingHours?: string | null
+  bestVisitTimes?: string[]
+  estimatedVisitDurationMinutes?: number | null
   price: number | null
   description: string
   reason?: string
   tags?: string[]
   rawRecommendation?: TravelRecommendation
+}
+
+const CATEGORY_LABELS: Record<string, string> = {
+  ATTRACTION: 'Điểm tham quan',
+  RESTAURANT: 'Nhà hàng',
+  HOTEL: 'Khách sạn',
+}
+
+export function formatPoiCategory(
+  category?: string | null,
+  type?: ExplorePoiItem['type'],
+): string {
+  const trimmed = category?.trim()
+  if (trimmed) {
+    return CATEGORY_LABELS[trimmed.toUpperCase()] ?? trimmed
+  }
+  if (type === 'hotel') return 'Khách sạn'
+  if (type === 'restaurant') return 'Nhà hàng'
+  return 'Điểm tham quan'
 }

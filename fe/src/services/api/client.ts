@@ -1,5 +1,5 @@
 import type { CancellationPreview } from '@/types/domain'
-import type { MapPlacePage, MapPlaceQuery, PlaceTaxonomy, CreatePlaceTaxonomyInput, UpdatePlaceTaxonomyInput, TwoFactorRequired, TwoFactorVerification, TwoFactorSetup, TwoFactorRecoveryCodes, PreferenceOptions } from '@/types/domain'
+import type { MapPlacePage, MapPlaceQuery, PlaceReviewsResponse, PlaceTaxonomy, PlaceWeeklyOpeningHours, CreatePlaceTaxonomyInput, UpdatePlaceTaxonomyInput, TwoFactorRequired, TwoFactorVerification, TwoFactorSetup, TwoFactorRecoveryCodes, PreferenceOptions } from '@/types/domain'
 import type { HotelDocumentUploadInput } from '@/types/domain'
 import type { BookingSettings, PlatformSettingSection, PlatformSettingValue } from '@/types/domain'
 import type { BankOption } from '@/types/domain'
@@ -30,7 +30,7 @@ interface BackendPlace {
   id: string; name: string; city: string | null; category: string | null
   address: string | null; description?: string | null; primaryImageUrl?: string | null
   tags?: string[]; latitude?: number | null; longitude?: number | null
-  averageRating?: number; openingHours?: { display?: string } | null
+  averageRating?: number; openingHours?: { display?: string; weekly?: PlaceWeeklyOpeningHours } | null
   reviewCount?: number; estimatedVisitDurationMinutes?: number | null
   status?: 'ACTIVE' | 'INACTIVE'
   price?: { isFree: boolean; minPrice: number; maxPrice: number; currency: string; pricingUnit?: string; description?: string | null } | null
@@ -579,6 +579,7 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
     return { ...page, data: page.data.map(mapBackendPlace) }
   },
   publicPlace: (placeId, signal) => request<BackendPlace>({ method: 'GET', url: '/places/' + placeId, signal }).then(mapBackendPlace),
+  placeReviews: (placeId, signal) => request<PlaceReviewsResponse>({ method: 'GET', url: '/ai/places/' + encodeURIComponent(placeId) + '/reviews', signal }),
   publicPlaceOptions: async signal => {
     const options = await request<PlaceCatalogOptions>({ method: 'GET', url: '/places/options', signal })
     return { cities: options.cities, categories: options.categories, topics: options.topics ?? [] }
@@ -914,6 +915,7 @@ export interface PublicPlaceOptions {
 type PublicPlacesApi = {
   publicPlaces: (query: PublicPlaceQuery, signal?: AbortSignal) => Promise<PublicPlacePage<Destination>>
   publicPlace: (placeId: string, signal?: AbortSignal) => Promise<Destination>
+  placeReviews: (placeId: string, signal?: AbortSignal) => Promise<PlaceReviewsResponse>
   publicPlaceOptions: (signal?: AbortSignal) => Promise<PublicPlaceOptions>
   mapPlaces: (query: MapPlaceQuery, signal?: AbortSignal) => Promise<MapPlacePage>
 }
@@ -957,6 +959,7 @@ function mapBackendPlace(place: BackendPlace): Destination {
     ...(place.reviewCount !== undefined ? { reviewCount: place.reviewCount } : {}),
     ...(place.estimatedVisitDurationMinutes != null ? { estimatedVisitDurationMinutes: place.estimatedVisitDurationMinutes } : {}),
     ...(place.openingHours?.display ? { openingHours: place.openingHours.display } : {}),
+    ...(place.openingHours?.weekly ? { openingHoursWeekly: place.openingHours.weekly } : {}),
     ...(place.latitude != null ? { lat: place.latitude } : {}),
     ...(place.longitude != null ? { lng: place.longitude } : {}),
     ...(place.primaryImageUrl ? { image: apiAssetUrl(place.primaryImageUrl) } : {}),

@@ -55,6 +55,17 @@ export function usePublicPlace(placeId: string | undefined) {
     enabled: Boolean(placeId),
   })
 }
+export function usePlaceReviews(placeId: string | undefined) {
+  return useQuery({
+    queryKey: ['place-reviews', placeId],
+    queryFn: async ({ signal }) => {
+      if (!placeId || isMock) return { total: 0, items: [] }
+      return api.placeReviews(placeId, signal)
+    },
+    enabled: Boolean(placeId) && !isMock,
+    staleTime: 5 * 60 * 1000,
+  })
+}
 export function useMapPois(query: MapPlaceQuery | null, mapboxToken: string | undefined) {
   return useQuery({
     queryKey: ['map-pois', query],

@@ -12,11 +12,26 @@ export interface TravelRecommendationResponse {
   rating: number | null;
   reviewCount: number;
   image: string | null;
+  openingHours: string | null;
+  bestVisitTimes: string[];
+  estimatedVisitDurationMinutes: number | null;
   price: number | null;
   tags: string[];
   description: string;
   score: number;
   reason: string;
+}
+
+export interface PlaceReviewResponse {
+  id: string;
+  rating: number;
+  text: string;
+  occurredAt: string | null;
+}
+
+export interface PlaceReviewsResponse {
+  total: number;
+  items: PlaceReviewResponse[];
 }
 
 interface TravelChatResponseBase {

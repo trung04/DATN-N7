@@ -1,12 +1,54 @@
 import { TravelAiException } from '../../../exceptions/travel-ai.exceptions';
 import type {
   ChatResult,
+  PlaceReviewItem,
+  PlaceReviewsPage,
   PlaceSearchInput,
   PlaceSearchPage,
   PlanPreview,
   Recommendation,
   TravelChatIntent,
 } from '../../../interfaces/travel-ai.integration';
+
+export function readPlaceReviews(value: unknown): PlaceReviewsPage {
+  const result = record(value);
+  const rows = Array.isArray(result.items) ? result.items.slice(0, 50) : [];
+  const items: PlaceReviewItem[] = [];
+  for (const raw of rows) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const row = raw as Record<string, unknown>;
+    const rawText =
+      typeof row.text === 'string' && row.text.trim()
+        ? row.text.trim()
+        : typeof row.normalized_text === 'string' && row.normalized_text.trim()
+          ? row.normalized_text.trim()
+          : '';
+    if (!rawText) continue;
+    const id =
+      typeof row.review_id === 'string' && row.review_id.trim()
+        ? row.review_id.trim().slice(0, 128)
+        : `review-${items.length + 1}`;
+    const rating =
+      typeof row.rating === 'number' && Number.isFinite(row.rating)
+        ? Math.min(5, Math.max(1, row.rating))
+        : 5;
+    const occurredAt =
+      typeof row.occurred_at === 'string' && row.occurred_at.trim()
+        ? row.occurred_at.trim().slice(0, 64)
+        : null;
+    items.push({
+      id,
+      rating,
+      text: rawText.slice(0, 2000),
+      occurredAt,
+    });
+  }
+  const total =
+    typeof result.total === 'number' && Number.isSafeInteger(result.total) && result.total >= items.length
+      ? result.total
+      : items.length;
+  return { total, items };
+}
 
 export function readPlaceSearch(
   value: unknown,
