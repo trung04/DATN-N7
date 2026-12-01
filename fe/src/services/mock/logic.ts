@@ -1,5 +1,5 @@
 import type { CancellationPreview } from '@/types/domain'
-import type { AdminUser, AdminUserPage, AdminUserQuery, AppData, Booking, BookingInput, CreateAdminUserInput, Itinerary, Payment, PlannerInput, PlannerResult, RoomType, Stopover, TravelActivity, TravelChatInput, TravelChatResponse, TravelPreferenceInput, TravelRecommendation, TwoFactorRecoveryCodes, TwoFactorSetup, TwoFactorVerification, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
+import type { AdminUser, AdminUserPage, AdminUserQuery, AppData, Booking, BookingInput, CreateAdminUserInput, Itinerary, Payment, PlannerInput, PlannerResult, RoomType, SaveItineraryPlanInput, Stopover, TravelActivity, TravelChatInput, TravelChatResponse, TravelPreferenceInput, TravelRecommendation, TwoFactorRecoveryCodes, TwoFactorSetup, TwoFactorVerification, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
 import { assert } from '@/lib/errors'
 import { addDay, nights, overlap, stayDays, todayPlus, uid } from '@/lib/utils'
 import { DEMO_PASSWORD } from './seed'
@@ -292,9 +292,20 @@ export const mock = {
       const pois = await mock.recommend(query, { usePreferences: input.usePreferences && !input.preferences })
       return { conversationId: uid('conversation'), intent: input.intent, status: 'answered', message: `Mình tìm được ${pois.length} gợi ý trong dữ liệu demo phù hợp với yêu cầu của bạn.`, messageSource: 'template', degraded: false, result: { type: 'recommendation', pois } }
     }
-    assert(input.planner, 'INPUT', 'Cần thông tin chuyến đi để lập lịch trình.')
-    const result = await mock.plan(input.planner)
-    return { conversationId: uid('conversation'), intent: input.intent, status: 'preview_created', message: `Mình đã tạo bản xem trước ${result.trip.name}. Lịch này chưa được lưu.`, messageSource: 'template', degraded: false, result: { type: 'trip_preview', preview: result } }
+    const effectivePlanner: PlannerInput | undefined = input.planner ?? (input.currentDraft ? {
+      city: input.currentDraft.city,
+      startDate: input.currentDraft.startDate,
+      endDate: input.currentDraft.endDate,
+      adults: input.currentDraft.adults,
+      children: input.currentDraft.children,
+      budget: input.currentDraft.budget ?? 5000000,
+      interests: input.currentDraft.interests ?? [],
+      style: 'Cân bằng',
+      note: [input.currentDraft.note, input.message].filter(Boolean).join('. '),
+    } : undefined)
+    assert(effectivePlanner, 'INPUT', 'Cần thông tin chuyến đi để lập lịch trình.')
+    const result = await mock.plan(effectivePlanner)
+    return { conversationId: input.conversationId ?? uid('conversation'), intent: input.intent, status: input.draftId ? 'preview_updated' : 'preview_created', message: `Mình đã cập nhật bản nháp ${result.trip.name}. Lịch này chưa được lưu.`, messageSource: 'template', degraded: false, result: { type: 'trip_preview', preview: { ...result, draftId: input.draftId ?? result.trip.id, draftVersion: (input.expectedVersion ?? 0) + 1 } } }
   },
   plan: async (input: PlannerInput): Promise<PlannerResult> => {
     assert(input.city.trim(), 'CITY', 'Vui lòng chọn điểm đến.')
@@ -356,6 +367,34 @@ export const mock = {
     data.trips.push(trip); data.stops.push(...result.stops)
     data.activities.push(...result.activities.map(activity => ({ ...activity, cost: activity.cost ?? 0 })))
     return trip
+  }),
+  saveItineraryPlan: async (userId: string, input: SaveItineraryPlanInput): Promise<Itinerary> => commit(data => {
+    assert(input.trip.startDate <= input.trip.endDate, 'DATE', 'Ngày kết thúc phải sau ngày bắt đầu.')
+    const existing = input.trip.id ? data.trips.find(t => t.id === input.trip.id) : undefined
+    const tripId = existing ? existing.id : uid('trip')
+    if (existing) {
+      assert(existing.userId === userId, 'FORBIDDEN', 'Không có quyền sửa chuyến đi.', 403)
+      const oldStopIds = new Set(data.stops.filter(s => s.tripId === tripId).map(s => s.id))
+      data.activities = data.activities.filter(a => !oldStopIds.has(a.stopId))
+      data.stops = data.stops.filter(s => s.tripId !== tripId)
+      Object.assign(existing, { ...input.trip, id: tripId, userId, status: 'SAVED' as const, updatedAt: new Date().toISOString() })
+    } else {
+      data.trips.push({ ...input.trip, id: tripId, userId, status: 'SAVED' as const, updatedAt: new Date().toISOString() })
+    }
+    const sortedStops = [...input.stops].sort((a, b) => a.start.localeCompare(b.start))
+    const stopIdMap = new Map<string, string>()
+    sortedStops.forEach((stop, index) => {
+      const nextStopId = uid('stop')
+      stopIdMap.set(stop.id, nextStopId)
+      data.stops.push({ ...stop, id: nextStopId, tripId, order: index + 1 })
+    })
+    input.activities.forEach(activity => {
+      const mappedStopId = stopIdMap.get(activity.stopId)
+      if (mappedStopId) {
+        data.activities.push({ ...activity, id: uid('activity'), stopId: mappedStopId, cost: activity.cost ?? 0 })
+      }
+    })
+    return data.trips.find(t => t.id === tripId)!
   }),
   saveTrip: async (userId: string, values: Itinerary) => commit(data => {
     assert(values.startDate <= values.endDate, 'DATE', 'Ngày kết thúc phải sau ngày bắt đầu.')

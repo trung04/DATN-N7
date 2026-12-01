@@ -1,7 +1,8 @@
-import { lazy, Suspense } from 'react'
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
+import { lazy, Suspense, useState } from 'react'
+import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, Routes, useLocation } from 'react-router'
 import { LoadingState } from '@/components/common'
 import { AuthLayout, DashboardLayout, NotFound, TouristLayout } from './layouts'
+import { SessionBootstrap } from './session-bootstrap'
 import { useSession } from '@/stores/session'
 import { isMock } from '@/services'
 import type { Role } from '@/types/domain'
@@ -14,7 +15,6 @@ const HotelDetail = lazy(() => import('@/features/public/catalog').then(m => ({ 
 const Profile = lazy(() => import('@/features/public/account').then(m => ({ default: m.ProfilePage })))
 const Preferences = lazy(() => import('@/features/public/account').then(m => ({ default: m.PreferencesPage })))
 const Favorites = lazy(() => import('@/features/public/account').then(m => ({ default: m.FavoritesPage })))
-const Recommendations = lazy(() => import('@/features/public/account').then(m => ({ default: m.RecommendationsPage })))
 const Login = lazy(() => import('@/features/auth/pages').then(m => ({ default: m.LoginPage })))
 const GoogleComplete = lazy(() => import('@/features/auth/pages').then(m => ({ default: m.GoogleCompletePage })))
 const TwoFactorLogin = lazy(() => import('@/features/auth/pages').then(m => ({ default: m.TwoFactorLoginPage })))
@@ -69,20 +69,44 @@ function Guard({ role }: { role: Role }) {
   if (user.role !== role) return <Navigate replace to="/403" />
   return <Outlet />
 }
-export function AppRouter() {
-  return <Suspense fallback={<LoadingState />}><Routes>
+function RootShell() {
+  return (
+    <SessionBootstrap>
+      <Suspense fallback={<LoadingState />}>
+        <Outlet />
+      </Suspense>
+    </SessionBootstrap>
+  )
+}
+
+const appRouteElements = (
+  <>
     <Route element={<TouristLayout />}>
       <Route index element={<Home />} />
-      <Route path="/explore" element={<Explore />} /><Route path="/explore/:id" element={<DestinationDetail />} />
-      <Route path="/hotels" element={<Hotels />} /><Route path="/hotels/:id" element={<HotelDetail />} />
-      <Route path="/ai/recommendations" element={<Recommendations />} /><Route path="/ai/trip-planner" element={<Planner />} />
+      <Route path="/explore" element={<Explore />} />
+      <Route path="/explore/:id" element={<DestinationDetail />} />
+      <Route path="/hotels" element={<Hotels />} />
+      <Route path="/hotels/:id" element={<HotelDetail />} />
+      <Route path="/ai/recommendations" element={<Navigate replace to="/explore" />} />
+      <Route path="/ai/trip-planner" element={<Planner />} />
       <Route element={<Guard role="tourist" />}>
-        <Route path="/profile" element={<Profile />} /><Route path="/preferences" element={<Preferences />} /><Route path="/favorites" element={<Favorites />} />
-        <Route path="/trips" element={<Trips />} /><Route path="/trips/new" element={<TripForm />} /><Route path="/trips/:id" element={<TripDetail />} /><Route path="/trips/:id/edit" element={<TripForm />} />
-        <Route path="/bookings/new" element={<BookingNew />} /><Route path="/bookings" element={<Bookings />} /><Route path="/bookings/:id" element={<BookingDetail />} /><Route path="/bookings/:id/payment" element={<Payment />} /><Route path="/bookings/:id/payment-result" element={<PaymentResult />} />
+        <Route path="/profile" element={<Profile />} />
+        <Route path="/preferences" element={<Preferences />} />
+        <Route path="/favorites" element={<Favorites />} />
+        <Route path="/trips" element={<Trips />} />
+        <Route path="/trips/new" element={<TripForm />} />
+        <Route path="/trips/draft" element={<TripDetail />} />
+        <Route path="/trips/:id" element={<TripDetail />} />
+        <Route path="/trips/:id/edit" element={<TripForm />} />
+        <Route path="/bookings/new" element={<BookingNew />} />
+        <Route path="/bookings" element={<Bookings />} />
+        <Route path="/bookings/:id" element={<BookingDetail />} />
+        <Route path="/bookings/:id/payment" element={<Payment />} />
+        <Route path="/bookings/:id/payment-result" element={<PaymentResult />} />
         <Route path="/notifications" element={<Notifications />} />
       </Route>
-      <Route path="/403" element={<NotFound forbidden />} /><Route path="*" element={<NotFound />} />
+      <Route path="/403" element={<NotFound forbidden />} />
+      <Route path="*" element={<NotFound />} />
     </Route>
     <Route element={<AuthLayout />}>
       <Route path="/dang-nhap" element={<Login expectedRole="tourist" />} />
@@ -95,11 +119,61 @@ export function AppRouter() {
       <Route path="/auth/login" element={<Login />} />
       <Route path="/auth/google/complete" element={<GoogleComplete />} />
       <Route path="/auth/two-factor" element={<TwoFactorLogin />} />
-      <Route path="/auth/register" element={<Register />} /><Route path="/auth/verify-otp" element={<VerifyOtp />} /><Route path="/auth/forgot-password" element={<ForgotPassword />} /><Route path="/auth/reset-password" element={<ResetPassword />} />
+      <Route path="/auth/register" element={<Register />} />
+      <Route path="/auth/verify-otp" element={<VerifyOtp />} />
+      <Route path="/auth/forgot-password" element={<ForgotPassword />} />
+      <Route path="/auth/reset-password" element={<ResetPassword />} />
     </Route>
-    <Route element={<Guard role="partner" />}><Route path="/partner" element={<DashboardLayout kind="partner" />}><Route index element={<PartnerHome />} /><Route path="hotels" element={<PartnerHotels />} /><Route path="hotels/new" element={<PartnerHotelForm />} /><Route path="hotels/:id/edit" element={<PartnerHotelForm />} /><Route path="rooms" element={<PartnerRooms />} /><Route path="rooms/new" element={<PartnerRoomForm />} /><Route path="rooms/:id/edit" element={<PartnerRoomForm />} /><Route path="amenities" element={<PartnerAmenities />} /><Route path="cancellation-policies" element={<PartnerCancellationPolicies />} /><Route path="bookings" element={<PartnerBookings />} /><Route path="reviews" element={<PartnerReviews />} /><Route path="reports" element={<PartnerReports />} /><Route path="settlements" element={<PartnerSettlements />} /><Route path="profile" element={<PartnerProfile />} /></Route></Route>
-    <Route element={<Guard role="admin" />}><Route path="/admin" element={<DashboardLayout kind="admin" />}><Route index element={<AdminHome />} /><Route path="users" element={<AdminUsers />} /><Route path="partners" element={<AdminPartners />} /><Route path="hotels" element={<AdminHotels />} /><Route path="hotels/:id" element={<AdminHotelDetail />} /><Route path="amenities" element={<AdminAmenities />} /><Route path="places" element={<AdminPlaces />} /><Route path="cancellation-policies" element={<AdminCancellationPolicies />} /><Route path="bookings" element={<AdminBookings />} /><Route path="settlements" element={<AdminSettlements />} /><Route path="settlements/:id" element={<AdminSettlementDetail />} /><Route path="reviews" element={<AdminReviews />} /><Route path="reports" element={<AdminReports />} />
-      {!isMock && <Route path="settings" element={<AdminSettings />} />}
-    </Route></Route>
-  </Routes></Suspense>
+    <Route element={<Guard role="partner" />}>
+      <Route path="/partner" element={<DashboardLayout kind="partner" />}>
+        <Route index element={<PartnerHome />} />
+        <Route path="hotels" element={<PartnerHotels />} />
+        <Route path="hotels/new" element={<PartnerHotelForm />} />
+        <Route path="hotels/:id/edit" element={<PartnerHotelForm />} />
+        <Route path="rooms" element={<PartnerRooms />} />
+        <Route path="rooms/new" element={<PartnerRoomForm />} />
+        <Route path="rooms/:id/edit" element={<PartnerRoomForm />} />
+        <Route path="amenities" element={<PartnerAmenities />} />
+        <Route path="cancellation-policies" element={<PartnerCancellationPolicies />} />
+        <Route path="bookings" element={<PartnerBookings />} />
+        <Route path="reviews" element={<PartnerReviews />} />
+        <Route path="reports" element={<PartnerReports />} />
+        <Route path="settlements" element={<PartnerSettlements />} />
+        <Route path="profile" element={<PartnerProfile />} />
+      </Route>
+    </Route>
+    <Route element={<Guard role="admin" />}>
+      <Route path="/admin" element={<DashboardLayout kind="admin" />}>
+        <Route index element={<AdminHome />} />
+        <Route path="users" element={<AdminUsers />} />
+        <Route path="partners" element={<AdminPartners />} />
+        <Route path="hotels" element={<AdminHotels />} />
+        <Route path="hotels/:id" element={<AdminHotelDetail />} />
+        <Route path="amenities" element={<AdminAmenities />} />
+        <Route path="places" element={<AdminPlaces />} />
+        <Route path="cancellation-policies" element={<AdminCancellationPolicies />} />
+        <Route path="bookings" element={<AdminBookings />} />
+        <Route path="settlements" element={<AdminSettlements />} />
+        <Route path="settlements/:id" element={<AdminSettlementDetail />} />
+        <Route path="reviews" element={<AdminReviews />} />
+        <Route path="reports" element={<AdminReports />} />
+        {!isMock && <Route path="settings" element={<AdminSettings />} />}
+      </Route>
+    </Route>
+  </>
+)
+
+export function AppBrowserRouter() {
+  const [router] = useState(() =>
+    createBrowserRouter(
+      createRoutesFromElements(
+        <Route element={<RootShell />}>{appRouteElements}</Route>,
+      ),
+    ),
+  )
+  return <RouterProvider router={router} />
+}
+
+export function AppRouter() {
+  return <Suspense fallback={<LoadingState />}><Routes>{appRouteElements}</Routes></Suspense>
 }

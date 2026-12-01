@@ -139,7 +139,7 @@ export interface RoomInventory { roomId: string; date: string; offered: number; 
 export interface Restaurant { id: string; name: string; city: string; area: string; cuisine: string; description: string; price: number; openingHours: string; rating?: number; image?: string }
 export interface TravelActivity { id: string; stopId: string; name: string; start: string; end: string; placeId?: string; order?: number; note: string; cost: number }
 export interface Stopover { id: string; tripId: string; placeId?: string; name: string; address: string; lat?: number; lng?: number; start: string; end: string; order: number; note: string }
-export interface Itinerary { id: string; userId: string; name: string; city: string; startDate: string; endDate: string; adults: number; children: number; budget: number; note: string; source: 'manual' | 'demo-planner'; status: 'DRAFT' | 'SAVED' | 'ARCHIVED' }
+export interface Itinerary { id: string; userId: string; name: string; city: string; startDate: string; endDate: string; adults: number; children: number; budget: number; note: string; source: 'manual' | 'demo-planner'; status: 'DRAFT' | 'SAVED' | 'ARCHIVED'; updatedAt?: string }
 export interface Booking { id: string; bookingCode?: string; userId: string; hotelId: string; roomId: string; roomIds?: string[]; roomGuests?: RoomGuestAllocation[]; checkIn: string; checkOut: string; rooms: number; adults: number; children: number; guestName: string; guestEmail: string; guestPhone: string; specialRequest: string; total: number; nightlyPrices: number[]; status: BookingStatus; holdExpiresAt: string; createdAt: string; cancelledAt?: string; cancellationFee?: number; cancellationAllowedNow?: boolean; cancellationUnavailableReason?: string | null; cancellationFeeAmountNow?: number | null; cancellationPolicySnapshot?: CancellationPolicySnapshot; cancellationRulesSnapshot?: CancellationPolicySnapshot['rules']; policySnapshot: string; policyTermsSnapshot: CancellationTerms; refundId?: string; tripId?: string }
 export interface Payment { id: string; bookingId: string; status: PaymentStatus; amount: number; createdAt: string; reference?: string }
 export interface Refund { id: string; bookingId: string; status: RefundStatus; amount: number; createdAt: string; failureReason?: string; failedAt?: string; reference?: string }
@@ -242,8 +242,41 @@ export interface TravelRecommendation {
   reason: string
 }
 export interface ExploreChatInput { message: string; conversationId?: string; preferences?: string[] }
-export interface TravelChatInput { message: string; intent: 'recommendation' | 'trip_planning'; usePreferences?: boolean; preferences?: string[]; conversationId?: string; planner?: PlannerInput }
-export interface PlannerResult { trip: Itinerary; stops: Stopover[]; activities: Array<Omit<TravelActivity, 'cost'> & { cost: number | null }>; totalCost: number | null; explanation: string; warnings?: string[]; costBreakdown?: { lodging: number; food: number; activities: number }; reasons?: Record<string, string>; input?: PlannerInput }
+export interface CurrentTripDraftStopSnapshot { placeId: string; start: string; end: string; note?: string }
+export interface CurrentTripDraftSnapshot { city: string; startDate: string; endDate: string; adults: number; children: number; budget?: number; note?: string; interests?: string[]; stops: CurrentTripDraftStopSnapshot[] }
+export interface TravelChatInput {
+  message: string
+  intent: 'recommendation' | 'trip_planning'
+  usePreferences?: boolean
+  preferences?: string[]
+  conversationId?: string
+  draftId?: string
+  expectedVersion?: number
+  syncSnapshot?: boolean
+  currentDraft?: CurrentTripDraftSnapshot
+  planner?: PlannerInput
+}
+export interface PlannerResult {
+  trip: Itinerary
+  stops: Stopover[]
+  activities: Array<Omit<TravelActivity, 'cost'> & { cost: number | null }>
+  totalCost: number | null
+  draftId?: string
+  draftVersion?: number
+  changedDay?: number | null
+  totalDistanceKm?: number | null
+  explanation: string
+  warnings?: string[]
+  costBreakdown?: { lodging: number; food: number; activities: number }
+  reasons?: Record<string, string>
+  input?: PlannerInput
+}
+export interface SaveItineraryPlanInput {
+  trip: Itinerary
+  stops: Stopover[]
+  activities: TravelActivity[]
+  expectedUpdatedAt?: string
+}
 interface TravelChatResponseBase { conversationId: string; status: string; message: string; messageSource: 'gemini' | 'template_fallback' | 'template' | 'workflow'; degraded: boolean }
 export type TravelChatResponse =
   | (TravelChatResponseBase & { intent: 'recommendation'; result: { type: 'recommendation'; pois: TravelRecommendation[] } })
