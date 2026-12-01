@@ -49,7 +49,7 @@ export function AdminSettlementsPage() {
     <PageHeader title="Đối soát và chi trả" description="Tạo bảng kê từ đơn đặt phòng đủ điều kiện, duyệt số liệu và ghi nhận giao dịch chuyển khoản cho khách sạn." />
     <Card className="management-filters">
       <h2 className="font-semibold text-slate-900">Tạo kỳ đối soát</h2>
-      <p className="mt-1 text-sm text-slate-500">Chỉ lấy đơn đặt phòng đã hoàn tất, đã thanh toán và chưa hoàn tiền. Mỗi đơn đặt phòng chỉ thuộc một kỳ.</p>
+      <p className="mt-1 text-sm text-slate-500">Lấy theo ngày trả phòng trong kỳ. Đơn phải đến giờ trả phòng, đã hoàn tất, đã thanh toán và chưa phát sinh hoàn tiền. Mỗi đơn chỉ thuộc một kỳ.</p>
       <form onSubmit={create} className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <FormField label="Khách sạn"><select required value={hotelId} onChange={event => setHotelId(event.target.value)}><option value="">Chọn khách sạn</option>{hotels.data.data.map(hotel => <option key={hotel.id} value={hotel.id}>{hotel.name}</option>)}</select></FormField>
         <DateField label="Từ ngày" required value={periodStart} onChange={value => setPeriodStart(value)} />

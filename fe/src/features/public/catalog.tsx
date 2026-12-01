@@ -16,7 +16,7 @@ import { useSession } from '@/stores/session'
 import { useCatalog, useFavorites, useMyItineraries, usePublicPlace } from '@/hooks/data'
 import { travelImage } from '@/lib/travel-images'
 import { seededHotelPhoto } from '@/lib/hotel-media'
-import { lowestBookableRoomPrice, readChildAges } from '@/lib/room-occupancy'
+import { findMatchingRoomGroups, readChildAges, readRequestedRoomCount } from '@/lib/room-occupancy'
 import { hotelSearchParams, matchesHotelSelection, NEARBY_HOTEL_RADIUS_KM, readHotelSearchSelection, type HotelSearchSelection } from '@/lib/hotel-search'
 import type { Destination, Hotel, Stopover } from '@/types/domain'
 import { RoomTypePicker } from './RoomTypePicker'
@@ -216,15 +216,17 @@ export function HotelsPage() {
   const city = params.get('city') ?? ''
   const checkIn = params.get('checkIn') ?? todayPlus(7)
   const checkOut = params.get('checkOut') ?? todayPlus(9)
-  const adults = Math.max(1, Math.min(12, Number(params.get('adults')) || 2))
+  const adults = Math.max(1, Math.min(12, Math.trunc(Number(params.get('adults'))) || 2))
   const children = Math.max(0, Math.min(MAX_SEARCH_CHILDREN, Number(params.get('children')) || 0))
-  const rooms = Math.max(1, Math.min(5, Number(params.get('rooms')) || 1))
+  const rooms = readRequestedRoomCount(params.get('rooms'))
   const stars = Number(params.get('stars') ?? 0)
   const minRating = Number(params.get('minRating') ?? 0)
   const maxPrice = Number(params.get('maxPrice') ?? 0)
   const sort = params.get('sort') ?? 'recommended'
-  const childAges = readChildAges(params.get('childAges'), children)
-  const selectedAmenities = (params.get('amenities') ?? '').split('|').filter(Boolean)
+  const agesParam = params.get('childAges')
+  const amenitiesParam = params.get('amenities')
+  const childAges = useMemo(() => readChildAges(agesParam, children), [agesParam, children])
+  const selectedAmenities = useMemo(() => (amenitiesParam ?? '').split('|').filter(Boolean), [amenitiesParam])
   const validDates = checkIn >= todayPlus(0) && nights(checkIn, checkOut) > 0
   const hotelIds = data?.hotels.map(hotel => hotel.id) ?? []
   const availabilityQuery = useQuery({
@@ -251,24 +253,20 @@ export function HotelsPage() {
   }
   const items = useMemo(() => {
     if (!data) return []
-    const stayLength = nights(checkIn, checkOut)
-    const dates = Array.from({ length: Math.max(0, stayLength) }, (_, index) => {
-      const date = new Date(checkIn + 'T12:00:00')
-      date.setDate(date.getDate() + index)
-      return date.toISOString().slice(0, 10)
-    })
-    const policies = guestPoliciesQuery.data ?? []
+    const matchingGroups = findMatchingRoomGroups(
+      data.rooms,
+      isMock ? { checkIn, checkOut, inventory: data.availability } : { roomIds: availabilityQuery.data?.availableRoomIds ?? [] },
+      { requestedRooms: rooms, adults, childAges },
+      guestPoliciesQuery.data,
+    )
+    const pricesByHotel = new Map<string, number>()
+    for (const { room } of matchingGroups) {
+      const currentPrice = pricesByHotel.get(room.hotelId)
+      if (currentPrice === undefined || room.basePrice < currentPrice) pricesByHotel.set(room.hotelId, room.basePrice)
+    }
+
     return data.hotels.map(hotel => {
-      const roomOptions = data.rooms
-        .filter(room => room.hotelId === hotel.id && (isMock || room.operationalStatus === 'AVAILABLE'))
-        .map(room => {
-          const count = isMock
-            ? dates.length ? Math.min(...dates.map(date => data.availability.find(item => item.roomId === room.id && item.date === date)?.available ?? 0)) : 0
-            : availabilityQuery.data?.availableRoomIds.filter(id => id === room.id).length ?? 0
-          return { room, count }
-        })
-      const hotelPolicies = policies.filter(policy => policy.hotelId === hotel.id)
-      const price = lowestBookableRoomPrice(roomOptions, rooms, adults, childAges, hotelPolicies)
+      const price = pricesByHotel.get(hotel.id) ?? null
       const matchesAmenities = selectedAmenities.every(amenity => hotel.amenities.includes(amenity))
       return { hotel, price, matchesAmenities, matchesSearch: matchesHotelSelection(hotel, appliedDestination, data.destinations) }
     }).filter(item => item.price !== null
@@ -282,7 +280,7 @@ export function HotelsPage() {
           : sort === 'rating' ? (b.hotel.rating ?? 0) - (a.hotel.rating ?? 0)
             : sort === 'stars' ? b.hotel.stars - a.hotel.stars
               : (b.hotel.rating ?? 0) - (a.hotel.rating ?? 0) || b.hotel.stars - a.hotel.stars)
-  }, [data, appliedDestination, checkIn, checkOut, adults, rooms, childAges.join(','), stars, minRating, maxPrice, sort, selectedAmenities.join('|'), isMock, availabilityQuery.data, guestPoliciesQuery.data])
+  }, [data, appliedDestination, checkIn, checkOut, adults, rooms, childAges, stars, minRating, maxPrice, sort, selectedAmenities, availabilityQuery.data, guestPoliciesQuery.data])
 
   const totalPages = Math.max(1, Math.ceil(items.length / HOTELS_PER_PAGE))
   const requestedPage = Math.floor(Number(params.get('page')) || 1)
@@ -350,9 +348,10 @@ export function HotelDetailPage() {
   const reviewSummary = useQuery({ queryKey: ['public-review-summary', id], queryFn: () => api.publicReviewSummary(id!), enabled: Boolean(id) && !isMock })
   const checkIn = params.get('checkIn') ?? todayPlus(7)
   const checkOut = params.get('checkOut') ?? todayPlus(9)
-  const adults = Number(params.get('adults') ?? 2)
+  const adults = Math.max(1, Math.min(12, Math.trunc(Number(params.get('adults'))) || 2))
   const children = Math.max(0, Math.min(MAX_SEARCH_CHILDREN, Number(params.get('children')) || 0))
   const childAges = readChildAges(params.get('childAges'), children)
+  const requestedRooms = readRequestedRoomCount(params.get('rooms'))
   const back = '/hotels' + (params.toString() ? '?' + params.toString() : '')
   const availabilityQuery = useQuery({
     queryKey: ['room-availability', id, checkIn, checkOut],
@@ -378,6 +377,14 @@ export function HotelDetailPage() {
   if (!isMock && guestPoliciesQuery.isError) return <div className="container-app section-pad"><ErrorState message={errorMessage(guestPoliciesQuery.error)} retry={() => { void guestPoliciesQuery.refetch() }} /></div>
   const hotel = data?.hotels.find(x => x.id === id)
   if (!hotel || !data) return <div className="container-app section-pad"><EmptyState title="Không tìm thấy khách sạn" action={<Button asChild><Link to="/hotels">Về danh sách</Link></Button>} /></div>
+  const guestPolicies = guestPoliciesQuery.data ?? []
+  const matchingGroups = findMatchingRoomGroups(
+    data.rooms.filter(room => room.hotelId === hotel.id),
+    isMock ? { checkIn, checkOut, inventory: data.availability } : { roomIds: availabilityQuery.data?.availableRoomIds ?? [] },
+    { requestedRooms, adults, childAges },
+    guestPolicies,
+  )
   const mockReviews = isMock ? data.reviews.filter(review => review.hotelId === id && review.status === 'VISIBLE') : []
-  return <div className="container-app section-pad"><Link className="text-sm text-[#1E3A5F] hover:underline" to={back}>← Quay lại kết quả tìm kiếm</Link><div className="mt-5 grid gap-8 lg:grid-cols-[1.1fr_.9fr]"><HotelImage hotel={hotel} className="rounded-xl" /><div><div className="text-sm font-semibold text-[#1E3A5F]">{hotel.stars} sao · {reviewSummary.data ? reviewSummary.data.averageRating.toFixed(1) + ' (' + reviewSummary.data.visibleCount + ' đánh giá)' : hotel.rating ? 'Đánh giá ' + hotel.rating : 'Chưa có đánh giá'}{isSampleHotel(hotel) && <span className="ml-2 rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-800">Dữ liệu mẫu</span>}</div><h1 className="mt-2 text-3xl font-semibold">{hotelDisplayName(hotel)}</h1><p className="mt-2 flex items-center gap-1 text-slate-500"><MapPin size={16} />{hotel.address}</p><p className="mt-5 leading-7 text-slate-700">{hotel.description}</p><div className="mt-5 flex flex-wrap gap-2">{hotel.amenities.map(x => <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700" key={x}>{x}</span>)}</div>{isMock ? <p className="mt-5 text-sm text-slate-600"><strong>Chính sách hủy:</strong> {hotel.cancellationPolicy}</p> : cancellationScheduleQuery.data?.complete ? <section className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4"><h2 className="font-semibold">Chính sách hủy</h2><div className="mt-2 grid gap-2">{cancellationScheduleQuery.data.rules.map(rule => <CancellationPolicyTerms key={rule.id} {...rule} />)}</div></section> : <Feedback kind="error" message={cancellationScheduleQuery.data?.issue ?? "Chính sách hủy chưa được cấu hình đầy đủ."} />}<div className="mt-5"><FavoriteButton id={hotel.id} targetType="HOTEL" /></div></div></div><DestinationMap emptyMessage="Khách sạn chưa xác nhận vị trí trên bản đồ." place={{ id: hotel.id, name: hotelDisplayName(hotel), city: hotel.city, region: hotel.address, lat: hotel.lat, lng: hotel.lng }} /><div className="mt-12"><PageHeader title="Chọn loại phòng" description={'Lưu trú ' + checkIn + ' đến ' + checkOut + ' · ' + adults + ' người lớn, ' + children + ' trẻ em' + (childAges.length ? ` (${childAges.join(', ')} tuổi)` : '')} /><RoomTypePicker hotel={hotel} rooms={data.rooms.filter(room => room.hotelId === hotel.id)} data={data} availableRoomIds={availabilityQuery.data?.availableRoomIds} checkIn={checkIn} checkOut={checkOut} adults={adults} children={children} childAges={childAges} guestPolicies={guestPoliciesQuery.data ?? []} isMock={isMock} /></div><HotelReviews key={hotel.id} hotelId={hotel.id} mockReviews={mockReviews} /></div>
+  return <div className="container-app section-pad"><Link className="text-sm text-[#1E3A5F] hover:underline" to={back}>← Quay lại kết quả tìm kiếm</Link><div className="mt-5 grid gap-8 lg:grid-cols-[1.1fr_.9fr]"><HotelImage hotel={hotel} className="rounded-xl" /><div><div className="text-sm font-semibold text-[#1E3A5F]">{hotel.stars} sao · {reviewSummary.data ? reviewSummary.data.averageRating.toFixed(1) + ' (' + reviewSummary.data.visibleCount + ' đánh giá)' : hotel.rating ? 'Đánh giá ' + hotel.rating : 'Chưa có đánh giá'}{isSampleHotel(hotel) && <span className="ml-2 rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-800">Dữ liệu mẫu</span>}</div><h1 className="mt-2 text-3xl font-semibold">{hotelDisplayName(hotel)}</h1><p className="mt-2 flex items-center gap-1 text-slate-500"><MapPin size={16} />{hotel.address}</p><p className="mt-5 leading-7 text-slate-700">{hotel.description}</p><div className="mt-5 flex flex-wrap gap-2">{hotel.amenities.map(x => <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700" key={x}>{x}</span>)}</div>{isMock ? <p className="mt-5 text-sm text-slate-600"><strong>Chính sách hủy:</strong> {hotel.cancellationPolicy}</p> : cancellationScheduleQuery.data?.complete ? <section className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4"><h2 className="font-semibold">Chính sách hủy</h2><div className="mt-2 grid gap-2">{cancellationScheduleQuery.data.rules.map(rule => <CancellationPolicyTerms key={rule.id} {...rule} />)}</div></section> : <Feedback kind="error" message={cancellationScheduleQuery.data?.issue ?? "Chính sách hủy chưa được cấu hình đầy đủ."} />}<div className="mt-5"><FavoriteButton id={hotel.id} targetType="HOTEL" /></div></div></div><DestinationMap emptyMessage="Khách sạn chưa xác nhận vị trí trên bản đồ." place={{ id: hotel.id, name: hotelDisplayName(hotel), city: hotel.city, region: hotel.address, lat: hotel.lat, lng: hotel.lng }} /><div className="mt-12"><PageHeader title="Chọn loại phòng" description={'Lưu trú ' + checkIn + ' đến ' + checkOut + ' · ' + adults + ' người lớn, ' + children + ' trẻ em' + (childAges.length ? ` (${childAges.join(', ')} tuổi)` : '') + ' · ' + requestedRooms + ' phòng'} />
+    <RoomTypePicker hotel={hotel} groups={matchingGroups} checkIn={checkIn} checkOut={checkOut} adults={adults} children={children} childAges={childAges} guestPolicies={guestPolicies} isMock={isMock} /></div><HotelReviews key={hotel.id} hotelId={hotel.id} mockReviews={mockReviews} /></div>
 }

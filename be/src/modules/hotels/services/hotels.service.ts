@@ -138,6 +138,7 @@ export class HotelsService {
   async getSettlementDestination(hotelId: string): Promise<{
     hotelId: string;
     hotelName: string;
+    checkOutTime: string;
     ownerUserId: string;
     bankName: string;
     bankBin: string | null;
@@ -154,6 +155,7 @@ export class HotelsService {
     return {
       hotelId: hotel.id,
       hotelName: hotel.name,
+      checkOutTime: hotel.checkOutTime,
       ownerUserId: hotel.ownerUserId,
       bankName: owner.bankName,
       bankBin: owner.bankBin ?? null,

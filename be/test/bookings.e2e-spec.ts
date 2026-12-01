@@ -14,6 +14,7 @@ import {
   SettlementStatus,
 } from '../src/modules/bookings/entities/booking.entity';
 import {
+  BookingCheckoutNotReachedException,
   BookingNotFoundException,
   IdempotencyKeyReusedException,
 } from '../src/modules/bookings/exceptions/booking.exceptions';
@@ -87,6 +88,7 @@ describe('Bookings API (e2e)', () => {
     findByIdForActor: jest.fn(),
     previewCancellationForActor: jest.fn(),
     cancelForActor: jest.fn(),
+    completeForHotelOwner: jest.fn(),
     updateForActor: jest.fn(),
     createPayosPaymentForActor: jest.fn(),
     handlePayosWebhook: jest.fn(),
@@ -139,6 +141,17 @@ describe('Bookings API (e2e)', () => {
     await request(app.getHttpServer()).post(`/api/v1/bookings/${bookingId}/cancel`).send({ previewVersion: 'invalid' }).expect(400);
     await request(app.getHttpServer()).post(`/api/v1/bookings/${bookingId}/cancel`).expect(201);
     expect(service.cancelForActor).toHaveBeenLastCalledWith(bookingId, { id: touristId, role: UserRole.TOURIST }, undefined);
+  });
+
+  it('returns a conflict when checkout has not been reached', async () => {
+    service.completeForHotelOwner.mockRejectedValueOnce(new BookingCheckoutNotReachedException());
+    await request(app.getHttpServer())
+      .put(`/api/v1/bookings/${bookingId}/complete`)
+      .expect(409)
+      .expect('Content-Type', /application\/problem\+json/)
+      .expect(({ body }) => {
+        expect(body.code).toBe('BOOKING_CHECKOUT_NOT_REACHED');
+      });
   });
 
   it('creates a booking and returns its location', async () => {

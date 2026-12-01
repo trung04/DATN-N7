@@ -18,6 +18,7 @@ describe('Production settlements', () => {
   const admin = { id: adminId, role: UserRole.ADMIN };
   const booking = Object.assign(new BookingEntity(), {
     id: 'booking',
+    checkOutDate: '2026-11-15',
     amount: 1_000_000,
     appliedCommissionRate: 15,
     currency: 'VND',
@@ -34,7 +35,7 @@ describe('Production settlements', () => {
     bankAccountNumberSnapshot: '0123456789',
     status: SettlementBatchStatus.APPROVED,
     transferMode: SettlementTransferMode.MANUAL,
-    items: [Object.assign(new SettlementItemEntity(), { bookingId: booking.id })],
+    items: [Object.assign(new SettlementItemEntity(), { bookingId: booking.id, checkOutDateSnapshot: booking.checkOutDate })],
     events: [],
   });
   const repository: jest.Mocked<SettlementRepository> = {
@@ -48,8 +49,8 @@ describe('Production settlements', () => {
     claimPayosPayoutCheck: jest.fn(),
   };
   const hotels = {
-    getSettlementDestination: jest.fn().mockResolvedValue({ hotelId: 'hotel' }),
-    findById: jest.fn().mockResolvedValue({ ownerUserId: batch.ownerUserId }),
+    getSettlementDestination: jest.fn().mockResolvedValue({ hotelId: 'hotel', checkOutTime: '12:00:00' }),
+    findById: jest.fn().mockResolvedValue({ ownerUserId: batch.ownerUserId, checkOutTime: '12:00:00' }),
   };
   const payos = {
     isPayoutConfigured: jest.fn().mockReturnValue(true),
@@ -73,13 +74,39 @@ describe('Production settlements', () => {
   it('calculates the payable balance using the eligible payments', async () => {
     repository.findEligibleBookings.mockResolvedValue([booking]);
     repository.createBatch.mockResolvedValue(batch);
-    hotels.getSettlementDestination.mockResolvedValueOnce({ hotelId: 'hotel', bankBin: '970407' });
+    hotels.getSettlementDestination.mockResolvedValueOnce({ hotelId: 'hotel', bankBin: '970407', checkOutTime: '12:00:00' });
 
     await service.create({ hotelId: 'hotel', periodStart: '2026-11-01', periodEnd: '2026-11-30' }, adminId);
     expect(repository.createBatch).toHaveBeenCalledWith(
       expect.objectContaining({ bookingCount: 1, commissionAmount: 150_000, netAmount: 850_000, payoutBankBin: '970407' }),
       [expect.objectContaining({ bookingId: booking.id })],
     );
+  });
+
+  it('keeps a booking marked completed before checkout out of a new batch', async () => {
+    const currentPeriod = { hotelId: 'hotel', periodStart: '2026-11-01', periodEnd: '2026-11-30' };
+    repository.findEligibleBookings.mockResolvedValue([booking]);
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-15T04:59:59Z'));
+    try {
+      await expect(service.create(currentPeriod, adminId)).rejects.toThrow('No eligible paid bookings');
+      expect(repository.createBatch).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('does not send a payout from an existing batch before its bookings reach checkout', async () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-15T04:59:59Z'));
+    try {
+      await expect(service.findForAdmin(batch.id)).resolves.toMatchObject({
+        payoutUnavailableReason: expect.stringContaining('chưa đến giờ trả phòng'),
+      });
+      await expect(service.requestPayout(batch.id, batch.revision, admin)).rejects.toThrow('chưa đến giờ trả phòng');
+      expect(repository.transition).not.toHaveBeenCalled();
+      expect(payos.submitSettlementPayout).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('lets an admin resume a previously started manual transfer', async () => {

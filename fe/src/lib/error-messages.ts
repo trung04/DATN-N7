@@ -78,6 +78,7 @@ const messagesByCode: Record<string, string> = {
   BOOKING_ALREADY_REFUNDED: 'Đơn đặt phòng đã được hoàn tiền.',
   REFUND_AMOUNT_EXCEEDED: 'Số tiền hoàn không được vượt số tiền khách đã thanh toán.',
   BOOKING_ACTION_NOT_ALLOWED: 'Thao tác này không khả dụng ở trạng thái hiện tại của đơn đặt phòng.',
+  BOOKING_CHECKOUT_NOT_REACHED: 'Chỉ có thể đánh dấu hoàn tất từ giờ trả phòng.',
   BOOKING_CANCELLATION_NOT_ALLOWED: 'Đơn đặt phòng hiện không đủ điều kiện hủy.',
   SETTLEMENT_BASE_AMOUNT_EXCEEDED: 'Giá trị đối soát không được vượt số tiền khách đã thanh toán.',
   INVALID_BOOKING_FINANCIAL_TIMESTAMP: 'Thời điểm giao dịch không thể nằm trong tương lai.',

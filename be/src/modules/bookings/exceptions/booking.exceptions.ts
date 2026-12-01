@@ -172,6 +172,16 @@ export class InvalidBookingTransitionException extends DomainException {
   }
 }
 
+export class BookingCheckoutNotReachedException extends DomainException {
+  constructor() {
+    super(
+      'A booking can only be completed at or after the scheduled checkout time.',
+      'BOOKING_CHECKOUT_NOT_REACHED',
+      'conflict',
+    );
+  }
+}
+
 export class InvalidQrExpiryException extends DomainException {
   constructor() {
     super(

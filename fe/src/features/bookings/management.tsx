@@ -3,7 +3,7 @@ import { loadHotelOptions } from '@/services/api/management-options'
 import { Pagination } from '@/components/pagination'
 import { usePagination } from '@/lib/use-pagination'
 import { readPage, readPageSize } from '@/lib/pagination'
-import { useId, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Eye, SlidersHorizontal } from 'lucide-react'
@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Card, EmptyState, ErrorState, Feedback, FormField, LoadingState, PageHeader, StatusBadge } from '@/components/common'
 import { api } from '@/services/api/client'
-import { currency, day, errorMessage } from '@/lib/utils'
+import { currency, dateTime, day, errorMessage } from '@/lib/utils'
 import type { BookingListQuery, ManagedBooking, ManagedBookingStatus, ManagedPaymentStatus, ManagedRefundStatus, ManagedSettlementStatus } from '@/types/domain'
 import { BookingDetails } from './booking-details'
 
@@ -34,7 +34,6 @@ export function BookingManagementPage({ admin = false }: { admin?: boolean }) {
   const hotels = useQuery({ queryKey: [admin ? 'admin' : 'partner', 'booking-hotels'], queryFn: () => loadHotelOptions(admin) })
   const selectedHotelId = params.get('hotelId') || (admin ? '' : (hotels.data?.find(hotel => hotel.status === 'ACTIVE') ?? hotels.data?.[0])?.id || '')
   const selectedHotel = hotels.data?.find(hotel => hotel.id === selectedHotelId)
-  const canCompleteAt = (hotelId: string) => !admin && hotels.data?.some(hotel => hotel.id === hotelId && hotel.status === 'ACTIVE')
   const page = readPage(params)
   const size = readPageSize(params)
   const query = useMemo<BookingListQuery>(() => ({
@@ -63,6 +62,20 @@ export function BookingManagementPage({ admin = false }: { admin?: boolean }) {
   const [filtersOpen, setFiltersOpen] = useState(() => extraFilterCount > 0)
   const [selectedId, setSelectedId] = useState('')
   const detail = useQuery({ queryKey: ['managed-booking', selectedId], queryFn: () => api.managedBooking(selectedId), enabled: Boolean(selectedId) })
+  const booking = detail.data
+  const managedHotel = !admin && hotels.data?.find(hotel => hotel.id === booking?.hotelId && hotel.status === 'ACTIVE')
+  const showComplete = Boolean(managedHotel && booking?.bookingStatus === 'CONFIRMED' && booking.paymentStatus === 'PAID')
+  const checkOutAt = showComplete && booking && managedHotel
+    ? Date.parse(`${booking.checkOutDate}T${managedHotel.checkOutTime}+07:00`)
+    : Number.NaN
+  const [now, setNow] = useState(() => Date.now())
+  const canComplete = showComplete && checkOutAt <= now
+  useEffect(() => {
+    if (!Number.isFinite(checkOutAt) || checkOutAt <= now) return
+    const delay = Math.max(0, Math.min(60_000, checkOutAt - Date.now()))
+    const timer = window.setTimeout(() => setNow(Date.now()), delay)
+    return () => window.clearTimeout(timer)
+  }, [checkOutAt, now])
   const [action, setAction] = useState<'refund' | 'confirm-manual-refund' | null>(null)
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
@@ -97,9 +110,9 @@ export function BookingManagementPage({ admin = false }: { admin?: boolean }) {
     } catch (cause) { setError(errorMessage(cause)) } finally { setBusy(false) }
   }
   const completeBooking = async () => {
-    if (!detail.data || !canCompleteAt(detail.data.hotelId)) return
+    if (!booking || !canComplete || busy) return
     setBusy(true); setError('')
-    try { await api.completeManagedBooking(detail.data.id); await refresh(); setNotice('Đã đánh dấu đơn đặt phòng hoàn tất.') }
+    try { await api.completeManagedBooking(booking.id); await refresh(); setNotice('Đã đánh dấu đơn đặt phòng hoàn tất.') }
     catch (cause) { setError(errorMessage(cause)) } finally { setBusy(false) }
   }
   const refreshRefund = async (id: string) => {
@@ -121,8 +134,6 @@ export function BookingManagementPage({ admin = false }: { admin?: boolean }) {
   if (!admin && hotels.data.length === 0) return <EmptyState title="Bạn chưa có khách sạn" description="Tạo hồ sơ khách sạn trước khi quản lý đặt phòng." />
   const hotelName = (id: string) => hotels.data.find(hotel => hotel.id === id)?.name ?? id
   const statusFilter = ([key, title, values]: typeof statuses[number]) => <FormField key={key} label={`Trạng thái ${title.toLocaleLowerCase('vi-VN')}`}><select value={filters[key]} onChange={event => changeFilters({ [key]: event.target.value })}><option value="">Tất cả</option>{values.map(value => <option key={value} value={value}>{labels[value] ?? value}</option>)}</select></FormField>
-  const booking = detail.data
-  const canComplete = booking?.bookingStatus === 'CONFIRMED' && booking.paymentStatus === 'PAID' && canCompleteAt(booking.hotelId)
   const canConfirmManualRefund = admin && booking?.manualRefund && booking.paymentStatus === 'PAID' &&
     booking.refundStatus === 'PENDING' && booking.settlementStatus === 'PENDING' && (booking.refundAmount ?? 0) > 0
   const canRequestPayosRefund = admin && booking?.paymentProvider === 'PAYOS' && booking.bookingStatus === 'CANCELLED' &&
@@ -133,8 +144,13 @@ export function BookingManagementPage({ admin = false }: { admin?: boolean }) {
     <Button type="submit" form={refundFormId} disabled={busy || (action === 'confirm-manual-refund' && !refundReference.trim())}>
       {busy ? 'Đang xử lý...' : action === 'confirm-manual-refund' ? 'Ghi nhận hoàn tiền' : 'Xác nhận'}
     </Button>
-  </> : (canComplete || canConfirmManualRefund || canRequestPayosRefund || canRefreshRefund) ? <>
-    {canComplete && <Button disabled={busy} onClick={() => void completeBooking()}>Đánh dấu hoàn tất</Button>}
+  </> : (showComplete || canConfirmManualRefund || canRequestPayosRefund || canRefreshRefund) ? <>
+    {showComplete && <>
+      {!canComplete && <p className="mr-auto text-sm text-slate-600">{Number.isFinite(checkOutAt)
+        ? `Có thể đánh dấu hoàn tất từ ${dateTime(new Date(checkOutAt).toISOString())}.`
+        : 'Khách sạn chưa có giờ trả phòng hợp lệ.'}</p>}
+      <Button disabled={busy || !canComplete} onClick={() => void completeBooking()}>Đánh dấu hoàn tất</Button>
+    </>}
     {canConfirmManualRefund && <Button disabled={busy} onClick={() => beginAction('confirm-manual-refund', booking)}>Xác nhận đã hoàn tiền</Button>}
     {canRequestPayosRefund && (booking.hasRefundDestination
       ? <Button variant="secondary" disabled={busy} onClick={() => beginAction('refund', booking)}>{booking.refundStatus === 'FAILED' ? 'Tạo lại yêu cầu hoàn tiền' : 'Hoàn tiền qua payOS'}</Button>

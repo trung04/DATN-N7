@@ -21,6 +21,7 @@ interface BackendHotel {
 }
 interface BackendRoom {
   id: string; hotelId: string; maxOccupancy: number; pricePerNight: number
+  areaM2?: number | null
   description: string | null; roomType: string; roomNumber: string; imageUrl?: string | null
   operationalStatus: 'AVAILABLE' | 'MAINTENANCE' | 'OUT_OF_SERVICE'
   amenities: Array<{ id: string; code: string; name: string }>
@@ -312,8 +313,8 @@ async function publicCatalog() {
     ...(room.imageUrl ? { image: apiAssetUrl(room.imageUrl) } : {}),
     description: room.description ?? '',
     capacity: room.maxOccupancy,
-    area: 0,
-    bed: 'Chưa cập nhật',
+    area: room.areaM2 ?? 0,
+    bed: '',
     basePrice: room.pricePerNight,
     amenities: room.amenities.map(amenity => amenity.name),
     roomNumber: room.roomNumber,

@@ -25,6 +25,7 @@ import {
 import {
   BookingCapacityExceededException,
   BookingCancellationPreviewChangedException,
+  BookingCheckoutNotReachedException,
   BookingGuestAllocationException,
   BookingPaymentAlreadyInitializedException,
   BookingPaymentRequiredException,
@@ -142,7 +143,7 @@ describe('BookingsService', () => {
   >;
   let roomsService: jest.Mocked<Pick<RoomsService, 'findEntitiesByIds' | 'listGuestPolicies'>>;
   let hotelsService: jest.Mocked<
-    Pick<HotelsService, 'assertActive' | 'assertManagedBy'>
+    Pick<HotelsService, 'assertActive' | 'assertManagedBy' | 'findById'>
   >;
   let notificationsService: jest.Mocked<Pick<NotificationsService, 'createOnce'>>;
   let bookingSettingsRepository: jest.Mocked<BookingSettingsRepository>;
@@ -186,7 +187,8 @@ describe('BookingsService', () => {
     };
     hotelsService = {
       assertActive: jest.fn().mockResolvedValue({ id: hotelId, checkInTime: '14:00' }),
-      assertManagedBy: jest.fn(),
+      assertManagedBy: jest.fn().mockResolvedValue({ id: hotelId, checkOutTime: '12:00:00' }),
+      findById: jest.fn().mockResolvedValue({ id: hotelId, checkOutTime: '12:00:00' }),
     };
     cancellationPoliciesService.getCompleteScheduleForBooking.mockResolvedValue({
       hotelId,
@@ -367,8 +369,8 @@ describe('BookingsService', () => {
   });
 
   it('rejects a transition from cancelled to confirmed', async () => {
-    repository.findById.mockResolvedValue(
-      booking({ bookingStatus: BookingStatus.CANCELLED }),
+    withLockedById.mockImplementation(async (_id, operation) =>
+      operation(booking({ bookingStatus: BookingStatus.CANCELLED })),
     );
 
     await expect(
@@ -388,11 +390,45 @@ describe('BookingsService', () => {
   });
 
   it('does not manually confirm an unpaid booking', async () => {
-    repository.findById.mockResolvedValue(booking());
+    withLockedById.mockImplementation(async (_id, operation) => operation(booking()));
 
     await expect(
       service.update(bookingId, { bookingStatus: BookingStatus.CONFIRMED }),
     ).rejects.toBeInstanceOf(BookingPaymentRequiredException);
+  });
+
+  it('lets the hotel owner complete a paid booking from the configured local checkout time', async () => {
+    const confirmed = booking({ bookingStatus: BookingStatus.CONFIRMED, paymentStatus: PaymentStatus.PAID });
+    const owner = { id: 'hotel-owner', role: UserRole.HOTEL_OWNER };
+    withLockedById.mockImplementation(async (_id, operation) => operation(confirmed));
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-03T04:59:59Z'));
+    try {
+      await expect(service.completeForHotelOwner(bookingId, owner))
+        .rejects.toBeInstanceOf(BookingCheckoutNotReachedException);
+      expect(confirmed.bookingStatus).toBe(BookingStatus.CONFIRMED);
+
+      clock.mockReturnValue(Date.parse('2026-12-03T05:00:00Z'));
+      await expect(service.completeForHotelOwner(bookingId, owner))
+        .resolves.toMatchObject({ bookingStatus: BookingStatus.COMPLETED });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('enforces checkout when a status update requests completion', async () => {
+    const confirmed = booking({ bookingStatus: BookingStatus.CONFIRMED, paymentStatus: PaymentStatus.PAID });
+    repository.findById.mockResolvedValue(confirmed);
+    withLockedById.mockImplementation(async (_id, operation) => operation(confirmed));
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-03T04:59:59Z'));
+    try {
+      await expect(service.updateForActor(bookingId, { bookingStatus: BookingStatus.COMPLETED }, {
+        id: touristId,
+        role: UserRole.TOURIST,
+      })).rejects.toBeInstanceOf(BookingCheckoutNotReachedException);
+      expect(confirmed.bookingStatus).toBe(BookingStatus.CONFIRMED);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('allows a tourist to cancel an unpaid pending booking without a fee', async () => {

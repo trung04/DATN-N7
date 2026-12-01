@@ -30,9 +30,12 @@ import { PAYOS_GATEWAY } from '../interfaces/payos-gateway.interface';
 import type { PayosGateway, PayosRefundInput, PayosRefundResult } from '../interfaces/payos-gateway.interface';
 import { resolveBankBin } from '../../hotel-owners/catalog/vietqr-banks';
 import { CreateSettlementBatchRequest } from '../dtos/requests/create-settlement-batch.request';
+import { hasReachedCheckout } from './booking-checkout';
+
 const PAYOUT_POLL_INTERVAL_MS = 10_000;
 const PAYOUT_RECHECK_MS = 30_000;
 const PAYOUTS_PER_POLL = 10;
+const CHECKOUT_PENDING = 'Kỳ đối soát có đơn chưa đến giờ trả phòng.';
 
 @Injectable()
 export class SettlementsService implements OnModuleInit, OnModuleDestroy {
@@ -141,12 +144,16 @@ export class SettlementsService implements OnModuleInit, OnModuleDestroy {
     if (batch.transferMode !== SettlementTransferMode.PAYOS || batch.status !== SettlementBatchStatus.PROCESSING ||
         !payoutRequestId || !payoutBankBin) return;
     const submit = batch.payoutSubmittedAt === null;
-    if (submit && (await this.hotelsService.findById(batch.hotelId)).ownerUserId !== batch.ownerUserId) {
-      await this.transition(batch.id, batch.status, SettlementBatchStatus.FAILED, {
-        expectedRevision: batch.revision,
-        failureReason: 'Chủ khách sạn đã thay đổi trước khi gửi lệnh chi.',
-      }, null);
-      return;
+    if (submit) {
+      const hotel = await this.hotelsService.findById(batch.hotelId);
+      if (hotel.ownerUserId !== batch.ownerUserId) {
+        await this.transition(batch.id, batch.status, SettlementBatchStatus.FAILED, {
+          expectedRevision: batch.revision,
+          failureReason: 'Chủ khách sạn đã thay đổi trước khi gửi lệnh chi.',
+        }, null);
+        return;
+      }
+      if (!this.hasReachedAllCheckouts(batch, hotel.checkOutTime)) return;
     }
     if (!await this.repository.claimPayosPayoutCheck(batch.id, payoutRequestId, submit, checkBefore)) return;
     const input: PayosRefundInput = {
@@ -203,17 +210,23 @@ export class SettlementsService implements OnModuleInit, OnModuleDestroy {
     if (!bookingIds.length || await this.repository.countLivePayments(bookingIds) !== bookingIds.length) {
       return 'Kỳ đối soát có booking thử nghiệm hoặc chưa đủ điều kiện chi trả.';
     }
-    if ((await this.hotelsService.findById(batch.hotelId)).ownerUserId !== batch.ownerUserId) {
+    const hotel = await this.hotelsService.findById(batch.hotelId);
+    if (hotel.ownerUserId !== batch.ownerUserId) {
       return 'Chủ khách sạn đã thay đổi so với thông tin trong bảng kê.';
     }
-    return null;
+    return this.hasReachedAllCheckouts(batch, hotel.checkOutTime) ? null : CHECKOUT_PENDING;
+  }
+
+  private hasReachedAllCheckouts(batch: SettlementBatchWithItems, checkOutTime: string): boolean {
+    const now = Date.now();
+    return batch.items.every((item) => hasReachedCheckout(item.checkOutDateSnapshot, checkOutTime, now));
   }
 
   async create(input: CreateSettlementBatchRequest, adminUserId: string): Promise<SettlementBatchWithItems> {
     if (input.periodEnd < input.periodStart) {
       throw new BadRequestException('periodEnd must be on or after periodStart.');
     }
-    const [destination, bookings] = await Promise.all([
+    const [destination, candidates] = await Promise.all([
       this.hotelsService.getSettlementDestination(input.hotelId),
       this.repository.findEligibleBookings(
         input.hotelId,
@@ -221,6 +234,10 @@ export class SettlementsService implements OnModuleInit, OnModuleDestroy {
         input.periodEnd,
       ),
     ]);
+    const now = Date.now();
+    const bookings = candidates.filter((booking) =>
+      hasReachedCheckout(booking.checkOutDate, destination.checkOutTime, now),
+    );
     if (bookings.length === 0) {
       throw new ConflictException('No eligible paid bookings were found in this period.');
     }
@@ -270,6 +287,10 @@ export class SettlementsService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException('Only a previously started manual settlement can retry a manual payout.');
     }
     await this.assertLivePayments(current);
+    const hotel = await this.hotelsService.findById(current.hotelId);
+    if (!this.hasReachedAllCheckouts(current, hotel.checkOutTime)) {
+      throw new ConflictException(CHECKOUT_PENDING);
+    }
     return this.transition(id, current.status, SettlementBatchStatus.PROCESSING, {
       eventNote: 'Đang chờ chuyển khoản thủ công cho khách sạn.',
       expectedRevision: current.revision,

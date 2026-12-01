@@ -35,6 +35,7 @@ import {
   BookingActionNotAllowedException,
   BookingCancellationNotAllowedException,
   BookingCancellationPreviewChangedException,
+  BookingCheckoutNotReachedException,
   BookingAlreadyPaidException,
   BookingAlreadyRefundedException,
   BookingNotFoundException,
@@ -67,6 +68,7 @@ import type {
 import { PAYOS_GATEWAY } from '../interfaces/payos-gateway.interface';
 import type { PayosGateway, PayosPaymentInfo, PayosRefundInput, PayosRefundResult } from '../interfaces/payos-gateway.interface';
 import { assessCancellation } from './cancellation-assessment';
+import { hasReachedCheckout } from './booking-checkout';
 import { BookingSettingsService } from './booking-settings.service';
 
 const AUTOMATIC_REFUND_INTERVAL_MS = 10_000;
@@ -493,44 +495,45 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
     input: UpdateBookingRequest,
   ): Promise<BookingEntity> {
     if (this.isEmptyUpdate(input)) throw new EmptyBookingUpdateException();
-    const booking = await this.findById(id);
-
-    if (input.bookingStatus !== undefined) {
-      this.assertBookingTransition(booking, input.bookingStatus);
-      booking.bookingStatus = input.bookingStatus;
-      if (input.bookingStatus === BookingStatus.CANCELLED) {
-        booking.cancelledAt ??= new Date();
+    const updated = await this.repository.withLockedById(id, async (booking) => {
+      if (input.bookingStatus !== undefined) {
+        await this.assertBookingTransition(booking, input.bookingStatus);
+        booking.bookingStatus = input.bookingStatus;
+        if (input.bookingStatus === BookingStatus.CANCELLED) {
+          booking.cancelledAt ??= new Date();
+        }
       }
-    }
-    if (input.adultCount !== undefined) booking.adultCount = input.adultCount;
-    if (input.childCount !== undefined) booking.childCount = input.childCount;
-    if (input.adultCount !== undefined || input.childCount !== undefined) {
-      const adultLimit = booking.roomItems.reduce(
-        (total, item) => total + (item.maxAdultsSnapshot ?? item.maxOccupancySnapshot),
-        0,
-      );
-      const childLimit = booking.roomItems.reduce(
-        (total, item) => total + (item.maxChildrenSnapshot ?? item.maxOccupancySnapshot),
-        0,
-      );
-      if (booking.adultCount > adultLimit || booking.childCount > childLimit) {
-        throw new BookingCapacityExceededException();
+      if (input.adultCount !== undefined) booking.adultCount = input.adultCount;
+      if (input.childCount !== undefined) booking.childCount = input.childCount;
+      if (input.adultCount !== undefined || input.childCount !== undefined) {
+        const adultLimit = booking.roomItems.reduce(
+          (total, item) => total + (item.maxAdultsSnapshot ?? item.maxOccupancySnapshot),
+          0,
+        );
+        const childLimit = booking.roomItems.reduce(
+          (total, item) => total + (item.maxChildrenSnapshot ?? item.maxOccupancySnapshot),
+          0,
+        );
+        if (booking.adultCount > adultLimit || booking.childCount > childLimit) {
+          throw new BookingCapacityExceededException();
+        }
       }
-    }
-    if (input.guestName !== undefined) {
-      booking.guestName = input.guestName.trim();
-    }
-    if (input.guestEmail !== undefined) {
-      booking.guestEmail = input.guestEmail.trim().toLowerCase();
-    }
-    if (input.guestPhone !== undefined) {
-      booking.guestPhone = input.guestPhone.trim();
-    }
-    if (input.specialRequests !== undefined) {
-      booking.specialRequests = this.normalizeNullable(input.specialRequests);
-    }
-
-    return this.repository.save(booking);
+      if (input.guestName !== undefined) {
+        booking.guestName = input.guestName.trim();
+      }
+      if (input.guestEmail !== undefined) {
+        booking.guestEmail = input.guestEmail.trim().toLowerCase();
+      }
+      if (input.guestPhone !== undefined) {
+        booking.guestPhone = input.guestPhone.trim();
+      }
+      if (input.specialRequests !== undefined) {
+        booking.specialRequests = this.normalizeNullable(input.specialRequests);
+      }
+      return booking;
+    });
+    if (!updated) throw new BookingNotFoundException(id);
+    return updated;
   }
 
   async updateForActor(
@@ -551,10 +554,10 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
       throw new AuthorizationDeniedException();
     }
     const completed = await this.repository.withLockedById(id, async (booking) => {
-      await this.hotelsService.assertManagedBy(booking.hotelId, actor, {
+      const hotel = await this.hotelsService.assertManagedBy(booking.hotelId, actor, {
         requiresActiveHotel: true,
       });
-      this.assertBookingTransition(booking, BookingStatus.COMPLETED);
+      await this.assertBookingTransition(booking, BookingStatus.COMPLETED, hotel.checkOutTime);
       booking.bookingStatus = BookingStatus.COMPLETED;
       return booking;
     });
@@ -1138,10 +1141,11 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private assertBookingTransition(
+  private async assertBookingTransition(
     booking: BookingEntity,
     next: BookingStatus,
-  ): void {
+    checkOutTime?: string,
+  ): Promise<void> {
     const allowed: Record<BookingStatus, BookingStatus[]> = {
       [BookingStatus.PENDING]: [
         BookingStatus.PENDING,
@@ -1164,6 +1168,12 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
       throw new BookingPaymentRequiredException(
         next === BookingStatus.CONFIRMED ? 'confirmation' : 'completion',
       );
+    }
+    if (next === BookingStatus.COMPLETED && booking.bookingStatus !== BookingStatus.COMPLETED) {
+      const time = checkOutTime ?? (await this.hotelsService.findById(booking.hotelId)).checkOutTime;
+      if (!hasReachedCheckout(booking.checkOutDate, time)) {
+        throw new BookingCheckoutNotReachedException();
+      }
     }
   }
 

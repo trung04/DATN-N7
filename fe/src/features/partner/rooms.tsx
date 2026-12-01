@@ -88,7 +88,7 @@ type RoomForm = Omit<ManagedRoomInput, 'maxOccupancy'>
 function initialRoom(room?: ManagedRoom, hotels: PartnerHotel[] = [], hotelId?: string): RoomForm {
   return {
     hotelId: room?.hotelId ?? hotelId ?? hotels.find(hotel => hotel.status === 'ACTIVE')?.id ?? '',
-    roomNumber: room?.roomNumber ?? '',
+    roomNumber: room?.roomNumber ?? '', areaM2: room?.areaM2 ?? null,
     pricePerNight: room?.pricePerNight ?? 0, currency: room?.currency ?? 'VND',
     description: room?.description ?? '', operationalStatus: room?.operationalStatus ?? 'AVAILABLE',
     roomType: room?.roomType ?? '', amenityIds: room?.amenities.map(item => item.id) ?? [],
@@ -219,6 +219,8 @@ export function PartnerRoomFormPage() {
               <FormField label="Khách sạn"><select required value={form.hotelId} onChange={event => update('hotelId', event.target.value)}>{selectableHotels.map(hotel => <option key={hotel.id} value={hotel.id}>{hotel.name}</option>)}</select></FormField>
               <FormField label="Số / mã phòng"><input required maxLength={30} value={form.roomNumber} onChange={event => update('roomNumber', event.target.value)} /></FormField>
               <FormField label="Loại phòng"><input required maxLength={60} value={form.roomType} onChange={event => update('roomType', event.target.value)} placeholder="Ví dụ Deluxe" /></FormField>
+              <FormField label="Diện tích (m²)"><input type="number" min="0.01" max="999999.99" step="0.01"
+                placeholder="Ví dụ 28.5" value={form.areaM2 ?? ''} onChange={event => update('areaM2', event.target.value === '' ? null : event.target.valueAsNumber)} /></FormField>
               <FormField label="Giá / đêm"><input required type="number" min="0" step="1000" value={form.pricePerNight} onChange={event => update('pricePerNight', Number(event.target.value))} /></FormField>
               <FormField label="Tiền tệ"><select value={form.currency} onChange={event => update('currency', event.target.value)}><option value="VND">VND</option><option value="USD">USD</option></select></FormField>
               <FormField label="Trạng thái khai thác"><select value={form.operationalStatus} onChange={event => update('operationalStatus', event.target.value as RoomOperationalStatus)}>{statuses.map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}</select></FormField>
