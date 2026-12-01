@@ -1,12 +1,14 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import { HotelsService } from '../../hotels/services/hotels.service';
+import { toHotelImageResponse } from '../../hotels/mappers/hotel-image.mapper';
 import { PlaceStatus } from '../../places/entities/place.entity';
 import { PlaceNotFoundException } from '../../places/exceptions/place.exceptions';
 import { PlacesService } from '../../places/services/places.service';
 import { TravelPreferencesService } from '../../users/services/travel-preferences.service';
 import type {
   ChatTravelRequest,
+  ExploreChatRequest,
   PlanTravelRequest,
   RecommendTravelRequest,
 } from '../dtos/requests/travel-ai.request';
@@ -55,17 +57,35 @@ export class TravelAiService {
       personalized: input.usePreferences,
     });
 
-    const results = await Promise.all(
-      candidates.map((candidate) => this.recommendation(candidate)),
-    );
-    const unique = new Map<string, TravelRecommendationResponse>();
-    for (const result of results) {
-      if (result && !unique.has(result.id)) unique.set(result.id, result);
-    }
-    if (candidates.length && !unique.size) {
-      throw new TravelAiException('catalog');
-    }
-    return [...unique.values()];
+    return this.hydrateRecommendations(candidates);
+  }
+
+  async exploreChat(
+    guestId: string,
+    input: ExploreChatRequest,
+  ): Promise<TravelChatResponse> {
+    const preferences = this.normalizePreferences(input.preferences);
+    const result = await this.ai.chat({
+      userId: `guest-${guestId}`,
+      message: input.message,
+      intent: 'recommendation',
+      conversationId: input.conversationId,
+      context: { preferences },
+      anonymous: true,
+    });
+    const common = {
+      conversationId: result.conversationId,
+      status: result.status,
+      message: result.message,
+      messageSource: result.messageSource,
+      degraded: result.degraded,
+    };
+    const pois = await this.hydrateRecommendations(result.recommendations);
+    return {
+      ...common,
+      intent: 'recommendation',
+      result: { type: 'recommendation', pois },
+    };
   }
 
   async chat(
@@ -74,14 +94,20 @@ export class TravelAiService {
   ): Promise<TravelChatResponse> {
     let context: Record<string, unknown> = {};
     if (input.intent === 'recommendation') {
-      const saved = input.usePreferences
-        ? await this.preferences.findForUser(userId)
-        : null;
-      context = {
-        preferences: saved
-          ? [...saved.categories, ...saved.topics].map((item) => item.name)
-          : [],
-      };
+      if (input.preferences !== undefined) {
+        context = {
+          preferences: this.normalizePreferences(input.preferences),
+        };
+      } else {
+        const saved = input.usePreferences
+          ? await this.preferences.findForUser(userId)
+          : null;
+        context = {
+          preferences: saved
+            ? [...saved.categories, ...saved.topics].map((item) => item.name)
+            : [],
+        };
+      }
     } else {
       if (!input.planner) {
         throw new BadRequestException(
@@ -126,17 +152,7 @@ export class TravelAiService {
       degraded: result.degraded,
     };
     if (result.intent === 'recommendation') {
-      const hydrated = await Promise.all(
-        result.recommendations.map((candidate) =>
-          this.recommendation(candidate),
-        ),
-      );
-      const pois = hydrated.filter(
-        (item): item is TravelRecommendationResponse => item !== null,
-      );
-      if (result.recommendations.length && !pois.length) {
-        throw new TravelAiException('catalog');
-      }
+      const pois = await this.hydrateRecommendations(result.recommendations);
       return {
         ...common,
         intent: result.intent,
@@ -269,6 +285,22 @@ export class TravelAiService {
     }
   }
 
+  private async hydrateRecommendations(
+    candidates: Recommendation[],
+  ): Promise<TravelRecommendationResponse[]> {
+    const results = await Promise.all(
+      candidates.map((candidate) => this.recommendation(candidate)),
+    );
+    const unique = new Map<string, TravelRecommendationResponse>();
+    for (const result of results) {
+      if (result && !unique.has(result.id)) unique.set(result.id, result);
+    }
+    if (candidates.length && !unique.size) {
+      throw new TravelAiException('catalog');
+    }
+    return [...unique.values()];
+  }
+
   private async recommendation(
     candidate: Recommendation,
   ): Promise<TravelRecommendationResponse | null> {
@@ -286,18 +318,27 @@ export class TravelAiService {
         sortOrder: 'ASC',
       });
       const hotel = items[0];
-      return hotel
-        ? {
-            ...common,
-            id: hotel.id,
-            type: 'hotel',
-            name: hotel.name,
-            city: candidate.city,
-            price: null,
-            tags: [],
-            description: hotel.description ?? '',
-          }
-        : null;
+      if (!hotel) return null;
+      const firstImage = hotel.images?.find((entry) => entry.image);
+      return {
+        ...common,
+        id: hotel.id,
+        type: 'hotel',
+        name: hotel.name,
+        city: candidate.city,
+        address: hotel.address ?? null,
+        category: hotel.starRating
+          ? `Khách sạn ${hotel.starRating} sao`
+          : 'Khách sạn',
+        lat: hotel.latitude ?? null,
+        lng: hotel.longitude ?? null,
+        rating: hotel.starRating ?? null,
+        reviewCount: 0,
+        image: firstImage ? toHotelImageResponse(firstImage).url : null,
+        price: null,
+        tags: [],
+        description: hotel.description ?? '',
+      };
     }
     const record = await this.activePlace(candidate.placeId);
     if (!record) return null;
@@ -307,10 +348,24 @@ export class TravelAiService {
       type: candidate.type === 'Restaurant' ? 'restaurant' : 'destination',
       name: record.place.name,
       city: record.place.city ?? candidate.city,
+      address: record.place.address ?? null,
+      category:
+        record.category ??
+        (candidate.type === 'Restaurant' ? 'Nhà hàng' : 'Điểm tham quan'),
+      lat: record.place.latitude ?? null,
+      lng: record.place.longitude ?? null,
+      rating: record.place.averageRating ?? null,
+      reviewCount: record.place.reviewCount ?? 0,
+      image: record.primaryImageUrl ?? record.images?.[0]?.imageUrl ?? null,
       price: record.price?.currency === 'VND' ? record.price.minPrice : null,
       tags: record.tags,
       description: record.place.description ?? '',
     };
+  }
+
+  private normalizePreferences(items?: string[]): string[] {
+    if (!items?.length) return [];
+    return [...new Set(items.map((item) => item.trim()).filter(Boolean))];
   }
 
   private async activePlace(id: string) {

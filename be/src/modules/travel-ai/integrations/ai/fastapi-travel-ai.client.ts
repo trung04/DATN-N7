@@ -61,28 +61,37 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
   }
 
   async chat(input: ChatInput): Promise<ChatResult> {
-    const result = await this.post('/api/v1/chat', input.userId, {
-      user_id: input.userId,
-      message: input.message,
-      intent: input.intent,
-      conversation_id: input.conversationId ?? null,
-      context: input.context,
-      use_llm: true,
-      preview_only: input.intent === 'trip_planning',
-    });
+    const result = await this.post(
+      '/api/v1/chat',
+      input.anonymous ? null : input.userId,
+      {
+        user_id: input.userId,
+        message: input.message,
+        intent: input.intent,
+        conversation_id: input.conversationId ?? null,
+        context: input.context,
+        use_llm: true,
+        preview_only: input.intent === 'trip_planning',
+      },
+    );
     return readChat(result, input.intent, input.userId);
   }
 
   async searchPlaces(input: PlaceSearchInput): Promise<PlaceSearchPage> {
-    const result = await this.post('/api/v1/search/places', null, {
-      query: input.query,
-      method: 'hybrid',
-      filters: { city: input.city, category: input.category },
-      sort_by: input.sortBy,
-      sort_order: input.sortOrder.toLowerCase(),
-      offset: input.offset,
-      limit: input.limit,
-    });
+    const result = await this.post(
+      '/api/v1/search/places',
+      null,
+      {
+        query: input.query,
+        method: 'hybrid',
+        filters: { city: input.city, category: input.category },
+        sort_by: input.sortBy,
+        sort_order: input.sortOrder.toLowerCase(),
+        offset: input.offset,
+        limit: input.limit,
+      },
+      true,
+    );
     return readPlaceSearch(result, input);
   }
 
@@ -90,6 +99,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
     path: string,
     userId: string | null,
     body: object,
+    useSearchTimeout = false,
   ): Promise<unknown> {
     const key = this.config.getOrThrow<string>('AI_API_KEY').trim();
     if (!key) throw new TravelAiException('configuration');
@@ -97,7 +107,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
     const baseUrl = this.config.getOrThrow<string>('AI_BASE_URL');
     const timeoutMs = this.config.getOrThrow<number>('AI_TIMEOUT_MS');
     const signal = AbortSignal.timeout(
-      userId ? timeoutMs : Math.min(timeoutMs, searchTimeoutMs),
+      useSearchTimeout ? Math.min(timeoutMs, searchTimeoutMs) : timeoutMs,
     );
     const startedAt = Date.now();
     const requestId = randomUUID();

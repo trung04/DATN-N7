@@ -67,6 +67,7 @@ export interface ChatInput {
   intent: TravelChatIntent;
   conversationId?: string;
   context: Record<string, unknown>;
+  anonymous?: boolean;
 }
 
 interface ChatResultBase {

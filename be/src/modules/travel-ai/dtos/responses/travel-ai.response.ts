@@ -5,6 +5,13 @@ export interface TravelRecommendationResponse {
   type: 'destination' | 'hotel' | 'restaurant';
   name: string;
   city: string;
+  address: string | null;
+  category: string | null;
+  lat: number | null;
+  lng: number | null;
+  rating: number | null;
+  reviewCount: number;
+  image: string | null;
   price: number | null;
   tags: string[];
   description: string;

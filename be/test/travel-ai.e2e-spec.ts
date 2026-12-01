@@ -256,10 +256,15 @@ describe('Travel AI facade (local HTTP upstream)', () => {
                 id: placeId,
                 name: 'Địa điểm trong ứng dụng',
                 city: 'Đà Nẵng',
+                address: 'Sơn Trà, Đà Nẵng',
                 status: PlaceStatus.ACTIVE,
-                latitude: 16,
-                longitude: 108,
+                latitude: 16.0544,
+                longitude: 108.2022,
+                averageRating: 4.6,
+                reviewCount: 591,
               },
+              category: 'Điểm tham quan',
+              primaryImageUrl: 'https://images.example/place.jpg',
               tags: ['Biển'],
               price: null,
             }),
@@ -454,10 +459,88 @@ describe('Travel AI facade (local HTTP upstream)', () => {
         degraded: false,
         result: {
           type: 'recommendation',
-          pois: [expect.objectContaining({ id: placeId, type: 'restaurant' })],
+          pois: [
+            expect.objectContaining({
+              id: placeId,
+              type: 'restaurant',
+              address: 'Sơn Trà, Đà Nẵng',
+              category: 'Điểm tham quan',
+              lat: 16.0544,
+              lng: 108.2022,
+              rating: 4.6,
+              reviewCount: 591,
+              image: 'https://images.example/place.jpg',
+            }),
+          ],
         },
       }),
     );
+  });
+
+  it('allows anonymous explore chat with a server-issued guest cookie and blocks planner fields', async () => {
+    const first = await request(app.getHttpServer())
+      .post('/api/v1/ai/explore/chat')
+      .send({ message: 'Gợi ý địa điểm đẹp ở Đà Nẵng' })
+      .expect(200);
+
+    const setCookieHeader = first.headers['set-cookie'];
+    const setCookies = Array.isArray(setCookieHeader)
+      ? setCookieHeader
+      : setCookieHeader
+        ? [setCookieHeader]
+        : [];
+    const guestCookie = setCookies.find((entry) =>
+      entry.startsWith('explore_guest='),
+    );
+    expect(guestCookie).toBeDefined();
+    expect(first.body).toEqual(
+      expect.objectContaining({
+        intent: 'recommendation',
+        result: {
+          type: 'recommendation',
+          pois: [
+            expect.objectContaining({
+              id: placeId,
+              lat: 16.0544,
+              lng: 108.2022,
+              rating: 4.6,
+              reviewCount: 591,
+              image: 'https://images.example/place.jpg',
+            }),
+          ],
+        },
+      }),
+    );
+
+    const firstOutbound = outbound[0]?.body as { user_id?: string };
+    expect(firstOutbound.user_id).toMatch(/^guest-/);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/ai/explore/chat')
+      .set('Cookie', guestCookie!.split(';')[0]!)
+      .send({
+        message: 'Thêm quán ăn gần biển',
+        conversationId: first.body.conversationId as string,
+        preferences: ['Biển', 'Ẩm thực', 'Biển'],
+      })
+      .expect(200);
+
+    const secondOutbound = outbound[1]?.body as {
+      user_id?: string;
+      conversation_id?: string;
+      context?: { preferences?: string[] };
+    };
+    expect(secondOutbound.user_id).toBe(firstOutbound.user_id);
+    expect(secondOutbound.conversation_id).toBe(first.body.conversationId);
+    expect(secondOutbound.context?.preferences).toEqual(['Biển', 'Ẩm thực']);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/ai/explore/chat')
+      .send({
+        message: 'Lập lịch 2 ngày',
+        intent: 'trip_planning',
+      })
+      .expect(400);
   });
 
   it('turns a chat planner result into a saveable preview during Gemini fallback', async () => {

@@ -1,5 +1,16 @@
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { isUUID } from 'class-validator';
+import { randomUUID } from 'node:crypto';
+import type { Request, Response } from 'express';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Public } from '../../authorization/decorators/public.decorator';
 import { Roles } from '../../authorization/decorators/roles.decorator';
@@ -7,11 +18,15 @@ import { UserEntity, UserRole } from '../../users/entities/user.entity';
 import { SearchPlacesRequest } from '../dtos/requests/search-places.request';
 import {
   ChatTravelRequest,
+  ExploreChatRequest,
   PlanTravelRequest,
   RecommendTravelRequest,
 } from '../dtos/requests/travel-ai.request';
 import { PlaceSearchService } from '../services/place-search.service';
 import { TravelAiService } from '../services/travel-ai.service';
+
+const EXPLORE_GUEST_COOKIE = 'explore_guest';
+const EXPLORE_GUEST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 @ApiTags('Travel AI')
 @Roles(UserRole.TOURIST)
@@ -30,6 +45,35 @@ export class TravelAiController {
   })
   searchPlaces(@Body() input: SearchPlacesRequest) {
     return this.placeSearch.search(input);
+  }
+
+  @Public()
+  @Post('explore/chat')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Ask the public explore assistant for place recommendations without requiring login',
+  })
+  exploreChat(
+    @Body() input: ExploreChatRequest,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const existing = request.cookies?.[EXPLORE_GUEST_COOKIE] as unknown;
+    const guestId =
+      typeof existing === 'string' && isUUID(existing, '4')
+        ? existing
+        : randomUUID();
+    if (guestId !== existing) {
+      response.cookie(EXPLORE_GUEST_COOKIE, guestId, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/api/v1/ai/explore',
+        maxAge: EXPLORE_GUEST_TTL_MS,
+      });
+    }
+    return this.travelAi.exploreChat(guestId, input);
   }
 
   @ApiCookieAuth()
