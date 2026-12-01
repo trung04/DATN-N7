@@ -48,7 +48,7 @@ Lần chạy FastAPI đầu tiên cần tải model BGE-M3. Readiness xác nhậ
 
 ## Database and Redis configuration
 
-Backend dùng Web PostgreSQL/PostGIS và Redis. Máy AI dùng một PostgreSQL riêng cho catalog mirror/AI state và Qdrant cho vector index. Hai PostgreSQL không dùng chung credential hay schema. TypeORM tắt `synchronize`; AI PostgreSQL áp dụng các migration versioned trong `ai/migrations/` khi AI khởi động.
+Backend dùng Web PostgreSQL/PostGIS và Redis. Mỗi lần backend khởi động, TypeORM tự tìm các migration theo mẫu `<timestamp>-<Name>` trong `be/src/database/migrations/` và áp dụng các migration còn thiếu trước khi API nhận request. Khi deploy migration mới qua Compose, build lại image backend để đưa migration vào container. Máy AI dùng PostgreSQL riêng cho catalog mirror và trạng thái AI, cùng Qdrant cho vector index. AI áp dụng các migration trong `ai/migrations/` khi khởi động.
 
 Chạy backend trên host: dùng Node.js 24, tạo `be/.env` theo `be/.env.example`, khởi động hạ tầng bằng `docker compose up -d postgres redis`, rồi chạy `npm ci` và `npm run start:dev` trong `be/`. Trong Compose hiện tại backend và frontend chạy image production và đều được bật mặc định.
 
@@ -62,7 +62,7 @@ Frontend được build bằng Vite và phục vụ qua Nginx tại `http://loca
 
 ## Lưu trữ
 
-Chủ khách sạn đặt vị trí riêng tại **Khách sạn của tôi → Chi tiết / chỉnh sửa → Vị trí khách sạn** bằng cách chọn ghim trên bản đồ hoặc nhập vĩ độ/kinh độ. Cả hai tọa độ được lưu cùng nhau; xóa vị trí sẽ xóa cả hai. Bản đồ khách sạn và tìm **Gần tôi** chỉ dùng tọa độ của khách sạn, không lấy vị trí điểm tham quan từ `placeId`. Khách sạn chưa đặt vị trí vẫn tìm được theo thành phố/tên. Chạy migration `AddHotelCoordinates1794500013000` trước khi khởi động backend mới; dữ liệu cũ để trống tọa độ cho đến khi chủ khách sạn xác nhận.
+Chủ khách sạn đặt vị trí riêng tại **Khách sạn của tôi → Chi tiết / chỉnh sửa → Vị trí khách sạn** bằng cách chọn ghim trên bản đồ hoặc nhập vĩ độ/kinh độ. Cả hai tọa độ được lưu cùng nhau; xóa vị trí sẽ xóa cả hai. Bản đồ khách sạn và tìm **Gần tôi** chỉ dùng tọa độ của khách sạn, không lấy vị trí điểm tham quan từ `placeId`. Khách sạn chưa đặt vị trí vẫn tìm được theo thành phố/tên. Dữ liệu cũ để trống tọa độ cho đến khi chủ khách sạn xác nhận.
 
 MinIO chạy mặc định cùng Compose, dùng volume `minio_data` tại `/data` để giữ bucket và file qua các lần khởi động lại. Cổng API trên host là `9002` để tránh trùng AI (`9000`); các container trong mạng Compose truy cập S3 qua `http://minio:9000`, region `us-east-1`. Đổi cổng bằng `MINIO_API_PORT` và `MINIO_CONSOLE_PORT` trong root `.env`.
 
