@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Res,
 } from '@nestjs/common';
@@ -18,18 +19,44 @@ import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { UserEntity, UserRole } from '../../users/entities/user.entity';
 import { CreateItineraryRequest } from '../dtos/requests/create-itinerary.request';
 import { ListItinerariesRequest } from '../dtos/requests/list-itineraries.request';
+import { SaveItineraryPlanRequest } from '../dtos/requests/save-itinerary-plan.request';
 import { UpdateItineraryRequest } from '../dtos/requests/update-itinerary.request';
+import type { ItineraryPlanResponse } from '../dtos/responses/itinerary-plan.response';
 import {
   ItineraryListResponse,
   ItineraryResponse,
 } from '../dtos/responses/itinerary.response';
 import { ItineraryMapper } from '../mappers/itinerary.mapper';
 import { ItinerariesService } from '../services/itineraries.service';
+import { ItineraryPlanService } from '../services/itinerary-plan.service';
 
 @Roles(UserRole.TOURIST)
 @Controller({ path: 'itineraries', version: '1' })
 export class ItinerariesController {
-  constructor(private readonly itinerariesService: ItinerariesService) {}
+  constructor(
+    private readonly itinerariesService: ItinerariesService,
+    private readonly itineraryPlanService: ItineraryPlanService,
+  ) {}
+
+  @Post('plan')
+  async createPlan(
+    @Body() input: SaveItineraryPlanRequest,
+    @CurrentUser() user: UserEntity,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<ItineraryPlanResponse> {
+    const plan = await this.itineraryPlanService.createPlan(user.id, input);
+    response.setHeader('Location', `/api/v1/itineraries/${plan.itinerary.id}`);
+    return plan;
+  }
+
+  @Put(':itineraryId/plan')
+  async replacePlan(
+    @Param('itineraryId', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() input: SaveItineraryPlanRequest,
+    @CurrentUser() user: UserEntity,
+  ): Promise<ItineraryPlanResponse> {
+    return this.itineraryPlanService.replacePlan(id, user.id, input);
+  }
 
   @Post()
   async create(

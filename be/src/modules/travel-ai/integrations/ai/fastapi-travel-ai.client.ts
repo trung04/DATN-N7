@@ -10,6 +10,7 @@ import type {
   PlaceSearchPage,
   PlanInput,
   PlanPreview,
+  PreviewImportInput,
   RecommendInput,
   Recommendation,
   TravelAiIntegration,
@@ -62,6 +63,33 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
     return readPreview(result, input.userId);
   }
 
+  async importPreview(input: PreviewImportInput): Promise<PlanPreview> {
+    const result = await this.post(
+      '/api/v1/trips/previews/import',
+      input.userId,
+      {
+        user_id: input.userId,
+        city: input.city,
+        start_date: input.startDate,
+        days: input.days,
+        party_size: input.partySize,
+        preferences: input.preferences ?? null,
+        conversation_id: input.conversationId ?? null,
+        day_plans: input.dayPlans.map((day) => ({
+          day: day.day,
+          date: day.date,
+          activities: day.activities.map((activity) => ({
+            place_id: activity.placeId,
+            start_time: activity.startTime,
+            end_time: activity.endTime,
+            notes: activity.notes,
+          })),
+        })),
+      },
+    );
+    return readPreview(result, input.userId);
+  }
+
   async chat(input: ChatInput): Promise<ChatResult> {
     const result = await this.post(
       '/api/v1/chat',
@@ -71,6 +99,10 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
         message: input.message,
         intent: input.intent,
         conversation_id: input.conversationId ?? null,
+        ...(input.draftId ? { draft_id: input.draftId } : {}),
+        ...(input.expectedVersion !== undefined
+          ? { expected_version: input.expectedVersion }
+          : {}),
         context: input.context,
         use_llm: true,
         preview_only: input.intent === 'trip_planning',

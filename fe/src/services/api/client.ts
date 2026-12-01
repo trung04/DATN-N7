@@ -9,7 +9,7 @@ import { localizedErrorMessage } from '@/lib/error-messages'
 import { hasValidCoordinates } from '@/lib/coordinates'
 import { fetchAllPages } from '@/lib/pagination'
 import type { HotelLocationResult } from '@/lib/hotel-location-search'
-import type { RoomImage, AdminHotelReviewCommand, AdminHotelReviewHistory, AdminPlace, AdminUser, AdminUserPage, AdminUserQuery, AmenityOption, Booking, BookingInput, BookingListQuery, CancellationPolicy, CancellationPolicyInput, CancellationPolicySchedule, CancellationPolicySnapshot, CreateAdminUserInput, Destination, Hotel, HotelOwnerPage, HotelOwnerProfile, Itinerary, ManagedBooking, ManagedRoom, ManagedRoomInput, ManagedRoomPage, Notification, PartnerHotel, PartnerHotelDocumentInput, PartnerHotelInput, PartnerHotelPage, PartnerHotelQuery, Payment, PlaceAdminListItem, PlaceAdminRequest, PlaceCatalogOptions, PlannerResult, Refund, ReportQuery, ReportSummary, ReportTimeseries, Review, ReviewManagementQuery, ReviewModerationAction, ReviewModerationHistory, ReviewSummary, Role, RoomType, RoomGuestPolicy, RoomGuestPolicyInput, SettlementBatch, SettlementStatus, Stopover, TravelActivity, TravelChatResponse, TravelPreference, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
+import type { RoomImage, AdminHotelReviewCommand, AdminHotelReviewHistory, AdminPlace, AdminUser, AdminUserPage, AdminUserQuery, AmenityOption, Booking, BookingInput, BookingListQuery, CancellationPolicy, CancellationPolicyInput, CancellationPolicySchedule, CancellationPolicySnapshot, CreateAdminUserInput, Destination, Hotel, HotelOwnerPage, HotelOwnerProfile, Itinerary, ManagedBooking, ManagedRoom, ManagedRoomInput, ManagedRoomPage, Notification, PartnerHotel, PartnerHotelDocumentInput, PartnerHotelInput, PartnerHotelPage, PartnerHotelQuery, Payment, PlaceAdminListItem, PlaceAdminRequest, PlaceCatalogOptions, PlannerResult, Refund, ReportQuery, ReportSummary, ReportTimeseries, Review, ReviewManagementQuery, ReviewModerationAction, ReviewModerationHistory, ReviewSummary, Role, RoomType, RoomGuestPolicy, RoomGuestPolicyInput, SaveItineraryPlanInput, SettlementBatch, SettlementStatus, Stopover, TravelActivity, TravelChatResponse, TravelPreference, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
 import type { MockRepository } from '../mock/logic'
 
 interface Page<T> { data: T[]; meta: { page: number; limit: number; total: number } }
@@ -44,7 +44,12 @@ interface BackendItinerary {
   id: string; touristUserId: string; name: string; destinationCity: string
   description: string | null; startDate: string; endDate: string; adultCount: number
   childCount: number; budget: number | null; status: 'DRAFT' | 'SAVED' | 'ARCHIVED'
-  isAiGenerated: boolean
+  isAiGenerated: boolean; updatedAt?: string
+}
+interface BackendItineraryPlan {
+  itinerary: BackendItinerary
+  stopovers: BackendStopover[]
+  activities: BackendActivity[]
 }
 interface BackendStopover {
   id: string; itineraryId: string; placeId: string | null; customName: string | null
@@ -513,6 +518,7 @@ async function loadMyItineraries(userId: string) {
     note: itinerary.description ?? '',
     source: itinerary.isAiGenerated ? 'demo-planner' : 'manual',
     status: itinerary.status,
+    updatedAt: itinerary.updatedAt,
   }))
   const stops: Stopover[] = backendStops.map(stop => {
     const place = placeById.get(stop.placeId ?? '')
@@ -522,8 +528,8 @@ async function loadMyItineraries(userId: string) {
       placeId: stop.placeId ?? undefined,
       name: stop.customName ?? place?.name ?? 'Địa điểm đã lưu',
       address: stop.customAddress ?? place?.address ?? place?.city ?? '',
-      lat: stop.latitude ?? undefined,
-      lng: stop.longitude ?? undefined,
+      lat: stop.latitude ?? place?.latitude ?? undefined,
+      lng: stop.longitude ?? place?.longitude ?? undefined,
       start: toDateTimeInput(stop.arrivalTime),
       end: toDateTimeInput(stop.departureTime),
       order: stop.stopOrder,
@@ -754,36 +760,121 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
     query,
     usePreferences: Boolean(options?.usePreferences),
   } }),
-  chat: input => request<TravelChatResponse>({ method: 'POST', url: '/ai/chat', data: input }),
+  chat: async input => {
+    const response = await request<TravelChatResponse>({ method: 'POST', url: '/ai/chat', data: input })
+    if (response.intent === 'trip_planning' && response.result.type === 'trip_preview' && response.result.preview) {
+      const normalizeLocal = (value: string) =>
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?\+07:00$/.test(value)
+          ? value.slice(0, 16)
+          : toDateTimeInput(value)
+      return {
+        ...response,
+        intent: 'trip_planning',
+        result: {
+          type: 'trip_preview',
+          preview: {
+            ...response.result.preview,
+            stops: response.result.preview.stops.map(stop => ({
+              ...stop,
+              start: normalizeLocal(stop.start),
+              end: normalizeLocal(stop.end),
+            })),
+            activities: response.result.preview.activities.map(activity => ({
+              ...activity,
+              start: normalizeLocal(activity.start),
+              end: normalizeLocal(activity.end),
+            })),
+          },
+        },
+      }
+    }
+    return response
+  },
   exploreChat: input => request<TravelChatResponse>({ method: 'POST', url: '/ai/explore/chat', data: input }),
   plan: input => request({ method: 'POST', url: '/ai/trip-planner', data: input }),
-  savePlannedTrip: async (userId, result: PlannerResult) => {
-    const trip = await request<BackendItinerary>({
-      method: 'POST', url: '/itineraries',
-      data: { name: result.trip.name, destinationCity: result.trip.city, description: result.trip.note, startDate: result.trip.startDate, endDate: result.trip.endDate, adultCount: result.trip.adults, childCount: result.trip.children, budget: result.trip.budget, currency: 'VND', status: 'SAVED' },
-    })
-    const savedStops = new Map<string, string>()
-    try {
-      for (const stop of [...result.stops].sort((a, b) => a.order - b.order)) {
-        if (!stop.placeId) throw new DomainError('PLACE_REQUIRED', 'Một điểm dừng chưa gắn với địa điểm trong danh mục.')
-        const created = await request<BackendStopover>({
-          method: 'POST', url: '/itineraries/' + trip.id + '/stopovers',
-          data: { placeId: stop.placeId, stopOrder: stop.order, arrivalTime: toBackendTime(stop.start), departureTime: toBackendTime(stop.end), description: stop.note },
-        })
-        savedStops.set(stop.id, created.id)
-        const activities = result.activities.filter(item => item.stopId === stop.id).sort((a, b) => a.start.localeCompare(b.start))
-        for (const [index, activity] of activities.entries()) {
-          await request<BackendActivity>({
-            method: 'POST', url: '/stopovers/' + created.id + '/activities',
-            data: { activityOrder: activity.order ?? index + 1, name: activity.name, description: activity.note, startTime: toBackendTime(activity.start), endTime: toBackendTime(activity.end), estimatedCost: activity.cost, currency: 'VND' },
-          })
-        }
+  saveItineraryPlan: async (userId, input: SaveItineraryPlanInput): Promise<Itinerary> => {
+    const toVietnamTimestamp = (value: string) =>
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)
+        ? `${value}:00+07:00`
+        : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value)
+          ? `${value}+07:00`
+          : toBackendTime(value)
+    const sortedStops = [...input.stops].sort((a, b) => a.start.localeCompare(b.start))
+    const stopoversPayload = sortedStops.map((stop, index) => {
+      if (!stop.placeId && (!stop.name.trim() || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lng))) {
+        throw new DomainError('STOP_LOCATION_REQUIRED', 'Điểm dừng tùy chỉnh cần tên và vị trí trên bản đồ.')
       }
-    } catch (error) {
-      await request<void>({ method: 'DELETE', url: '/itineraries/' + trip.id }).catch(() => undefined)
-      throw error
+      const stopActivities = input.activities
+        .filter(item => item.stopId === stop.id)
+        .sort((a, b) => a.start.localeCompare(b.start))
+        .map((activity, actIdx) => ({
+          activityOrder: actIdx + 1,
+          name: activity.name.trim() || stop.name.trim(),
+          description: activity.note?.trim() || null,
+          startTime: toVietnamTimestamp(activity.start),
+          endTime: toVietnamTimestamp(activity.end),
+          estimatedCost: activity.cost ?? 0,
+          currency: 'VND',
+        }))
+      return {
+        ...(stop.placeId
+          ? { placeId: stop.placeId }
+          : {
+              customName: stop.name.trim(),
+              customAddress: stop.address.trim() || null,
+              latitude: stop.lat,
+              longitude: stop.lng,
+            }),
+        stopOrder: index + 1,
+        arrivalTime: toVietnamTimestamp(stop.start),
+        departureTime: toVietnamTimestamp(stop.end),
+        description: stop.note?.trim() || null,
+        activities: stopActivities,
+      }
+    })
+    const payload = {
+      name: input.trip.name.trim(),
+      destinationCity: input.trip.city.trim(),
+      description: input.trip.note?.trim() || null,
+      startDate: input.trip.startDate,
+      endDate: input.trip.endDate,
+      timezone: 'Asia/Ho_Chi_Minh',
+      adultCount: input.trip.adults,
+      childCount: input.trip.children,
+      budget: input.trip.budget > 0 ? input.trip.budget : null,
+      currency: 'VND',
+      status: 'SAVED' as const,
+      isAiGenerated: input.trip.source === 'demo-planner',
+      ...(input.expectedUpdatedAt ? { expectedUpdatedAt: input.expectedUpdatedAt } : {}),
+      stopovers: stopoversPayload,
     }
-    return { ...result.trip, id: trip.id, userId, city: trip.destinationCity, note: trip.description ?? '', status: 'SAVED' as const, source: 'demo-planner' as const }
+    const saved = input.trip.id
+      ? await request<BackendItineraryPlan>({ method: 'PUT', url: `/itineraries/${input.trip.id}/plan`, data: payload })
+      : await request<BackendItineraryPlan>({ method: 'POST', url: '/itineraries/plan', data: payload })
+    return {
+      ...input.trip,
+      id: saved.itinerary.id,
+      userId,
+      name: saved.itinerary.name,
+      city: saved.itinerary.destinationCity,
+      startDate: saved.itinerary.startDate,
+      endDate: saved.itinerary.endDate,
+      adults: saved.itinerary.adultCount,
+      children: saved.itinerary.childCount,
+      budget: saved.itinerary.budget ?? input.trip.budget,
+      note: saved.itinerary.description ?? '',
+      status: saved.itinerary.status,
+      source: saved.itinerary.isAiGenerated ? 'demo-planner' : 'manual',
+      updatedAt: saved.itinerary.updatedAt,
+    }
+  },
+  savePlannedTrip: async (userId, result: PlannerResult) => {
+    const saved = await api.saveItineraryPlan(userId, {
+      trip: { ...result.trip, id: '', source: 'demo-planner', status: 'SAVED' },
+      stops: result.stops,
+      activities: result.activities.map(activity => ({ ...activity, cost: activity.cost ?? 0 })),
+    })
+    return { ...saved, status: 'SAVED' as const }
   },
   saveTrip: async (userId, values) => {
     const payload = { name: values.name, destinationCity: values.city, description: values.note || null, startDate: values.startDate, endDate: values.endDate, adultCount: values.adults, childCount: values.children, budget: values.budget, currency: 'VND', status: values.status }

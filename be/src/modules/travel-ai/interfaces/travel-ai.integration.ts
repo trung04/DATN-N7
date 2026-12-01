@@ -28,6 +28,10 @@ export interface PlanInput {
 
 export interface PlanPreview {
   id: string;
+  city?: string;
+  version?: number;
+  changedDay?: number | null;
+  totalDistanceKm?: number | null;
   startDate: string;
   partySize: number;
   summary: string;
@@ -38,6 +42,26 @@ export interface PlanPreview {
       placeId: string;
       start: string;
       end: string;
+      notes: string[];
+    }>;
+  }>;
+}
+
+export interface PreviewImportInput {
+  userId: string;
+  city: string;
+  startDate: string;
+  days: number;
+  partySize: number;
+  preferences?: string[];
+  conversationId?: string;
+  dayPlans: Array<{
+    day: number;
+    date: string;
+    activities: Array<{
+      placeId: string;
+      startTime: string;
+      endTime: string;
       notes: string[];
     }>;
   }>;
@@ -66,6 +90,8 @@ export interface ChatInput {
   message: string;
   intent: TravelChatIntent;
   conversationId?: string;
+  draftId?: string;
+  expectedVersion?: number;
   context: Record<string, unknown>;
   anonymous?: boolean;
 }
@@ -106,6 +132,7 @@ export interface PlaceReviewsPage {
 export interface TravelAiIntegration {
   recommend(input: RecommendInput): Promise<Recommendation[]>;
   preview(input: PlanInput): Promise<PlanPreview>;
+  importPreview(input: PreviewImportInput): Promise<PlanPreview>;
   chat(input: ChatInput): Promise<ChatResult>;
   searchPlaces(input: PlaceSearchInput): Promise<PlaceSearchPage>;
   placeReviews(placeId: string): Promise<PlaceReviewsPage>;

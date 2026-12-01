@@ -11,7 +11,7 @@ import { heroImage } from '@/lib/travel-images'
 
 const publicNav = [
   { to: '/', label: 'Trang chủ' }, { to: '/explore', label: 'Khám phá' }, { to: '/hotels', label: 'Khách sạn' },
-  { to: '/trips', label: 'Chuyến đi' }, { to: '/ai/recommendations', label: 'Gợi ý AI' },
+  { to: '/trips', label: 'Chuyến đi' },
 ]
 const partnerNav = [{ to: '/partner', label: 'Tổng quan', icon: LayoutDashboard }, { to: '/partner/hotels', label: 'Khách sạn', icon: Hotel }, { to: '/partner/rooms', label: 'Phòng', icon: BedDouble }, { to: '/partner/amenities', label: 'Tiện nghi', icon: Tags }, { to: '/partner/cancellation-policies', label: 'Chính sách hủy', icon: ScrollText }, { to: '/partner/profile', label: 'Thanh toán', icon: CreditCard }]
 partnerNav.splice(-1, 0, { to: '/partner/bookings', label: 'Đặt phòng', icon: CalendarDays })
@@ -55,7 +55,8 @@ export function TouristLayout() {
   const location = useLocation()
   const isPaymentPage = Boolean(useMatch('/bookings/:id/payment'))
   const isExploreWorkspace = location.pathname === '/explore'
-  const isTripDetailWorkspace = Boolean(useMatch('/trips/:id'))
+  const tripDetailMatch = useMatch('/trips/:id')
+  const isTripDetailWorkspace = location.pathname === '/trips/draft' || Boolean(tripDetailMatch)
   const hideFooter = isPaymentPage || isExploreWorkspace || isTripDetailWorkspace
   const user = useSession(s => s.user)
   const logout = useSession(s => s.logout)

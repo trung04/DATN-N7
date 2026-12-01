@@ -98,6 +98,10 @@ export interface TravelPlanResponse {
     cost: null;
   }>;
   totalCost: null;
+  draftId?: string;
+  draftVersion?: number;
+  changedDay?: number | null;
+  totalDistanceKm?: number | null;
   explanation: string;
   warnings: string[];
   input: PlanTravelRequest;

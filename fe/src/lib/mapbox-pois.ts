@@ -97,17 +97,72 @@ export async function fetchMapboxPois(query: MapPlaceQuery, token: string, signa
   return { data, meta: { returned: data.length, limit: 50, truncated: (payload.features?.length ?? 0) >= 50, zoom: query.zoom, provider: 'MAPBOX' } }
 }
 
+function normalizePlaceName(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+function isDuplicateOfBackendPlace(mapboxPoint: MapPlacePoint, backendPoints: MapPlacePoint[]): boolean {
+  const targetName = normalizePlaceName(mapboxPoint.name)
+  for (const existing of backendPoints) {
+    const dist = distanceMeters([mapboxPoint.lng, mapboxPoint.lat], [existing.lng, existing.lat])
+    if (dist <= 20) return true
+    if (dist <= 80) {
+      const existingName = normalizePlaceName(existing.name)
+      if (targetName && existingName && (existingName.includes(targetName) || targetName.includes(existingName))) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
 export async function loadMapPois(
   query: MapPlaceQuery,
   token: string,
   signal: AbortSignal,
-  backendFallback: () => Promise<MapPlacePage>,
+  backendPlaces: () => Promise<MapPlacePage>,
 ): Promise<MapPlacePage> {
-  try {
-    return await fetchMapboxPois(query, token, signal)
-  } catch (error) {
-    if (signal.aborted) throw error
-    const fallback = await backendFallback()
-    return { ...fallback, meta: { ...fallback.meta, provider: 'BACKEND_FALLBACK' } }
+  const [backendResult, mapboxResult] = await Promise.allSettled([
+    backendPlaces(),
+    fetchMapboxPois(query, token, signal),
+  ])
+
+  if (signal.aborted) {
+    throw new DOMException('Aborted', 'AbortError')
+  }
+
+  const backendData = backendResult.status === 'fulfilled' ? backendResult.value.data : []
+  const mapboxData = mapboxResult.status === 'fulfilled' ? mapboxResult.value.data : []
+
+  if (backendResult.status === 'rejected' && mapboxResult.status === 'rejected') {
+    throw mapboxResult.reason
+  }
+
+  const merged: MapPlacePoint[] = [...backendData]
+  for (const point of mapboxData) {
+    if (!isDuplicateOfBackendPlace(point, backendData)) {
+      merged.push(point)
+    }
+  }
+
+  return {
+    data: merged,
+    meta: {
+      returned: merged.length,
+      limit: Math.max(
+        backendResult.status === 'fulfilled' ? backendResult.value.meta.limit : 0,
+        mapboxResult.status === 'fulfilled' ? mapboxResult.value.meta.limit : 50,
+      ),
+      truncated:
+        (backendResult.status === 'fulfilled' && backendResult.value.meta.truncated) ||
+        (mapboxResult.status === 'fulfilled' && mapboxResult.value.meta.truncated),
+      zoom: query.zoom,
+      provider: mapboxResult.status === 'fulfilled' ? 'MAPBOX' : 'BACKEND_FALLBACK',
+    },
   }
 }
