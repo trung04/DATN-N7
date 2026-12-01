@@ -2,23 +2,58 @@ import { describe, expect, it } from 'vitest'
 import { itineraryMapCenter, mapPlacesToGeoJson, toggleCategory } from './map-place-geojson'
 
 describe('map place presentation data', () => {
-  it('keeps only marker properties in GeoJSON', () => {
-    expect(mapPlacesToGeoJson([{
-      id: 'place-1',
-      source: 'BACKEND',
+  it('keeps marker properties and lower sortKey for higher-rated popular places', () => {
+    const geojson = mapPlacesToGeoJson([
+      {
+        id: 'place-low',
+        source: 'MAPBOX',
+        name: 'Điểm nhỏ',
+        categoryCode: 'ATTRACTION',
+        categoryName: 'Điểm tham quan',
+        lat: 16.06,
+        lng: 108.22,
+      },
+      {
+        id: 'place-high',
+        source: 'BACKEND',
+        name: 'Cầu Rồng',
+        categoryCode: 'ATTRACTION',
+        categoryName: 'Điểm tham quan',
+        lat: 16.061,
+        lng: 108.227,
+        rating: 4.8,
+        reviewCount: 1500,
+      },
+    ])
+
+    expect(geojson.features).toHaveLength(2)
+    expect(geojson.features[1]?.properties).toMatchObject({
+      id: 'place-high',
       name: 'Cầu Rồng',
       categoryCode: 'ATTRACTION',
       categoryName: 'Điểm tham quan',
-      lat: 16.061,
-      lng: 108.227,
-    }])).toEqual({
-      type: 'FeatureCollection',
-      features: [{
-        type: 'Feature',
-        id: 'place-1',
-        geometry: { type: 'Point', coordinates: [108.227, 16.061] },
-        properties: { id: 'place-1', name: 'Cầu Rồng', categoryCode: 'ATTRACTION', categoryName: 'Điểm tham quan' },
-      }],
+    })
+    expect(geojson.features[1]!.properties.sortKey).toBeLessThan(
+      geojson.features[0]!.properties.sortKey,
+    )
+
+    const selectedGeojson = mapPlacesToGeoJson(
+      [
+        {
+          id: 'place-low',
+          source: 'MAPBOX',
+          name: 'Điểm nhỏ',
+          categoryCode: 'ATTRACTION',
+          categoryName: 'Điểm tham quan',
+          lat: 16.06,
+          lng: 108.22,
+        },
+      ],
+      'place-low',
+    )
+    expect(selectedGeojson.features[0]?.properties).toMatchObject({
+      selected: true,
+      sortKey: 0,
     })
   })
 
