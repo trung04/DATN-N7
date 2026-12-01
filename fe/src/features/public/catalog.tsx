@@ -1,6 +1,6 @@
 import { HotelReviews } from './HotelReviews'
 import { useSearchDraft } from '@/lib/use-search-filters'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, ChevronLeft, ChevronRight, Heart, MapPin, Sparkles, Star } from 'lucide-react'
@@ -8,15 +8,12 @@ import { Button } from '@/components/ui/button'
 import { CancellationPolicyTerms } from '@/components/cancellation-policy-terms'
 import { HotelDestinationSearch } from '@/components/hotel-destination-search'
 import { HotelSearchForm } from '@/components/hotel-search-form'
-import { Pagination } from '@/components/pagination'
 import { Card, DetailLink, EmptyState, ErrorState, Feedback, LoadingState, PageHeader, Picture } from '@/components/common'
 import { repo, isMock } from '@/services'
 import { api } from '@/services/api/client'
 import { currency, day, errorMessage, nights, todayPlus } from '@/lib/utils'
 import { useSession } from '@/stores/session'
-import { useCatalog, useFavorites, useMyItineraries, usePublicPlace, usePublicPlaceOptions, usePublicPlaces } from '@/hooks/data'
-import { readPage, readPageSize } from '@/lib/pagination'
-import { usePagination } from '@/lib/use-pagination'
+import { useCatalog, useFavorites, useMyItineraries, usePublicPlace } from '@/hooks/data'
 import { travelImage } from '@/lib/travel-images'
 import { seededHotelPhoto } from '@/lib/hotel-media'
 import { lowestBookableRoomPrice, readChildAges } from '@/lib/room-occupancy'
@@ -25,6 +22,7 @@ import type { Destination, Hotel, Stopover } from '@/types/domain'
 import { RoomTypePicker } from './RoomTypePicker'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { DestinationMap } from './destination-map'
+export { ExploreWorkspacePage as ExplorePage } from './explore-workspace'
 
 const cardTitle = 'text-lg font-semibold text-slate-900'
 const HOTELS_PER_PAGE = 12
@@ -173,96 +171,6 @@ function nextDate(date: string) {
 export function DestinationCard({ item }: { item: Destination }) { return <Card className="group overflow-hidden transition-shadow hover:shadow-md"><Picture label={item.name} src={item.image ?? travelImage(item.city)} /><div className="p-5"><div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#1E3A5F]">{item.category}</div><h3 className={cardTitle}>{item.name}</h3><p className="mt-1 flex items-center gap-1 text-sm text-slate-500"><MapPin size={14} />{item.region}, {item.city}</p><p className="mt-3 line-clamp-2 min-h-10 text-sm text-slate-600">{item.description}</p><div className="mt-4 flex items-center justify-between"><DetailLink to={'/explore/' + item.id} /><span className="text-sm font-medium">{item.price ? currency(item.price) : 'Miễn phí'}</span></div></div></Card> }
 export function HotelCard({ item, price, search = '' }: { item: Hotel; price: number; search?: string }) { return <Card className="group overflow-hidden transition-shadow hover:shadow-md"><HotelImage hotel={item} /><div className="p-5"><div className="mb-2 flex items-center justify-between"><div className="flex items-center gap-2"><span className="text-xs font-semibold uppercase tracking-wide text-[#1E3A5F]">{item.stars} sao</span>{isSampleHotel(item) && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">Dữ liệu mẫu</span>}</div>{item.rating && <span className="flex items-center gap-1 text-sm text-amber-700"><Star size={14} fill="currentColor" />{item.rating}</span>}</div><h3 className={cardTitle}>{hotelDisplayName(item)}</h3><p className="mt-1 flex items-center gap-1 text-sm text-slate-500"><MapPin size={14} />{hotelLocation(item)}</p><p className="mt-3 text-sm text-slate-600">{item.amenities.slice(0, 3).join(' · ')}</p><div className="mt-4 flex items-end justify-between gap-2"><DetailLink to={'/hotels/' + item.id + search} /><div className="text-right"><span className="text-xs text-slate-500">Từ / đêm</span><p className="font-semibold text-[#1E3A5F]">{currency(price)}</p></div></div></div></Card> }
 
-export function ExplorePage() {
-  const [params, setParams] = useSearchParams()
-  const latestParams = useRef(params)
-  useLayoutEffect(() => { latestParams.current = params }, [params])
-  const requestedPage = readPage(params)
-  const defaultPageSize = 10
-  const requestedSize = readPageSize(params, defaultPageSize)
-  const q = params.get('q')?.trim() ?? ''
-  const city = params.get('city') ?? ''
-  const category = params.get('category') ?? ''
-  const searchEnabled = Boolean(q) && !isMock
-  const selectedSort = params.get('sort')
-  const sort = selectedSort === 'rating' || selectedSort === 'name'
-    ? selectedSort
-    : searchEnabled ? 'relevance' : 'name'
-  const [draft, setDraft] = useState<{ query: string; value: string } | null>(null)
-  const keyword = draft?.query === q ? draft.value : q
-  const places = usePublicPlaces({
-    page: requestedPage,
-    limit: requestedSize,
-    search: q || undefined,
-    city: city || undefined,
-    categoryCode: category || undefined,
-    sortBy: sort === 'rating' ? 'averageRating' : 'name',
-    sortOrder: sort === 'rating' ? 'DESC' : 'ASC',
-    ...(sort === 'relevance' && { relevance: true }),
-  })
-  const options = usePublicPlaceOptions()
-  const { page, size, setPage, setSize } = usePagination(places.data?.meta.total, defaultPageSize)
-  const update = (key: string, value: string) => {
-    const next = new URLSearchParams(latestParams.current)
-    if (value) next.set(key, value); else next.delete(key)
-    next.delete('page')
-    latestParams.current = next
-    setParams(next)
-  }
-  const reset = () => {
-    setDraft(null)
-    latestParams.current = new URLSearchParams()
-    setParams(latestParams.current)
-  }
-  const items = places.data?.data ?? []
-  return <div className="container-app section-pad">
-    <PageHeader title="Khám phá điểm đến" description="Tìm địa điểm theo khu vực và loại trải nghiệm." />
-    <div className="mb-7 grid gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 lg:grid-cols-[2fr_1fr_1fr_1fr]">
-      <form onSubmit={e => { e.preventDefault(); setDraft(null); update('q', keyword.trim()) }} className="flex items-end gap-2">
-        <label className="min-w-0 flex-1 text-sm font-medium">Tìm địa điểm
-          <input
-            placeholder="Ví dụ: nơi ngắm hoàng hôn"
-            value={keyword}
-            maxLength={200}
-            onChange={e => setDraft({ query: q, value: e.target.value })}
-          />
-        </label>
-        <Button type="submit">Tìm</Button>
-      </form>
-      <label className="text-sm font-medium">Thành phố
-        <select value={city} onChange={e => update('city', e.target.value)}>
-          <option value="">Tất cả</option>
-          {(options.data?.cities ?? []).map(value => <option key={value} value={value}>{value}</option>)}
-        </select>
-      </label>
-      <label className="text-sm font-medium">Loại hình
-        <select value={category} onChange={e => update('category', e.target.value)}>
-          <option value="">Tất cả</option>
-          {(options.data?.categories ?? []).map(option => <option key={option.code} value={option.code}>{option.name}</option>)}
-        </select>
-      </label>
-      <label className="text-sm font-medium">Sắp xếp
-        <select value={sort} onChange={e => update('sort', e.target.value)}>
-          {searchEnabled && <option value="relevance">Phù hợp nhất</option>}
-          <option value="name">Tên A–Z</option>
-          <option value="rating">Đánh giá cao</option>
-        </select>
-      </label>
-    </div>
-    {places.isFetching && !places.isLoading && <p role="status" className="mb-3 text-sm text-slate-600">Đang cập nhật kết quả…</p>}
-    {searchEnabled && !places.isFetching && !places.error && places.data?.searchMode === 'keyword' && (
-      <p role="status" className="mb-3 text-sm text-slate-600">Đang hiển thị kết quả theo từ khóa.</p>
-    )}
-    {places.isLoading ? <LoadingState /> : places.error ? (
-      <ErrorState message={errorMessage(places.error)} retry={() => { void places.refetch() }} />
-    ) : items.length ? <>
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{items.map(item => <DestinationCard key={item.id} item={item} />)}</div>
-      <Pagination page={page} size={size} total={places.data?.meta.total ?? 0} onPageChange={setPage} onSizeChange={setSize} />
-    </> : (
-      <EmptyState title="Không tìm thấy điểm đến" description="Thử đổi từ khóa hoặc bỏ bớt bộ lọc." action={<Button variant="secondary" onClick={reset}>Xóa bộ lọc</Button>} />
-    )}
-  </div>
-}
 export function DestinationDetailPage() {
   const { id } = useParams()
   const { data: item, isLoading, error } = usePublicPlace(id)

@@ -131,7 +131,13 @@ export function readChat(
   userId: string,
 ): ChatResult {
   const envelope = record(value);
-  if (envelope.intent !== undefined && envelope.intent !== expectedIntent)
+  const allowedGeneralChat =
+    expectedIntent === 'recommendation' && envelope.intent === 'general_chat';
+  if (
+    envelope.intent !== undefined &&
+    envelope.intent !== expectedIntent &&
+    !allowedGeneralChat
+  )
     invalid();
   const intent: TravelChatIntent = expectedIntent;
   const source = chatMessageSource(envelope.message_source);

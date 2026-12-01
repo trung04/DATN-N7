@@ -271,9 +271,9 @@ export const mock = {
     const preferenceTerms = pref ? [...pref.categories, ...pref.topics].map(item => item.name).join(' ') : ''
     const terms = (query + ' ' + preferenceTerms).toLowerCase().split(/\s+/).filter(x => x.length > 2)
     const items = [
-      ...data.destinations.map(x => ({ id: x.id, type: 'destination' as const, name: x.name, city: x.city, price: x.price, tags: x.tags, description: x.description })),
-      ...data.hotels.map(x => ({ id: x.id, type: 'hotel' as const, name: x.name, city: x.city, price: data.rooms.find(r => r.hotelId === x.id)?.basePrice ?? 0, tags: x.amenities, description: x.description })),
-      ...data.restaurants.map(x => ({ id: x.id, type: 'restaurant' as const, name: x.name, city: x.city, price: x.price, tags: [x.cuisine], description: x.description })),
+      ...data.destinations.map(x => ({ id: x.id, type: 'destination' as const, name: x.name, city: x.city, address: x.region || x.city, category: x.category, lat: x.lat ?? null, lng: x.lng ?? null, rating: x.rating ?? 4.6, reviewCount: x.reviewCount ?? 120, image: x.image ?? null, price: x.price, tags: x.tags, description: x.description })),
+      ...data.hotels.map(x => ({ id: x.id, type: 'hotel' as const, name: x.name, city: x.city, address: x.address, category: `Khách sạn ${x.stars} sao`, lat: x.lat ?? null, lng: x.lng ?? null, rating: x.rating ?? x.stars, reviewCount: 85, image: x.image ?? null, price: data.rooms.find(r => r.hotelId === x.id)?.basePrice ?? 0, tags: x.amenities, description: x.description })),
+      ...data.restaurants.map(x => ({ id: x.id, type: 'restaurant' as const, name: x.name, city: x.city, address: x.area || x.city, category: x.cuisine || 'Nhà hàng', lat: null, lng: null, rating: x.rating ?? 4.5, reviewCount: 64, image: x.image ?? null, price: x.price, tags: [x.cuisine], description: x.description })),
     ]
     return items.map(item => {
       const searchable = (item.name + ' ' + item.city + ' ' + item.tags.join(' ')).toLowerCase()
@@ -281,9 +281,15 @@ export const mock = {
       return { ...item, score: matches.length, reason: matches.length ? 'Phù hợp: ' + matches.slice(0, 3).join(', ') : 'Có trong danh mục du lịch của hệ thống' }
     }).sort((a, b) => b.score - a.score).slice(0, 12)
   },
+  exploreChat: async (input: { message: string; conversationId?: string; preferences?: string[] }): Promise<TravelChatResponse> => {
+    const query = [input.message, ...(input.preferences ?? [])].join(' ')
+    const pois = await mock.recommend(query)
+    return { conversationId: input.conversationId ?? uid('conversation'), intent: 'recommendation', status: 'answered', message: `Mình tìm được ${pois.length} địa điểm phù hợp trong dữ liệu demo.`, messageSource: 'template', degraded: false, result: { type: 'recommendation', pois } }
+  },
   chat: async (input: TravelChatInput): Promise<TravelChatResponse> => {
     if (input.intent === 'recommendation') {
-      const pois = await mock.recommend(input.message, { usePreferences: input.usePreferences })
+      const query = [input.message, ...(input.preferences ?? [])].join(' ')
+      const pois = await mock.recommend(query, { usePreferences: input.usePreferences && !input.preferences })
       return { conversationId: uid('conversation'), intent: input.intent, status: 'answered', message: `Mình tìm được ${pois.length} gợi ý trong dữ liệu demo phù hợp với yêu cầu của bạn.`, messageSource: 'template', degraded: false, result: { type: 'recommendation', pois } }
     }
     assert(input.planner, 'INPUT', 'Cần thông tin chuyến đi để lập lịch trình.')

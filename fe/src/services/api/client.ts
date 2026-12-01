@@ -580,7 +580,7 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
   publicPlace: (placeId, signal) => request<BackendPlace>({ method: 'GET', url: '/places/' + placeId, signal }).then(mapBackendPlace),
   publicPlaceOptions: async signal => {
     const options = await request<PlaceCatalogOptions>({ method: 'GET', url: '/places/options', signal })
-    return { cities: options.cities, categories: options.categories }
+    return { cities: options.cities, categories: options.categories, topics: options.topics ?? [] }
   },
   mapPlaces: async (query, signal) => {
     const page = await request<BackendMapPlacePage>({
@@ -753,6 +753,7 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
     usePreferences: Boolean(options?.usePreferences),
   } }),
   chat: input => request<TravelChatResponse>({ method: 'POST', url: '/ai/chat', data: input }),
+  exploreChat: input => request<TravelChatResponse>({ method: 'POST', url: '/ai/explore/chat', data: input }),
   plan: input => request({ method: 'POST', url: '/ai/trip-planner', data: input }),
   savePlannedTrip: async (userId, result: PlannerResult) => {
     const trip = await request<BackendItinerary>({
@@ -906,6 +907,7 @@ export type PublicPlacePage<T> = Page<T> & { searchMode?: 'semantic' | 'keyword'
 export interface PublicPlaceOptions {
   cities: string[]
   categories: PlaceCatalogOptions['categories']
+  topics?: PlaceCatalogOptions['topics']
 }
 
 type PublicPlacesApi = {

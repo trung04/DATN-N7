@@ -215,8 +215,26 @@ export interface AppData {
 }
 
 export interface PlannerInput { city: string; startDate: string; endDate: string; adults: number; children: number; budget: number; interests: string[]; style: string; note: string }
-export interface TravelRecommendation { id: string; type: 'destination' | 'hotel' | 'restaurant'; name: string; city: string; price: number | null; tags: string[]; description: string; score: number; reason: string }
-export interface TravelChatInput { message: string; intent: 'recommendation' | 'trip_planning'; usePreferences?: boolean; conversationId?: string; planner?: PlannerInput }
+export interface TravelRecommendation {
+  id: string
+  type: 'destination' | 'hotel' | 'restaurant'
+  name: string
+  city: string
+  address?: string | null
+  category?: string | null
+  lat?: number | null
+  lng?: number | null
+  rating?: number | null
+  reviewCount?: number
+  image?: string | null
+  price: number | null
+  tags: string[]
+  description: string
+  score: number
+  reason: string
+}
+export interface ExploreChatInput { message: string; conversationId?: string; preferences?: string[] }
+export interface TravelChatInput { message: string; intent: 'recommendation' | 'trip_planning'; usePreferences?: boolean; preferences?: string[]; conversationId?: string; planner?: PlannerInput }
 export interface PlannerResult { trip: Itinerary; stops: Stopover[]; activities: Array<Omit<TravelActivity, 'cost'> & { cost: number | null }>; totalCost: number | null; explanation: string; warnings?: string[]; costBreakdown?: { lodging: number; food: number; activities: number }; reasons?: Record<string, string>; input?: PlannerInput }
 interface TravelChatResponseBase { conversationId: string; status: string; message: string; messageSource: 'gemini' | 'template_fallback' | 'template' | 'workflow'; degraded: boolean }
 export type TravelChatResponse =

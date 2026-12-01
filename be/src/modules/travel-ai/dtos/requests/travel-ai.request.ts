@@ -83,6 +83,27 @@ export enum TravelChatIntentDto {
   TRIP_PLANNING = 'trip_planning',
 }
 
+export class ExploreChatRequest {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  message: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(128)
+  conversationId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(120, { each: true })
+  preferences?: string[];
+}
+
 export class ChatTravelRequest {
   @Transform(trim)
   @IsString()
@@ -95,6 +116,13 @@ export class ChatTravelRequest {
 
   @IsBoolean()
   usePreferences = false;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(120, { each: true })
+  preferences?: string[];
 
   @IsOptional()
   @Transform(trim)
