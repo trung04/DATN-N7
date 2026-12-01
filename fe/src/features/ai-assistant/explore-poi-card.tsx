@@ -1,20 +1,22 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, Heart, LocateFixed, MapPin } from 'lucide-react'
+import { Check, Clock3, Heart, LocateFixed, MapPin } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useFavorites } from '@/hooks/data'
+import { summarizeOpeningHours } from '@/lib/opening-hours'
 import { travelImage } from '@/lib/travel-images'
 import { hasValidCoordinates } from '@/lib/coordinates'
 import { currency, errorMessage } from '@/lib/utils'
 import { isMock, repo } from '@/services'
 import { api } from '@/services/api/client'
 import { useSession } from '@/stores/session'
-import type { ExplorePoiItem } from './types'
+import { formatPoiCategory, type ExplorePoiItem } from './types'
 
 interface Props {
   index: number
   item: ExplorePoiItem
+  layout?: 'grid' | 'row'
   active?: boolean
   selectedForPlanner?: boolean
   showPlannerSelect?: boolean
@@ -50,6 +52,7 @@ function RatingDots({ rating, reviewCount }: { rating?: number | null; reviewCou
 export function ExplorePoiCard({
   index,
   item,
+  layout = 'row',
   active = false,
   selectedForPlanner = false,
   showPlannerSelect = false,
@@ -80,6 +83,10 @@ export function ExplorePoiCard({
   const detailPath = item.type === 'hotel' ? `/hotels/${item.id}` : `/explore/${item.id}`
   const hasCoords = hasValidCoordinates(item.lat ?? undefined, item.lng ?? undefined)
   const canPlan = item.type !== 'hotel'
+  const categoryLabel = formatPoiCategory(item.category, item.type)
+  const cleanDescription = item.description?.trim() ?? ''
+  const openingSummary = summarizeOpeningHours(item.openingHours)
+  const isGrid = layout === 'grid'
 
   const toggleFavorite = async () => {
     if (!user || user.role !== 'tourist') {
@@ -101,16 +108,29 @@ export function ExplorePoiCard({
       data-poi-id={item.id}
       onMouseEnter={() => onHover?.(item.id)}
       onMouseLeave={() => onHover?.(null)}
-      onClick={() => onSelect?.(item)}
       className={
-        'group cursor-pointer rounded-2xl border bg-white p-3.5 transition-all ' +
+        'group flex flex-col overflow-hidden rounded-2xl border bg-white transition-all ' +
+        (isGrid ? 'h-full p-3 ' : 'p-3.5 ') +
         (active
           ? 'border-[#1E3A5F] ring-2 ring-[#1E3A5F]/20 shadow-md'
           : 'border-slate-200 hover:border-slate-300 hover:shadow-sm')
       }
     >
-      <div className="grid gap-4 sm:grid-cols-[190px_minmax(0,1fr)]">
-        <div className="relative aspect-[4/3] w-full min-w-0 max-w-full overflow-hidden rounded-xl bg-slate-100 sm:aspect-auto sm:h-full sm:min-h-[156px]">
+      <div
+        className={
+          isGrid
+            ? 'flex h-full flex-col gap-3'
+            : 'grid gap-4 sm:grid-cols-[190px_minmax(0,1fr)]'
+        }
+      >
+        <div
+          className={
+            'relative w-full min-w-0 max-w-full overflow-hidden rounded-xl bg-slate-100 ' +
+            (isGrid
+              ? 'aspect-[16/10] shrink-0'
+              : 'aspect-[4/3] sm:aspect-auto sm:h-full sm:min-h-[152px]')
+          }
+        >
           {imageSrc ? (
             <img
               src={imageSrc}
@@ -148,10 +168,10 @@ export function ExplorePoiCard({
           </span>
         </div>
 
-        <div className="flex min-w-0 flex-col justify-between">
+        <div className="flex min-w-0 flex-1 flex-col justify-between">
           <div>
             <div className="flex items-start justify-between gap-2">
-              <h3 className="text-base font-bold leading-snug text-slate-900">
+              <h3 className="line-clamp-2 text-base font-bold leading-snug text-slate-900">
                 {index + 1}. {item.name}
               </h3>
               {item.price !== null && (
@@ -164,27 +184,45 @@ export function ExplorePoiCard({
             <RatingDots rating={item.rating} reviewCount={item.reviewCount} />
 
             <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
-              {item.category && <span className="font-medium text-slate-700">{item.category}</span>}
-              {item.category && <span>·</span>}
-              <span className="inline-flex items-center gap-1 truncate">
+              <span className="font-medium text-[#1E3A5F]">{categoryLabel}</span>
+              <span>·</span>
+              <span className="inline-flex min-w-0 items-center gap-1 truncate">
                 <MapPin size={12} className="shrink-0" />
-                {item.address && item.address !== item.city
-                  ? `${item.address}, ${item.city}`
-                  : item.city}
+                <span className="truncate">
+                  {item.address && item.address !== item.city
+                    ? `${item.address}, ${item.city}`
+                    : item.city}
+                </span>
               </span>
             </p>
 
-            {(item.reason || item.description) && (
-              <div className="mt-2.5">
-                {item.reason ? (
-                  <p className="line-clamp-3 rounded-lg border border-[#D7E3EE] bg-[#EAF0F6]/75 px-2.5 py-1.5 text-xs leading-5 text-slate-800">
-                    {item.reason}
-                  </p>
-                ) : (
-                  <p className="line-clamp-3 text-xs leading-5 text-slate-600">
-                    {item.description}
-                  </p>
+            {cleanDescription && (
+              <p
+                className={
+                  'mt-2 text-xs leading-5 text-slate-600 ' +
+                  (isGrid ? 'line-clamp-2' : 'line-clamp-3')
+                }
+              >
+                {cleanDescription}
+              </p>
+            )}
+
+            {(openingSummary || (item.tags && item.tags.length > 0)) && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                {openingSummary && (
+                  <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-[#EAF0F6] px-2 py-0.5 font-medium text-[#1E3A5F]">
+                    <Clock3 size={11} className="shrink-0" />
+                    <span className="truncate">{openingSummary}</span>
+                  </span>
                 )}
+                {(item.tags ?? []).slice(0, isGrid ? 2 : 3).map(tag => (
+                  <span
+                    key={tag}
+                    className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600"
+                  >
+                    {tag}
+                  </span>
+                ))}
               </div>
             )}
 
@@ -195,7 +233,7 @@ export function ExplorePoiCard({
             )}
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-1">
             <div className="flex flex-wrap items-center gap-1.5">
               {showPlannerSelect && canPlan && onTogglePlannerSelect && (
                 <button
@@ -220,11 +258,17 @@ export function ExplorePoiCard({
               {hasCoords && onSelect && (
                 <button
                   type="button"
+                  aria-pressed={active}
                   onClick={event => {
                     event.stopPropagation()
                     onSelect(item)
                   }}
-                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:border-[#1E3A5F] hover:text-[#1E3A5F]"
+                  className={
+                    'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition ' +
+                    (active
+                      ? 'border-[#1E3A5F] bg-[#EAF0F6] text-[#1E3A5F]'
+                      : 'border-slate-200 text-slate-600 hover:border-[#1E3A5F] hover:text-[#1E3A5F]')
+                  }
                 >
                   <LocateFixed size={12} />
                   Trên bản đồ
@@ -236,7 +280,7 @@ export function ExplorePoiCard({
               asChild
               size="sm"
               variant="secondary"
-              className="rounded-full border-slate-300 px-4 text-xs font-semibold"
+              className="rounded-full border-slate-300 px-3.5 text-xs font-semibold"
               onClick={event => event.stopPropagation()}
             >
               <Link to={detailPath}>Xem chi tiết</Link>

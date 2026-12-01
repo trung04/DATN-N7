@@ -1,8 +1,9 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import {
   ArrowRight,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -12,6 +13,7 @@ import {
   Plus,
   SlidersHorizontal,
   Sparkles,
+  X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -20,10 +22,11 @@ import { Pagination } from '@/components/pagination'
 import { TravelAssistantChatPanel } from '@/features/ai-assistant/chat-panel'
 import { ExplorePoiCard } from '@/features/ai-assistant/explore-poi-card'
 import { PoiResultsMap } from '@/features/ai-assistant/poi-results-map'
-import type {
-  AssistantMessage,
-  ExplorePoiItem,
-  ExploreResultTurn,
+import {
+  formatPoiCategory,
+  type AssistantMessage,
+  type ExplorePoiItem,
+  type ExploreResultTurn,
 } from '@/features/ai-assistant/types'
 import {
   useMyPreference,
@@ -35,6 +38,7 @@ import { readPage, readPageSize } from '@/lib/pagination'
 import { usePagination } from '@/lib/use-pagination'
 import { errorMessage, uid } from '@/lib/utils'
 import { isMock, repo } from '@/services'
+import { useExploreChatStore } from '@/stores/explore-chat'
 import { useSession } from '@/stores/session'
 import type { Destination, TravelRecommendation } from '@/types/domain'
 
@@ -43,7 +47,6 @@ const EXPLORE_QUICK_CHIPS = [
   'Quán ăn hải sản ngon',
   'Điểm ngắm hoàng hôn đẹp',
 ]
-const MAX_COLLAPSED_PREF_CHIPS = 6
 
 function destinationToPoi(item: Destination): ExplorePoiItem {
   return {
@@ -52,12 +55,14 @@ function destinationToPoi(item: Destination): ExplorePoiItem {
     name: item.name,
     city: item.city,
     address: item.region,
-    category: item.category,
+    category: formatPoiCategory(item.category, 'destination'),
     lat: item.lat ?? null,
     lng: item.lng ?? null,
     rating: item.rating ?? null,
     reviewCount: item.reviewCount ?? 0,
     image: item.image ?? null,
+    openingHours: item.openingHours ?? null,
+    estimatedVisitDurationMinutes: item.estimatedVisitDurationMinutes ?? null,
     price: item.price,
     description: item.description,
     tags: item.tags,
@@ -71,21 +76,17 @@ function recommendationToPoi(item: TravelRecommendation): ExplorePoiItem {
     name: item.name,
     city: item.city,
     address: item.address ?? null,
-    category:
-      item.category ??
-      (item.type === 'hotel'
-        ? 'Khách sạn'
-        : item.type === 'restaurant'
-          ? 'Nhà hàng'
-          : 'Điểm tham quan'),
+    category: formatPoiCategory(item.category, item.type),
     lat: item.lat ?? null,
     lng: item.lng ?? null,
     rating: item.rating ?? null,
     reviewCount: item.reviewCount ?? 0,
     image: item.image ?? null,
+    openingHours: item.openingHours ?? null,
+    bestVisitTimes: item.bestVisitTimes ?? [],
+    estimatedVisitDurationMinutes: item.estimatedVisitDurationMinutes ?? null,
     price: item.price,
     description: item.description,
-    reason: item.reason,
     tags: item.tags,
     rawRecommendation: item,
   }
@@ -95,6 +96,37 @@ export function ExploreWorkspacePage() {
   const user = useSession(s => s.user)
   const setPlannerSeedPois = useSession(s => s.setPlannerSeedPois)
   const navigate = useNavigate()
+
+  const ownerKey = user?.id ?? 'guest'
+  const syncOwner = useExploreChatStore(s => s.syncOwner)
+  const chatOpen = useExploreChatStore(s => s.chatOpen)
+  const setChatOpen = useExploreChatStore(s => s.setChatOpen)
+  const mapOpen = useExploreChatStore(s => s.mapOpen)
+  const setMapOpen = useExploreChatStore(s => s.setMapOpen)
+  const viewMode = useExploreChatStore(s => s.viewMode)
+  const setViewMode = useExploreChatStore(s => s.setViewMode)
+  const conversationId = useExploreChatStore(s => s.conversationId)
+  const setConversationId = useExploreChatStore(s => s.setConversationId)
+  const messages = useExploreChatStore(s => s.messages)
+  const appendMessage = useExploreChatStore(s => s.appendMessage)
+  const turns = useExploreChatStore(s => s.turns)
+  const addTurn = useExploreChatStore(s => s.addTurn)
+  const activeTurnId = useExploreChatStore(s => s.activeTurnId)
+  const setActiveTurnId = useExploreChatStore(s => s.setActiveTurnId)
+  const activePoiId = useExploreChatStore(s => s.activePoiId)
+  const setActivePoiId = useExploreChatStore(s => s.setActivePoiId)
+  const selectedPlannerIds = useExploreChatStore(s => s.selectedPlannerIds)
+  const setSelectedPlannerIds = useExploreChatStore(s => s.setSelectedPlannerIds)
+  const togglePlannerId = useExploreChatStore(s => s.togglePlannerId)
+  const usePreferences = useExploreChatStore(s => s.usePreferences)
+  const setUsePreferences = useExploreChatStore(s => s.setUsePreferences)
+  const exploreTagOverrides = useExploreChatStore(s => s.exploreTagOverrides)
+  const setExploreTagOverrides = useExploreChatStore(s => s.setExploreTagOverrides)
+  const resetConversation = useExploreChatStore(s => s.resetConversation)
+
+  useEffect(() => {
+    syncOwner(ownerKey)
+  }, [ownerKey, syncOwner])
 
   const [params, setParams] = useSearchParams()
   const latestParams = useRef(params)
@@ -137,19 +169,36 @@ export function ExploreWorkspacePage() {
     defaultPageSize,
   )
 
-  const [viewMode, setViewMode] = useState<'catalog' | 'ai'>('catalog')
   const [mobileTab, setMobileTab] = useState<'chat' | 'list' | 'map'>('list')
   const [mapExpanded, setMapExpanded] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(true)
-
-  const [conversationId, setConversationId] = useState<string | undefined>(undefined)
-  const [usePreferences, setUsePreferences] = useState(true)
-  const [exploreTagOverrides, setExploreTagOverrides] = useState<Record<string, boolean>>({})
-  const [showAllPreferenceTags, setShowAllPreferenceTags] = useState(false)
-  const [messages, setMessages] = useState<AssistantMessage[]>([])
-  const [turns, setTurns] = useState<ExploreResultTurn[]>([])
-  const [activeTurnId, setActiveTurnId] = useState<string | null>(null)
+  const [tagPopoverOpen, setTagPopoverOpen] = useState(false)
   const [chatBusy, setChatBusy] = useState(false)
+  const [hoveredPoiId, setHoveredPoiId] = useState<string | null>(null)
+  const [loginPromptOpen, setLoginPromptOpen] = useState(false)
+  const [pendingPlannerUrl, setPendingPlannerUrl] = useState('/ai/trip-planner')
+
+  const listContainerRef = useRef<HTMLDivElement>(null)
+  const tagPopoverRef = useRef<HTMLDivElement>(null)
+  const requestSeqRef = useRef(0)
+
+  useEffect(() => {
+    if (!tagPopoverOpen) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (tagPopoverRef.current && !tagPopoverRef.current.contains(event.target as Node)) {
+        setTagPopoverOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setTagPopoverOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [tagPopoverOpen])
 
   const savedPreferenceNames = useMemo(() => {
     const pref = myPreferenceQuery.data?.preference
@@ -226,17 +275,14 @@ export function ExploreWorkspacePage() {
     [allPreferenceTags, selectedExplorePreferences],
   )
 
-  const visiblePreferenceTags = showAllPreferenceTags
-    ? orderedPreferenceTags
-    : orderedPreferenceTags.slice(0, MAX_COLLAPSED_PREF_CHIPS)
-  const hiddenPreferenceCount = Math.max(
-    0,
-    orderedPreferenceTags.length - MAX_COLLAPSED_PREF_CHIPS,
-  )
-
   const toggleExplorePreferenceTag = (name: string) => {
     const currentlySelected = isPreferenceSelected(name)
     setExploreTagOverrides(previous => ({ ...previous, [name]: !currentlySelected }))
+  }
+
+  const clearExplorePreferences = () => {
+    setUsePreferences(false)
+    setExploreTagOverrides({})
   }
 
   const handleToggleSavedPreferences = (checked: boolean) => {
@@ -250,14 +296,6 @@ export function ExploreWorkspacePage() {
     })
   }
 
-  const [activePoiId, setActivePoiId] = useState<string | null>(null)
-  const [hoveredPoiId, setHoveredPoiId] = useState<string | null>(null)
-  const [selectedPlannerIds, setSelectedPlannerIds] = useState<string[]>([])
-  const [loginPromptOpen, setLoginPromptOpen] = useState(false)
-  const [pendingPlannerUrl, setPendingPlannerUrl] = useState('/ai/trip-planner')
-
-  const listContainerRef = useRef<HTMLDivElement>(null)
-
   const updateFilter = (key: string, value: string) => {
     const next = new URLSearchParams(latestParams.current)
     if (value) next.set(key, value)
@@ -265,6 +303,7 @@ export function ExploreWorkspacePage() {
     next.delete('page')
     latestParams.current = next
     setParams(next)
+    setActivePoiId(null)
     setViewMode('catalog')
   }
 
@@ -272,6 +311,7 @@ export function ExploreWorkspacePage() {
     setDraftKeyword(null)
     latestParams.current = new URLSearchParams()
     setParams(latestParams.current)
+    setActivePoiId(null)
     setViewMode('catalog')
   }
 
@@ -294,6 +334,9 @@ export function ExploreWorkspacePage() {
 
   const focusPoi = (poiId: string, scrollList = false) => {
     setActivePoiId(poiId)
+    if (!mapOpen && window.innerWidth >= 1024) {
+      setMapOpen(true)
+    }
     if (scrollList) {
       const target = listContainerRef.current?.querySelector<HTMLElement>(
         `[data-poi-id="${CSS.escape(poiId)}"]`,
@@ -303,14 +346,16 @@ export function ExploreWorkspacePage() {
   }
 
   const sendChatMessage = async (text: string) => {
+    const requestSeq = ++requestSeqRef.current
     const userMessage: AssistantMessage = {
       id: uid('msg'),
       role: 'user',
       text,
       createdAt: Date.now(),
     }
-    setMessages(previous => [...previous, userMessage])
+    appendMessage(userMessage)
     setChatBusy(true)
+    setTagPopoverOpen(false)
     try {
       const isTourist = user?.role === 'tourist'
       const response =
@@ -330,6 +375,7 @@ export function ExploreWorkspacePage() {
               ...(conversationId ? { conversationId } : {}),
             })
 
+      if (requestSeq !== requestSeqRef.current) return
       if (response.result.type !== 'recommendation') {
         throw new Error('Phản hồi gợi ý không hợp lệ.')
       }
@@ -347,59 +393,39 @@ export function ExploreWorkspacePage() {
           pois,
           degraded: response.degraded,
         }
-        setTurns(previous => [...previous, nextTurn])
-        setActiveTurnId(turnId)
-        setViewMode('ai')
-        setActivePoiId(pois[0]?.id ?? null)
-        setSelectedPlannerIds([])
+        addTurn(nextTurn)
         setMobileTab('list')
       }
 
-      setMessages(previous => [
-        ...previous,
-        {
-          id: uid('msg'),
-          role: 'assistant',
-          text: response.message,
-          createdAt: Date.now(),
-          degraded: response.degraded,
-          resultTurnId: turnId,
-          resultLabel: turnId ? text : undefined,
-          resultCount: turnId ? pois.length : undefined,
-        },
-      ])
+      appendMessage({
+        id: uid('msg'),
+        role: 'assistant',
+        text: response.message,
+        createdAt: Date.now(),
+        degraded: response.degraded,
+        resultTurnId: turnId,
+        resultLabel: turnId ? text : undefined,
+        resultCount: turnId ? pois.length : undefined,
+      })
     } catch (error) {
-      setMessages(previous => [
-        ...previous,
-        {
-          id: uid('msg'),
-          role: 'assistant',
-          text: errorMessage(error),
-          createdAt: Date.now(),
-          error: true,
-        },
-      ])
+      if (requestSeq !== requestSeqRef.current) return
+      appendMessage({
+        id: uid('msg'),
+        role: 'assistant',
+        text: errorMessage(error),
+        createdAt: Date.now(),
+        error: true,
+      })
     } finally {
-      setChatBusy(false)
+      if (requestSeq === requestSeqRef.current) setChatBusy(false)
     }
   }
 
   const resetChat = () => {
-    setConversationId(undefined)
-    setMessages([])
-    setTurns([])
-    setActiveTurnId(null)
-    setSelectedPlannerIds([])
-    setViewMode('catalog')
-    setActivePoiId(null)
-  }
-
-  const togglePlannerSelection = (item: ExplorePoiItem) => {
-    setSelectedPlannerIds(current =>
-      current.includes(item.id)
-        ? current.filter(id => id !== item.id)
-        : [...current, item.id],
-    )
+    requestSeqRef.current += 1
+    setChatBusy(false)
+    setTagPopoverOpen(false)
+    resetConversation()
   }
 
   const transferToAiPlanner = () => {
@@ -430,13 +456,30 @@ export function ExploreWorkspacePage() {
     if (!nextTurn) return
     setActiveTurnId(nextTurn.id)
     setViewMode('ai')
-    setActivePoiId(nextTurn.pois[0]?.id ?? null)
+    setActivePoiId(null)
     setSelectedPlannerIds([])
   }
 
-  const gridClass = mapExpanded
-    ? 'lg:grid-cols-[clamp(300px,24vw,360px)_minmax(0,1fr)]'
-    : 'lg:grid-cols-[clamp(300px,24vw,360px)_minmax(0,1fr)_clamp(300px,28vw,430px)]'
+  const bothPanelsOpen = chatOpen && mapOpen
+  const effectiveMapExpanded = mapOpen && mapExpanded
+  const cardLayout: 'grid' | 'row' = bothPanelsOpen ? 'row' : 'grid'
+  const cardGridClass = bothPanelsOpen
+    ? 'space-y-3'
+    : chatOpen || mapOpen
+      ? 'grid gap-4 sm:grid-cols-2'
+      : 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3'
+
+  const desktopGridClass = effectiveMapExpanded
+    ? chatOpen
+      ? 'lg:grid-cols-[clamp(300px,24vw,360px)_minmax(0,1fr)]'
+      : 'lg:grid-cols-[minmax(0,1fr)]'
+    : chatOpen && mapOpen
+      ? 'lg:grid-cols-[clamp(300px,24vw,360px)_minmax(0,1fr)_clamp(300px,28vw,430px)]'
+      : chatOpen
+        ? 'lg:grid-cols-[clamp(310px,25vw,370px)_minmax(0,1fr)]'
+        : mapOpen
+          ? 'lg:grid-cols-[minmax(0,1fr)_clamp(340px,36vw,500px)]'
+          : 'lg:grid-cols-[minmax(0,1fr)]'
 
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-slate-100">
@@ -468,11 +511,19 @@ export function ExploreWorkspacePage() {
       <div
         className={
           'grid min-h-0 gap-3 bg-slate-100 p-3 lg:fixed lg:inset-x-0 lg:bottom-0 lg:top-16 lg:z-30 ' +
-          gridClass
+          desktopGridClass
         }
       >
-        {/* Cột trái: Khung chatbot hỏi đáp AI */}
-        <div className={mobileTab === 'chat' ? 'block min-h-0' : 'hidden min-h-0 lg:block'}>
+        {/* Cột trái: Khung chatbot hỏi đáp AI (ẩn/hiện theo toggle chatOpen trên desktop) */}
+        <div
+          className={
+            mobileTab === 'chat'
+              ? 'block min-h-0'
+              : chatOpen
+                ? 'hidden min-h-0 lg:block'
+                : 'hidden min-h-0'
+          }
+        >
           <TravelAssistantChatPanel
             title="Trợ lý AI Khám phá"
             subtitle="Hỏi đáp & gợi ý địa điểm"
@@ -482,6 +533,7 @@ export function ExploreWorkspacePage() {
             activeResultTurnId={viewMode === 'ai' ? activeTurn?.id ?? null : null}
             onSend={sendChatMessage}
             onReset={resetChat}
+            onClose={() => setChatOpen(false)}
             onOpenResultTurn={turnId => {
               setActiveTurnId(turnId)
               setViewMode('ai')
@@ -489,59 +541,113 @@ export function ExploreWorkspacePage() {
               setMobileTab('list')
             }}
             headerAddon={
-              <div className="space-y-2.5">
-                {user?.role === 'tourist' ? (
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+              <div ref={tagPopoverRef} className="relative">
+                <div className="flex items-center justify-between gap-2">
+                  {user?.role === 'tourist' ? (
+                    <label className="flex min-w-0 cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700">
                       <input
                         type="checkbox"
-                        className="!m-0 !h-3.5 !w-3.5 !min-h-0 accent-[#1E3A5F]"
+                        className="!m-0 !h-3.5 !w-3.5 !min-h-0 shrink-0 accent-[#1E3A5F]"
                         checked={usePreferences}
                         onChange={event =>
                           handleToggleSavedPreferences(event.target.checked)
                         }
                       />
-                      <span>Sử dụng sở thích đã lưu</span>
+                      <span className="truncate">Sở thích đã lưu</span>
                     </label>
-                    <span className="shrink-0 text-[11px] text-slate-500">
-                      {selectedExplorePreferences.length > 0
-                        ? `${selectedExplorePreferences.length} đã chọn`
-                        : 'Chỉ áp dụng tại đây'}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
-                    <span>Hỏi gợi ý miễn phí, không cần đăng nhập</span>
+                  ) : (
                     <Link
                       to={'/dang-nhap?returnTo=' + encodeURIComponent('/explore')}
-                      className="shrink-0 font-semibold text-[#1E3A5F] hover:underline"
+                      className="truncate text-xs font-semibold text-[#1E3A5F] hover:underline"
                     >
-                      Đăng nhập
+                      Đăng nhập để lưu sở thích
                     </Link>
+                  )}
+
+                  {orderedPreferenceTags.length > 0 && (
+                    <button
+                      type="button"
+                      aria-expanded={tagPopoverOpen}
+                      aria-label="Chọn tag sở thích cho trang khám phá"
+                      onClick={() => setTagPopoverOpen(open => !open)}
+                      className={
+                        'inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ' +
+                        (selectedExplorePreferences.length > 0 || tagPopoverOpen
+                          ? 'border-[#1E3A5F] bg-[#EAF0F6] text-[#1E3A5F]'
+                          : 'border-slate-300 bg-white text-slate-700 hover:border-[#1E3A5F] hover:text-[#1E3A5F]')
+                      }
+                    >
+                      <span>
+                        {selectedExplorePreferences.length > 0
+                          ? `Tag (${selectedExplorePreferences.length}/${orderedPreferenceTags.length})`
+                          : `Tag (${orderedPreferenceTags.length})`}
+                      </span>
+                      <ChevronDown
+                        size={12}
+                        className={'transition-transform ' + (tagPopoverOpen ? 'rotate-180' : '')}
+                      />
+                    </button>
+                  )}
+                </div>
+
+                {selectedExplorePreferences.length > 0 && !tagPopoverOpen && (
+                  <div className="mt-1.5 flex items-center gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+                    {selectedExplorePreferences.slice(0, 3).map(name => (
+                      <span
+                        key={name}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#1E3A5F] px-2 py-0.5 text-[10px] font-medium text-white"
+                      >
+                        {name}
+                        <button
+                          type="button"
+                          aria-label={`Bỏ tag ${name}`}
+                          onClick={() => toggleExplorePreferenceTag(name)}
+                          className="rounded-full hover:bg-white/20"
+                        >
+                          <X size={10} />
+                        </button>
+                      </span>
+                    ))}
+                    {selectedExplorePreferences.length > 3 && (
+                      <button
+                        type="button"
+                        onClick={() => setTagPopoverOpen(true)}
+                        className="shrink-0 rounded-full bg-[#EAF0F6] px-2 py-0.5 text-[10px] font-semibold text-[#1E3A5F]"
+                      >
+                        +{selectedExplorePreferences.length - 3}
+                      </button>
+                    )}
                   </div>
                 )}
 
-                {orderedPreferenceTags.length > 0 && (
-                  <div>
-                    <div
-                      aria-label="Tag sở thích cho trang khám phá"
-                      className={
-                        'flex flex-wrap gap-1.5 ' +
-                        (showAllPreferenceTags ? 'max-h-36 overflow-y-auto pr-1' : '')
-                      }
-                    >
-                      {visiblePreferenceTags.map(tag => {
+                {tagPopoverOpen && (
+                  <div
+                    role="dialog"
+                    aria-label="Danh sách tag sở thích"
+                    className="absolute left-0 right-0 top-full z-40 mt-2 rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
+                  >
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-800">
+                        Tag sở thích ({orderedPreferenceTags.length})
+                      </span>
+                      {selectedExplorePreferences.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearExplorePreferences}
+                          className="text-[11px] font-medium text-slate-500 hover:text-[#1E3A5F]"
+                        >
+                          Bỏ chọn tất cả
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                      {orderedPreferenceTags.map(tag => {
                         const selected = isPreferenceSelected(tag.name)
                         return (
                           <button
                             key={tag.name}
                             type="button"
                             aria-pressed={selected}
-                            title={
-                              tag.saved
-                                ? 'Sở thích đã lưu · Bấm để bật/tắt riêng cho trang Khám phá'
-                                : 'Bấm để áp dụng tạm thời cho trang Khám phá'
-                            }
                             onClick={() => toggleExplorePreferenceTag(tag.name)}
                             className={
                               'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ' +
@@ -555,34 +661,20 @@ export function ExploreWorkspacePage() {
                           </button>
                         )
                       })}
-
-                      {hiddenPreferenceCount > 0 && !showAllPreferenceTags && (
-                        <button
-                          type="button"
-                          aria-label={`Hiển thị thêm ${hiddenPreferenceCount} tag sở thích`}
-                          aria-expanded={false}
-                          onClick={() => setShowAllPreferenceTags(true)}
-                          className="inline-flex items-center gap-0.5 rounded-full border border-dashed border-[#1E3A5F]/60 bg-[#EAF0F6]/70 px-2.5 py-1 text-[11px] font-semibold text-[#1E3A5F] transition hover:bg-[#EAF0F6]"
-                        >
-                          <Plus size={12} />
-                          <span>{hiddenPreferenceCount}</span>
-                        </button>
-                      )}
-
-                      {hiddenPreferenceCount > 0 && showAllPreferenceTags && (
-                        <button
-                          type="button"
-                          aria-expanded={true}
-                          onClick={() => setShowAllPreferenceTags(false)}
-                          className="inline-flex items-center rounded-full border border-slate-300 bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-200"
-                        >
-                          Thu gọn
-                        </button>
-                      )}
                     </div>
-                    <p className="mt-1.5 text-[11px] text-slate-500">
-                      Chọn tag chỉ áp dụng cho phiên Khám phá, không thay đổi hồ sơ sở thích.
-                    </p>
+                    <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                      <p className="text-[10px] text-slate-500">
+                        Chỉ áp dụng cho phiên Khám phá, không lưu vào hồ sơ.
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-7 rounded-full px-3 text-[11px]"
+                        onClick={() => setTagPopoverOpen(false)}
+                      >
+                        Xong
+                      </Button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -590,8 +682,8 @@ export function ExploreWorkspacePage() {
           />
         </div>
 
-        {/* Cột giữa: Danh sách POI (Kết quả AI hoặc Danh mục) */}
-        {!mapExpanded && (
+        {/* Cột giữa: Grid / Danh sách POI */}
+        {!effectiveMapExpanded && (
           <section
             aria-label="Danh sách địa điểm"
             className={
@@ -600,47 +692,48 @@ export function ExploreWorkspacePage() {
             }
           >
             <header className="shrink-0 border-b border-slate-200 px-4 py-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                {viewMode === 'ai' && activeTurn ? (
-                  <div className="flex min-w-0 items-center gap-2">
-                    <div className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-xs text-slate-600">
-                      <button
-                        type="button"
-                        aria-label="Kết quả trước"
-                        disabled={activeTurnIndex <= 0}
-                        onClick={() => goTurn(-1)}
-                        className="rounded-full p-0.5 hover:bg-slate-200 disabled:opacity-35"
-                      >
-                        <ChevronLeft size={14} />
-                      </button>
-                      <span className="px-1 font-semibold tabular-nums">
-                        {activeTurnIndex + 1} / {turns.length}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label="Kết quả tiếp theo"
-                        disabled={activeTurnIndex >= turns.length - 1}
-                        onClick={() => goTurn(1)}
-                        className="rounded-full p-0.5 hover:bg-slate-200 disabled:opacity-35"
-                      >
-                        <ChevronRight size={14} />
-                      </button>
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {viewMode === 'ai' && activeTurn ? (
+                    <div className="flex min-w-0 items-center gap-2">
+                      {turns.length > 1 && (
+                        <div className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-xs text-slate-600">
+                          <button
+                            type="button"
+                            aria-label="Kết quả trước"
+                            disabled={activeTurnIndex <= 0}
+                            onClick={() => goTurn(-1)}
+                            className="rounded-full p-0.5 hover:bg-slate-200 disabled:opacity-35"
+                          >
+                            <ChevronLeft size={14} />
+                          </button>
+                          <span className="px-1 font-semibold tabular-nums">
+                            {activeTurnIndex + 1} / {turns.length}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Kết quả tiếp theo"
+                            disabled={activeTurnIndex >= turns.length - 1}
+                            onClick={() => goTurn(1)}
+                            className="rounded-full p-0.5 hover:bg-slate-200 disabled:opacity-35"
+                          >
+                            <ChevronRight size={14} />
+                          </button>
+                        </div>
+                      )}
+                      <h1 className="truncate text-base font-bold text-slate-900">
+                        Kết quả cho &ldquo;{activeTurn.query}&rdquo;
+                      </h1>
                     </div>
-                    <h1 className="truncate text-base font-bold text-slate-900">
-                      Kết quả cho &ldquo;{activeTurn.query}&rdquo;
-                    </h1>
-                  </div>
-                ) : (
-                  <div className="min-w-0">
-                    <h1 className="flex items-center gap-2 text-base font-bold text-slate-900">
-                      <Compass size={18} className="text-[#1E3A5F]" />
-                      Khám phá điểm đến
-                    </h1>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      Tìm địa điểm theo khu vực, loại hình hoặc hỏi trực tiếp trợ lý AI bên trái.
-                    </p>
-                  </div>
-                )}
+                  ) : (
+                    <div className="min-w-0">
+                      <h1 className="flex items-center gap-1.5 text-base font-bold text-slate-900">
+                        <Compass size={17} className="shrink-0 text-[#1E3A5F]" />
+                        <span className="truncate">Khám phá điểm đến</span>
+                      </h1>
+                    </div>
+                  )}
+                </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   {turns.length > 0 && (
@@ -779,20 +872,21 @@ export function ExploreWorkspacePage() {
 
             <div
               ref={listContainerRef}
-              className="min-h-0 flex-1 overflow-y-auto px-4 py-4 [scrollbar-gutter:stable]"
+              className="min-h-0 flex-1 overflow-y-auto px-4 pb-20 pt-4 [scrollbar-gutter:stable]"
             >
               {viewMode === 'ai' && activeTurn ? (
                 aiPois.length > 0 ? (
-                  <div className="space-y-3">
+                  <div className={cardGridClass}>
                     {aiPois.map((poi, index) => (
                       <ExplorePoiCard
                         key={`${poi.type}-${poi.id}`}
                         index={index}
                         item={poi}
+                        layout={cardLayout}
                         active={activePoiId === poi.id}
                         showPlannerSelect
                         selectedForPlanner={selectedPlannerIds.includes(poi.id)}
-                        onTogglePlannerSelect={togglePlannerSelection}
+                        onTogglePlannerSelect={item => togglePlannerId(item.id)}
                         onHover={setHoveredPoiId}
                         onSelect={item => {
                           focusPoi(item.id)
@@ -834,12 +928,13 @@ export function ExploreWorkspacePage() {
                     />
                   ) : catalogPois.length > 0 ? (
                     <>
-                      <div className="space-y-3">
+                      <div className={cardGridClass}>
                         {catalogPois.map((poi, index) => (
                           <ExplorePoiCard
                             key={poi.id}
                             index={(page - 1) * size + index}
                             item={poi}
+                            layout={cardLayout}
                             active={activePoiId === poi.id}
                             onHover={setHoveredPoiId}
                             onSelect={item => {
@@ -860,7 +955,7 @@ export function ExploreWorkspacePage() {
                   ) : (
                     <EmptyState
                       title="Không tìm thấy điểm đến"
-                      description="Thử đổi từ khóa, bỏ bớt bộ lọc hoặc hỏi trợ lý AI bên trái."
+                      description="Thử đổi từ khóa, bỏ bớt bộ lọc hoặc mở Trợ lý AI để hỏi gợi ý."
                       action={
                         <Button variant="secondary" onClick={resetFilters}>
                           Xóa bộ lọc
@@ -874,14 +969,28 @@ export function ExploreWorkspacePage() {
           </section>
         )}
 
-        {/* Cột phải: Bản đồ vị trí POI */}
-        <div className={mobileTab === 'map' ? 'block min-h-0' : 'hidden min-h-0 lg:block'}>
+        {/* Cột phải: Bản đồ vị trí POI (ẩn/hiện theo toggle mapOpen trên desktop) */}
+        <div
+          className={
+            mobileTab === 'map'
+              ? 'block min-h-0'
+              : mapOpen
+                ? 'hidden min-h-0 lg:block'
+                : 'hidden min-h-0'
+          }
+        >
           <PoiResultsMap
             items={visiblePois}
             activeId={activePoiId}
             hoveredId={hoveredPoiId}
-            expanded={mapExpanded}
+            onlyShowActiveMarker
+            pinIndexOffset={viewMode === 'catalog' ? (page - 1) * size : 0}
+            expanded={effectiveMapExpanded}
             onToggleExpand={() => setMapExpanded(current => !current)}
+            onClose={() => {
+              setMapOpen(false)
+              setMapExpanded(false)
+            }}
             onSelectPoi={poiId => {
               focusPoi(poiId, true)
               if (mapExpanded) setMapExpanded(false)
@@ -889,6 +998,43 @@ export function ExploreWorkspacePage() {
           />
         </div>
       </div>
+
+      {/* Nút nổi ghim ở góc cuối bên trái: Mở khung Trợ lý AI */}
+      {!chatOpen && (
+        <button
+          type="button"
+          aria-label="Mở Trợ lý AI"
+          onClick={() => setChatOpen(true)}
+          className="fixed bottom-5 left-5 z-40 hidden items-center gap-2 rounded-full bg-[#1E3A5F] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-[#1E3A5F]/30 ring-1 ring-white/20 transition-all hover:-translate-y-0.5 hover:bg-[#294E7B] lg:inline-flex"
+        >
+          <Sparkles size={16} />
+          <span>Trợ lý AI</span>
+          {turns.length > 0 && (
+            <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">
+              {turns.length}
+            </span>
+          )}
+        </button>
+      )}
+
+      {/* Nút nổi ghim ở góc cuối bên phải: Mở Bản đồ */}
+      {!mapOpen && (
+        <button
+          type="button"
+          aria-label="Mở Bản đồ"
+          onClick={() => setMapOpen(true)}
+          className="fixed bottom-5 right-5 z-40 hidden items-center gap-2 rounded-full bg-[#1E3A5F] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-[#1E3A5F]/30 ring-1 ring-white/20 transition-all hover:-translate-y-0.5 hover:bg-[#294E7B] lg:inline-flex"
+        >
+          <MapIcon size={16} />
+          <span>Bản đồ</span>
+          {activePoiId && (
+            <span
+              aria-hidden="true"
+              className="h-2 w-2 rounded-full bg-amber-300 ring-2 ring-[#1E3A5F]"
+            />
+          )}
+        </button>
+      )}
 
       <Dialog open={loginPromptOpen} onOpenChange={setLoginPromptOpen}>
         <DialogContent
