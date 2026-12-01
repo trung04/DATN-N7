@@ -22,6 +22,7 @@ import type { Destination, Hotel, Stopover } from '@/types/domain'
 import { RoomTypePicker } from './RoomTypePicker'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { DestinationMap } from './destination-map'
+import { OpeningHoursList, PlaceReviewsSlide } from './place-detail-sections'
 export { ExploreWorkspacePage as ExplorePage } from './explore-workspace'
 
 const cardTitle = 'text-lg font-semibold text-slate-900'
@@ -168,7 +169,7 @@ function nextDate(date: string) {
   return next.toISOString().slice(0, 10)
 }
 
-export function DestinationCard({ item }: { item: Destination }) { return <Card className="group overflow-hidden transition-shadow hover:shadow-md"><Picture label={item.name} src={item.image ?? travelImage(item.city)} /><div className="p-5"><div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#1E3A5F]">{item.category}</div><h3 className={cardTitle}>{item.name}</h3><p className="mt-1 flex items-center gap-1 text-sm text-slate-500"><MapPin size={14} />{item.region}, {item.city}</p><p className="mt-3 line-clamp-2 min-h-10 text-sm text-slate-600">{item.description}</p><div className="mt-4 flex items-center justify-between"><DetailLink to={'/explore/' + item.id} /><span className="text-sm font-medium">{item.price ? currency(item.price) : 'Miễn phí'}</span></div></div></Card> }
+export function DestinationCard({ item }: { item: Destination }) { return <Card className="group overflow-hidden transition-shadow hover:shadow-md"><Picture label={item.name} src={item.image ?? travelImage(item.city)} fallbackSrc={travelImage(item.city)} /><div className="p-5"><div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#1E3A5F]">{item.category}</div><h3 className={cardTitle}>{item.name}</h3><p className="mt-1 flex items-center gap-1 text-sm text-slate-500"><MapPin size={14} />{item.region}, {item.city}</p><p className="mt-3 line-clamp-2 min-h-10 text-sm text-slate-600">{item.description}</p><div className="mt-4 flex items-center justify-between"><DetailLink to={'/explore/' + item.id} /><span className="text-sm font-medium">{item.price ? currency(item.price) : 'Miễn phí'}</span></div></div></Card> }
 export function HotelCard({ item, price, search = '' }: { item: Hotel; price: number; search?: string }) { return <Card className="group overflow-hidden transition-shadow hover:shadow-md"><HotelImage hotel={item} /><div className="p-5"><div className="mb-2 flex items-center justify-between"><div className="flex items-center gap-2"><span className="text-xs font-semibold uppercase tracking-wide text-[#1E3A5F]">{item.stars} sao</span>{isSampleHotel(item) && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">Dữ liệu mẫu</span>}</div>{item.rating && <span className="flex items-center gap-1 text-sm text-amber-700"><Star size={14} fill="currentColor" />{item.rating}</span>}</div><h3 className={cardTitle}>{hotelDisplayName(item)}</h3><p className="mt-1 flex items-center gap-1 text-sm text-slate-500"><MapPin size={14} />{hotelLocation(item)}</p><p className="mt-3 text-sm text-slate-600">{item.amenities.slice(0, 3).join(' · ')}</p><div className="mt-4 flex items-end justify-between gap-2"><DetailLink to={'/hotels/' + item.id + search} /><div className="text-right"><span className="text-xs text-slate-500">Từ / đêm</span><p className="font-semibold text-[#1E3A5F]">{currency(price)}</p></div></div></div></Card> }
 
 export function DestinationDetailPage() {
@@ -180,20 +181,35 @@ export function DestinationDetailPage() {
   return <div className="container-app section-pad">
     <Link className="text-sm text-[#1E3A5F] hover:underline" to="/explore">← Khám phá</Link>
     <div className="mt-5 grid gap-8 lg:grid-cols-[1.2fr_.8fr]">
-      <Picture label={item.name} src={item.image ?? travelImage(item.city)} className="rounded-xl" />
+      <Picture label={item.name} src={item.image ?? travelImage(item.city)} fallbackSrc={travelImage(item.city)} className="rounded-xl" />
       <div>
         <span className="text-sm font-semibold text-[#1E3A5F]">{item.category}</span>
         <h1 className="mt-2 text-3xl font-semibold">{item.name}</h1>
         <p className="mt-2 text-slate-500">{item.region}, {item.city}</p>
         <p className="mt-6 leading-7 text-slate-700">{item.description}</p>
-        <dl className="mt-6 grid gap-3 text-sm">
-          <div><dt className="font-semibold">Giờ hoạt động</dt><dd className="text-slate-600">{item.openingHours ?? 'Chưa có thông tin'}</dd></div>
-          <div><dt className="font-semibold">Giá tham khảo</dt><dd className="text-slate-600">{item.price ? currency(item.price) : 'Miễn phí'}</dd></div>
+        <dl className="mt-6 grid gap-4 text-sm">
+          <div>
+            <dt className="font-semibold text-slate-900">Giờ hoạt động</dt>
+            <dd className="text-slate-600">
+              <OpeningHoursList display={item.openingHours} weekly={item.openingHoursWeekly} />
+            </dd>
+          </div>
+          <div><dt className="font-semibold text-slate-900">Giá tham khảo</dt><dd className="mt-1 text-slate-600">{item.price ? currency(item.price) : 'Miễn phí'}</dd></div>
         </dl>
         <div className="mt-7 flex flex-wrap items-center gap-3"><AddDestinationToTrip place={item} /><FavoriteButton id={item.id} targetType="PLACE" /></div>
       </div>
     </div>
-    <DestinationMap place={item} />
+    <section className="mt-10">
+      <h2 className="mb-4 text-2xl font-semibold text-[#1E3A5F]">Vị trí & Đánh giá</h2>
+      <div className="grid gap-6 lg:grid-cols-[7fr_3fr]">
+        <DestinationMap place={item} embedded />
+        <PlaceReviewsSlide
+          placeId={item.id}
+          averageRating={item.rating}
+          reviewCount={item.reviewCount}
+        />
+      </div>
+    </section>
   </div>
 }
 
