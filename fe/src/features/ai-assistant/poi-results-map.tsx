@@ -1,0 +1,242 @@
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import mapboxgl, { type Map as MapboxMap, type Marker } from 'mapbox-gl'
+import { MapPin, Maximize2, Minimize2 } from 'lucide-react'
+import 'mapbox-gl/dist/mapbox-gl.css'
+import { hasValidCoordinates } from '@/lib/coordinates'
+import { mapboxLocaleVi } from '@/lib/mapbox-locale'
+import { useMapboxToken } from '@/lib/use-mapbox-token'
+import type { ExplorePoiItem } from './types'
+
+interface Props {
+  items: ExplorePoiItem[]
+  activeId?: string | null
+  hoveredId?: string | null
+  expanded?: boolean
+  onToggleExpand?: () => void
+  onSelectPoi: (id: string) => void
+}
+
+const DEFAULT_CENTER: [number, number] = [108.2022, 16.0544]
+
+export function PoiResultsMap({
+  items,
+  activeId,
+  hoveredId,
+  expanded = false,
+  onToggleExpand,
+  onSelectPoi,
+}: Props) {
+  const token = useMapboxToken()
+  const webglSupported = useMemo(() => {
+    try {
+      return mapboxgl.supported()
+    } catch {
+      return false
+    }
+  }, [])
+  const containerRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<MapboxMap | null>(null)
+  const markersRef = useRef<Marker[]>([])
+  const [mapReady, setMapReady] = useState(false)
+  const [mapError, setMapError] = useState('')
+  const onSelectPoiEvent = useEffectEvent(onSelectPoi)
+
+  const mappable = useMemo(
+    () =>
+      items
+        .map((item, index) => ({ item, index }))
+        .filter(({ item }) => hasValidCoordinates(item.lat ?? undefined, item.lng ?? undefined)),
+    [items],
+  )
+  const mappableRef = useRef(mappable)
+  useEffect(() => {
+    mappableRef.current = mappable
+  }, [mappable])
+
+  const itemSignature = useMemo(
+    () => mappable.map(({ item }) => `${item.id}:${item.lat}:${item.lng}`).join('|'),
+    [mappable],
+  )
+
+  useEffect(() => {
+    if (!token || !webglSupported || !containerRef.current) return
+    containerRef.current.replaceChildren()
+    let map: MapboxMap
+    try {
+      map = new mapboxgl.Map({
+        locale: mapboxLocaleVi,
+        accessToken: token,
+        container: containerRef.current,
+        style: 'mapbox://styles/mapbox/streets-v12',
+        center: DEFAULT_CENTER,
+        zoom: 11,
+        cooperativeGestures: true,
+      })
+    } catch {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setMapError('Không khởi tạo được bản đồ Mapbox. Kiểm tra cấu hình token.')
+      return
+    }
+    mapRef.current = map
+    map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right')
+    const observer = new ResizeObserver(() => map.resize())
+    observer.observe(containerRef.current)
+
+    let loaded = false
+    const timeout = window.setTimeout(() => {
+      if (!loaded) setMapError('Bản đồ tải chậm. Kiểm tra kết nối mạng hoặc token Mapbox.')
+    }, 12000)
+
+    map.on('load', () => {
+      loaded = true
+      window.clearTimeout(timeout)
+      setMapError('')
+      setMapReady(true)
+      map.resize()
+    })
+    map.on('error', () => {
+      if (!loaded) {
+        window.clearTimeout(timeout)
+        setMapError('Không tải được bản đồ Mapbox.')
+      }
+    })
+
+    return () => {
+      window.clearTimeout(timeout)
+      observer.disconnect()
+      markersRef.current.forEach(marker => marker.remove())
+      markersRef.current = []
+      map.remove()
+      mapRef.current = null
+      setMapReady(false)
+    }
+  }, [token, webglSupported])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+
+    markersRef.current.forEach(marker => marker.remove())
+    markersRef.current = []
+
+    mappable.forEach(({ item, index }) => {
+      const isHighlighted = activeId === item.id || hoveredId === item.id
+      const wrapper = document.createElement('button')
+      wrapper.type = 'button'
+      wrapper.setAttribute('aria-label', `${index + 1}. ${item.name}`)
+      wrapper.title = item.name
+      wrapper.className = 'group relative flex items-center gap-1.5 border-0 bg-transparent p-0 focus:outline-none'
+      wrapper.style.zIndex = isHighlighted ? '20' : '1'
+
+      const pin = document.createElement('span')
+      pin.textContent = String(index + 1)
+      pin.className = isHighlighted
+        ? 'flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#1E3A5F] bg-white text-sm font-bold text-[#1E3A5F] shadow-lg transition-transform scale-110'
+        : 'flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-[#1E3A5F] text-xs font-bold text-white shadow-md transition-transform hover:scale-110'
+      wrapper.append(pin)
+
+      if (isHighlighted || mappable.length <= 6) {
+        const label = document.createElement('span')
+        label.textContent = item.name
+        label.className =
+          'max-w-[140px] truncate rounded-md bg-white/95 px-2 py-0.5 text-[11px] font-semibold text-slate-900 shadow-sm ring-1 ring-slate-200'
+        wrapper.append(label)
+      }
+
+      wrapper.addEventListener('click', event => {
+        event.stopPropagation()
+        onSelectPoiEvent(item.id)
+      })
+
+      const marker = new mapboxgl.Marker({ element: wrapper, anchor: 'left' })
+        .setLngLat([item.lng!, item.lat!])
+        .addTo(map)
+      markersRef.current.push(marker)
+    })
+  }, [activeId, hoveredId, mapReady, mappable])
+
+  useEffect(() => {
+    const map = mapRef.current
+    const current = mappableRef.current
+    if (!map || !mapReady || !current.length) return
+    if (current.length === 1) {
+      map.flyTo({ center: [current[0]!.item.lng!, current[0]!.item.lat!], zoom: 14, duration: 600 })
+      return
+    }
+    const bounds = new mapboxgl.LngLatBounds()
+    current.forEach(({ item }) => bounds.extend([item.lng!, item.lat!]))
+    map.fitBounds(bounds, { padding: 56, maxZoom: 14, duration: 600 })
+  }, [itemSignature, mapReady])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || !activeId) return
+    const target = mappable.find(({ item }) => item.id === activeId)
+    if (target) {
+      map.flyTo({ center: [target.item.lng!, target.item.lat!], zoom: Math.max(map.getZoom(), 13.5), duration: 500 })
+    }
+  }, [activeId, mapReady, mappable])
+
+  if (!token) {
+    return (
+      <div className="flex h-full min-h-[420px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
+        <MapPin size={28} className="text-slate-400" />
+        <p className="mt-3 text-sm font-semibold text-slate-800">Chưa cấu hình Mapbox</p>
+        <p className="mt-1 max-w-xs text-xs text-slate-500">
+          Thêm <code className="rounded bg-white px-1 py-0.5">VITE_MAPBOX_ACCESS_TOKEN</code> để xem vị trí các địa điểm trên bản đồ.
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <section
+      aria-label="Bản đồ vị trí địa điểm"
+      className="relative h-full min-h-[460px] min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm lg:min-h-0"
+    >
+      <div ref={containerRef} className="h-full w-full" />
+
+      {onToggleExpand && (
+        <button
+          type="button"
+          onClick={onToggleExpand}
+          aria-label={expanded ? 'Thu gọn bản đồ' : 'Phóng to bản đồ'}
+          title={expanded ? 'Thu gọn bản đồ' : 'Phóng to bản đồ'}
+          className="absolute left-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-700 shadow-md transition hover:bg-white hover:text-[#1E3A5F]"
+        >
+          {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+        </button>
+      )}
+
+      {!webglSupported && (
+        <div
+          role="alert"
+          className="absolute inset-x-3 top-14 z-20 rounded-xl border border-amber-200 bg-white/95 p-3 text-xs text-amber-800 shadow"
+        >
+          Trình duyệt không hỗ trợ WebGL để hiển thị bản đồ tương tác.
+        </div>
+      )}
+
+      {!mapReady && webglSupported && !mapError && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-slate-100/80 text-xs text-slate-600">
+          Đang tải bản đồ...
+        </div>
+      )}
+
+      {mapError && (
+        <div
+          role="alert"
+          className="absolute inset-x-3 top-14 z-20 rounded-xl border border-amber-200 bg-white/95 p-3 text-xs text-amber-800 shadow"
+        >
+          {mapError}
+        </div>
+      )}
+
+      <div className="absolute left-14 top-3 z-10 rounded-full bg-white/95 px-3 py-1.5 text-[11px] font-medium text-slate-700 shadow-md ring-1 ring-slate-200/80">
+        {mappable.length > 0
+          ? `${mappable.length}/${items.length} điểm trên bản đồ`
+          : 'Chưa có tọa độ bản đồ'}
+      </div>
+    </section>
+  )
+}

@@ -45,4 +45,22 @@ describe('travel recommendation API', () => {
       usePreferences: true,
     })
   })
+
+  it('calls the public explore chat endpoint for unauthenticated discovery', async () => {
+    transport.mockResolvedValueOnce({
+      data: { conversationId: 'c-guest', intent: 'recommendation', status: 'answered', message: 'ok', messageSource: 'gemini', degraded: false, result: { type: 'recommendation', pois: [] } },
+      status: 200, statusText: 'OK', headers: {}, config: {},
+    })
+    await api.exploreChat({
+      message: 'Địa điểm biển đẹp ở Đà Nẵng',
+      conversationId: 'c-guest',
+    })
+
+    const config = transport.mock.calls[0]?.[0] as AxiosRequestConfig
+    expect(config).toMatchObject({ method: 'post', url: '/ai/explore/chat' })
+    expect(JSON.parse(config.data as string)).toEqual({
+      message: 'Địa điểm biển đẹp ở Đà Nẵng',
+      conversationId: 'c-guest',
+    })
+  })
 })

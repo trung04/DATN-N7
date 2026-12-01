@@ -38,6 +38,7 @@ export function usePublicPlaceOptions() {
       return {
         cities: [...new Set(destinations.map(place => place.city).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'vi')),
         categories: [...new Set(destinations.map(place => place.category).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'vi')).map(name => ({ code: name, name })),
+        topics: [...new Set(destinations.flatMap(place => place.tags).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'vi')).map(name => ({ code: name, name })),
       }
     },
     staleTime: 5 * 60 * 1000,

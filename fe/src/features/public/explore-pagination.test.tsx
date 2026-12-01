@@ -29,6 +29,8 @@ vi.mock('@/hooks/data', () => ({
   usePublicPlace,
   usePublicPlaces,
   usePublicPlaceOptions,
+  useMyPreference: () => ({ data: { preference: null }, isLoading: false, error: null }),
+  usePreferenceOptions: () => ({ data: { categories: [], topics: [] }, isLoading: false, error: null }),
   useFavorites: () => ({ data: [], isLoading: false, error: null }),
   useMyItineraries: () => ({ data: { trips: [], stops: [], activities: [] }, isLoading: false, error: null }),
 }))
