@@ -17,6 +17,7 @@ import { Pagination } from '@/components/pagination'
 import { usePagination } from '@/lib/use-pagination'
 import { fetchAllPages, readPage, readPageSize } from '@/lib/pagination'
 import { errorMessage } from '@/lib/utils'
+import { findRoomGuestPolicy } from '@/lib/room-occupancy'
 import type { ManagedRoom, ManagedRoomInput, PartnerHotel, RoomOperationalStatus, RoomGuestPolicyInput } from '@/types/domain'
 
 const statusLabels: Record<RoomOperationalStatus, string> = {
@@ -72,20 +73,22 @@ export function PartnerRoomsPage() {
   const addRoom = canAddRoom && <Button asChild><Link to={selectedHotel ? `/partner/rooms/new?hotelId=${selectedHotel}` : '/partner/rooms/new'}><Plus size={16} />Thêm phòng</Link></Button>
   const hotelName = (id: string) => hotelOptions.find(hotel => hotel.id === id)?.name ?? 'Khách sạn'
   return <div className="management-list">
-    <PageHeader title="Quản lý phòng" description="Tạo và cập nhật phòng theo khách sạn, sức chứa, giá và trạng thái khai thác." actions={addRoom} />
+    <PageHeader title="Quản lý phòng" description="Tạo và cập nhật phòng theo khách sạn, giá và trạng thái khai thác." actions={addRoom} />
     <form onSubmit={applyFilters} aria-label="Tìm kiếm phòng" className="management-filters grid max-w-lg grid-cols-[minmax(0,1fr)_auto] items-end gap-2 rounded-xl border border-slate-200 bg-white"><FormField label="Khách sạn"><select value={filters.hotelId} onChange={event => changeFilters({ hotelId: event.target.value })}><option value="">Tất cả khách sạn</option>{hotels.data?.map(hotel => <option key={hotel.id} value={hotel.id}>{hotel.name}</option>)}</select></FormField><SearchButton /></form>
     {!canAddRoom && <HotelManagementLocked hotel={selected ?? (hotelOptions.length === 1 ? hotelOptions[0] : undefined)} />}
-    {rooms.data?.data.length ? <Card className="table-scroll"><table><thead><tr><th>Phòng</th><th>Khách sạn</th><th>Sức chứa</th><th>Giá / đêm</th><th>Tiện nghi</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>{rooms.data.data.map(room => <tr key={room.id}>
-      <td><strong>{room.roomNumber}</strong><span className="block text-xs text-slate-500">{room.roomType}</span></td><td>{hotelName(room.hotelId)}</td><td>{room.maxOccupancy} khách</td><td>{new Intl.NumberFormat('vi-VN', { style: 'currency', currency: room.currency }).format(room.pricePerNight)}</td><td>{room.amenities.map(item => item.name).join(', ') || '—'}</td><td><StatusBadge status={room.operationalStatus} /><span className="sr-only">{statusLabels[room.operationalStatus]}</span></td><td>{hotelOptions.find(hotel => hotel.id === room.hotelId)?.status === 'ACTIVE' ? <Link className="font-semibold text-[#1E3A5F] hover:underline" to={`/partner/rooms/${room.id}/edit`}>Chi tiết / sửa</Link> : <Link className="font-semibold text-[#1E3A5F] hover:underline" to={`/partner/hotels/${room.hotelId}/edit?step=review`}>Xem hồ sơ</Link>}</td>
+    {rooms.data?.data.length ? <Card className="table-scroll"><table><thead><tr><th>Phòng</th><th>Khách sạn</th><th>Giá / đêm</th><th>Tiện nghi</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>{rooms.data.data.map(room => <tr key={room.id}>
+      <td><strong>{room.roomNumber}</strong><span className="block text-xs text-slate-500">{room.roomType}</span></td><td>{hotelName(room.hotelId)}</td><td>{new Intl.NumberFormat('vi-VN', { style: 'currency', currency: room.currency }).format(room.pricePerNight)}</td><td>{room.amenities.map(item => item.name).join(', ') || '—'}</td><td><StatusBadge status={room.operationalStatus} /><span className="sr-only">{statusLabels[room.operationalStatus]}</span></td><td>{hotelOptions.find(hotel => hotel.id === room.hotelId)?.status === 'ACTIVE' ? <Link className="font-semibold text-[#1E3A5F] hover:underline" to={`/partner/rooms/${room.id}/edit`}>Chi tiết / sửa</Link> : <Link className="font-semibold text-[#1E3A5F] hover:underline" to={`/partner/hotels/${room.hotelId}/edit?step=review`}>Xem hồ sơ</Link>}</td>
     </tr>)}</tbody></table></Card> : canAddRoom && <EmptyState title="Chưa có phòng" description="Thêm phòng cho khách sạn để bắt đầu quản lý." action={addRoom} />}
     <Pagination page={page} total={rooms.data.meta.total} onPageChange={pagination.setPage} size={pagination.size} onSizeChange={pagination.setSize} />
   </div>
 }
 
-function initialRoom(room?: ManagedRoom, hotels: PartnerHotel[] = [], hotelId?: string): ManagedRoomInput {
+type RoomForm = Omit<ManagedRoomInput, 'maxOccupancy'>
+
+function initialRoom(room?: ManagedRoom, hotels: PartnerHotel[] = [], hotelId?: string): RoomForm {
   return {
     hotelId: room?.hotelId ?? hotelId ?? hotels.find(hotel => hotel.status === 'ACTIVE')?.id ?? '',
-    roomNumber: room?.roomNumber ?? '', maxOccupancy: room?.maxOccupancy ?? 2,
+    roomNumber: room?.roomNumber ?? '',
     pricePerNight: room?.pricePerNight ?? 0, currency: room?.currency ?? 'VND',
     description: room?.description ?? '', operationalStatus: room?.operationalStatus ?? 'AVAILABLE',
     roomType: room?.roomType ?? '', amenityIds: room?.amenities.map(item => item.id) ?? [],
@@ -100,7 +103,7 @@ export function PartnerRoomFormPage() {
   const hotels = usePartnerHotels()
   const room = useQuery({ queryKey: ['partner-managed-room', id], queryFn: () => api.managedRoom(id!), enabled: Boolean(id) })
   const amenities = useQuery({ queryKey: ['amenity-options'], queryFn: () => fetchAllPages(page => api.amenities(page)) })
-  const [draft, setDraft] = useState<ManagedRoomInput | null>(null)
+  const [draft, setDraft] = useState<RoomForm | null>(null)
   const [error, setError] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -115,18 +118,15 @@ export function PartnerRoomFormPage() {
   const canOperate = (!initialHotelId || initialHotel?.status === 'ACTIVE') && selectableHotels.some(hotel => hotel.id === form.hotelId)
   const hotelAmenities = useQuery({ queryKey: ['partner-hotel-amenity-options', form.hotelId], queryFn: () => fetchAllPages(page => api.hotelAmenities(form.hotelId, page)), enabled: canOperate && (!id || Boolean(room.data)) })
   const guestPolicies = useQuery({ queryKey: ['room-guest-policies', form.hotelId], queryFn: () => api.roomGuestPolicies(form.hotelId), enabled: canOperate && (!id || Boolean(room.data)) })
-  const normalizeRoomType = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi-VN')
-  const persistedPolicy = guestPolicies.data?.find(policy => policy.roomType && normalizeRoomType(policy.roomType) === normalizeRoomType(form.roomType))
+  const persistedPolicy = findRoomGuestPolicy({ hotelId: form.hotelId, name: form.roomType }, guestPolicies.data ?? [])
   const guestPolicy: RoomGuestPolicyInput = guestPolicyDraft ?? {
     hotelId: form.hotelId,
     roomType: form.roomType,
-    maxAdults: Math.min(form.maxOccupancy, 2),
-    maxChildren: form.maxOccupancy,
-    freeChildMaxAge: 11,
-    childSurchargePerNight: 0,
-    ...(persistedPolicy ? { maxAdults: persistedPolicy.maxAdults, maxChildren: persistedPolicy.maxChildren, freeChildMaxAge: persistedPolicy.freeChildMaxAge, childSurchargePerNight: persistedPolicy.childSurchargePerNight } : {}),
+    maxAdults: persistedPolicy?.maxAdults ?? room.data?.maxOccupancy ?? 2,
+    maxChildren: persistedPolicy?.maxChildren ?? room.data?.maxOccupancy ?? 2,
+    adultAgeFrom: persistedPolicy?.adultAgeFrom ?? 12,
   }
-  const update = <K extends keyof ManagedRoomInput>(key: K, value: ManagedRoomInput[K]) => {
+  const update = <K extends keyof RoomForm>(key: K, value: RoomForm[K]) => {
     if (key === 'hotelId' || key === 'roomType') setGuestPolicyDraft(null)
     setDraft(current => ({ ...(current ?? form), [key]: value }))
   }
@@ -162,12 +162,12 @@ export function PartnerRoomFormPage() {
       const payload = { ...form, description: form.description?.trim() || null }
       const saved = savedRoomId.current
         ? await api.updateManagedRoom(savedRoomId.current, payload)
-        : await api.createManagedRoom(payload)
+        : await api.createManagedRoom({ ...payload, maxOccupancy: guestPolicy.maxAdults })
       savedRoomId.current = saved.id
       await api.saveRoomGuestPolicy({ ...guestPolicy, hotelId: form.hotelId, roomType: form.roomType })
       await queryClient.invalidateQueries({ queryKey: ['partner-managed-rooms'] })
       await queryClient.invalidateQueries({ queryKey: ['partner-managed-room', saved.id] })
-      await queryClient.invalidateQueries({ queryKey: ['room-guest-policies', form.hotelId] })
+      await queryClient.invalidateQueries({ queryKey: ['room-guest-policies'] })
       await queryClient.invalidateQueries({ queryKey: ['catalog'] })
       navigate(openImages ? `/partner/rooms/${saved.id}/edit?section=images` : '/partner/rooms')
     } catch (cause) {
@@ -219,7 +219,6 @@ export function PartnerRoomFormPage() {
               <FormField label="Khách sạn"><select required value={form.hotelId} onChange={event => update('hotelId', event.target.value)}>{selectableHotels.map(hotel => <option key={hotel.id} value={hotel.id}>{hotel.name}</option>)}</select></FormField>
               <FormField label="Số / mã phòng"><input required maxLength={30} value={form.roomNumber} onChange={event => update('roomNumber', event.target.value)} /></FormField>
               <FormField label="Loại phòng"><input required maxLength={60} value={form.roomType} onChange={event => update('roomType', event.target.value)} placeholder="Ví dụ Deluxe" /></FormField>
-              <FormField label="Sức chứa tối đa"><input required type="number" min="1" max="100" value={form.maxOccupancy} onChange={event => update('maxOccupancy', Number(event.target.value))} /></FormField>
               <FormField label="Giá / đêm"><input required type="number" min="0" step="1000" value={form.pricePerNight} onChange={event => update('pricePerNight', Number(event.target.value))} /></FormField>
               <FormField label="Tiền tệ"><select value={form.currency} onChange={event => update('currency', event.target.value)}><option value="VND">VND</option><option value="USD">USD</option></select></FormField>
               <FormField label="Trạng thái khai thác"><select value={form.operationalStatus} onChange={event => update('operationalStatus', event.target.value as RoomOperationalStatus)}>{statuses.map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}</select></FormField>
@@ -228,13 +227,12 @@ export function PartnerRoomFormPage() {
 
           <Tabs.Content forceMount value="guests" data-room-section="guests" className={panelClass}>
             <p className="mb-2.5 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
-              Quy định dùng chung cho các phòng cùng loại. Khách từ 12 tuổi được tính là người lớn. Nếu vượt sức chứa, khách cần đặt thêm phòng.
+              Quy định áp dụng cho mỗi phòng cùng loại. Khách từ mốc tuổi đã nhập được tính vào số người lớn.
             </p>
-            <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-2.5 md:grid-cols-4 md:gap-x-4">
+            <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-2.5 md:grid-cols-3 md:gap-x-4">
               <FormField label="Số người lớn tối đa"><input required type="number" min="1" max="100" value={guestPolicy.maxAdults} onChange={event => updateGuestPolicy('maxAdults', Number(event.target.value))} /></FormField>
               <FormField label="Số trẻ em tối đa"><input required type="number" min="0" max="100" value={guestPolicy.maxChildren} onChange={event => updateGuestPolicy('maxChildren', Number(event.target.value))} /></FormField>
-              <FormField label="Miễn phụ thu đến tuổi"><input required type="number" min="0" max="11" value={guestPolicy.freeChildMaxAge} onChange={event => updateGuestPolicy('freeChildMaxAge', Number(event.target.value))} /></FormField>
-              <FormField label="Phụ thu mỗi trẻ / đêm"><input required type="number" min="0" step="1000" value={guestPolicy.childSurchargePerNight} onChange={event => updateGuestPolicy('childSurchargePerNight', Number(event.target.value))} /></FormField>
+              <FormField label="Tính là người lớn từ tuổi"><input required type="number" min="2" max="18" value={guestPolicy.adultAgeFrom} onChange={event => updateGuestPolicy('adultAgeFrom', Number(event.target.value))} /></FormField>
             </fieldset>
           </Tabs.Content>
 

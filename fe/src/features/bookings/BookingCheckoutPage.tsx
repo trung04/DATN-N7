@@ -9,7 +9,7 @@ import { CancellationPolicyTerms } from '@/components/cancellation-policy-terms'
 import { Card, EmptyState, ErrorState, Feedback, FormField, LoadingState, PageHeader } from '@/components/common'
 import { repo, isMock } from '@/services'
 import { addDay, currency, day, errorMessage, nights, stayDays, todayPlus } from '@/lib/utils'
-import { allocateGuestsToRooms, readChildAges } from '@/lib/room-occupancy'
+import { allocateGuestsToRooms, readChildAges, roomGuestLimits } from '@/lib/room-occupancy'
 import { useSession } from '@/stores/session'
 import { useCatalog } from '@/hooks/data'
 import { api } from '@/services/api/client'
@@ -17,6 +17,7 @@ import type { BookingInput, RoomType } from '@/types/domain'
 import { normalizeVietnamesePhone } from './booking-phone'
 
 const maxGuestsPerCategory = 100
+const childAgeOptions = Array.from({ length: 18 }, (_, age) => age)
 
 function readRoomIds(value: string | null): string[] {
   if (!value) return []
@@ -89,13 +90,19 @@ export function BookingCheckoutPage() {
   const dates = stayIsValid ? stayDays(form.checkIn, form.checkOut) : []
   const apiAvailableIds = new Set(availabilityQuery.data?.availableRoomIds ?? [])
   const hotelRooms = (data?.rooms ?? []).filter(room => room.hotelId === form.hotelId)
+  const guestPolicies = guestPoliciesQuery.data ?? []
   const roomsById = new Map(hotelRooms.map(room => [room.id, room]))
   const availableQuantity = (room: RoomType) => isMock
     ? dates.length && Math.min(...dates.map(date => data?.availability.find(item => item.roomId === room.id && item.date === date)?.available ?? 0))
     : Number(room.operationalStatus === 'AVAILABLE' && apiAvailableIds.has(room.id))
   const legacyRoom = roomsById.get(form.roomId)
-  const legacyChoices = legacyRoom ? hotelRooms
-    .filter(room => room.name === legacyRoom.name && room.capacity === legacyRoom.capacity && room.basePrice === legacyRoom.basePrice)
+  const legacyLimits = legacyRoom && roomGuestLimits(legacyRoom, guestPolicies)
+  const legacyChoices = legacyRoom && legacyLimits ? hotelRooms
+    .filter(room => {
+      const limits = roomGuestLimits(room, guestPolicies)
+      return room.name === legacyRoom.name && room.basePrice === legacyRoom.basePrice
+        && limits.maxAdults === legacyLimits.maxAdults && limits.maxChildren === legacyLimits.maxChildren
+    })
     .sort((a, b) => Number(b.id === legacyRoom.id) - Number(a.id === legacyRoom.id)) : []
   const legacyAvailable = legacyChoices.filter(room => availableQuantity(room) > 0)
   const requestedRooms = form.roomIds?.length
@@ -108,23 +115,16 @@ export function BookingCheckoutPage() {
   const roomsAvailable = stayIsValid && !checkingRooms && (isMock || !availabilityQuery.isError)
     && form.rooms > 0 && form.rooms <= 10 && requestedRooms.length === form.rooms
     && [...requestedCounts].every(([room, quantity]) => availableQuantity(room) >= quantity)
-  const guestPolicies = guestPoliciesQuery.data ?? []
-  const guestPolicyFor = (room: RoomType) => guestPolicies.find(policy => policy.hotelId === room.hotelId
-    && policy.roomType.trim().toLocaleLowerCase('vi-VN') === room.name.trim().toLocaleLowerCase('vi-VN'))
-  const ageThresholds = requestedRooms.map(room => guestPolicyFor(room)?.adultAgeFrom ?? 12)
+  const ageThresholds = requestedRooms.map(room => roomGuestLimits(room, guestPolicies).adultAgeFrom)
   const adultAge = ageThresholds[0] ?? 12
-  const childAgeOptions = Array.from({ length: Math.min(18, Math.max(adultAge, ...ageThresholds)) }, (_, age) => age)
-  const totalCapacity = requestedRooms.reduce((sum, room) => sum + room.capacity, 0)
   const allocation = roomsAvailable && !checkingGuestPolicies && (isMock || !guestPoliciesQuery.isError)
-    && form.adults + childAges.length <= totalCapacity
     ? allocateGuestsToRooms(requestedRooms, form.adults, childAges, guestPolicies) : null
   const bookedAdults = allocation?.reduce((sum, room) => sum + room.adultCount, 0) ?? form.adults
   const bookedChildAges = allocation?.flatMap(room => room.childAges).sort((a, b) => a - b) ?? childAges
   const available = Boolean(allocation && bookedAdults <= maxGuestsPerCategory)
   const priceGroups = new Map<string, { quantity: number; rates: Set<number>; amount: number }>()
   const byNight = dates.map(() => 0)
-  let surchargePerNight = 0
-  requestedRooms.forEach((room, index) => {
+  requestedRooms.forEach(room => {
     const group = priceGroups.get(room.name) ?? { quantity: 0, rates: new Set<number>(), amount: 0 }
     group.quantity++
     if (roomsAvailable) dates.forEach((date, i) => {
@@ -134,11 +134,8 @@ export function BookingCheckoutPage() {
       byNight[i] = (byNight[i] ?? 0) + price
     })
     priceGroups.set(room.name, group)
-    const policy = guestPolicyFor(room)
-    if (policy) surchargePerNight += (allocation?.[index]?.childAges.filter(age => age > policy.freeChildMaxAge).length ?? 0) * policy.childSurchargePerNight
   })
-  const childSurcharge = surchargePerNight * dates.length
-  const total = byNight.reduce((sum, price) => sum + price, childSurcharge)
+  const total = byNight.reduce((sum, price) => sum + price, 0)
   const cancellationPolicy = cancellationPolicyQuery.data
   const policyReady = isMock || Boolean(cancellationPolicy?.complete)
   const policyAccepted = isMock || Boolean(cancellationPolicy?.version && acceptedPolicyVersion === cancellationPolicy.version)
@@ -248,7 +245,6 @@ export function BookingCheckoutPage() {
                       setMessage('')
                     }}>
                       {childAgeOptions.map(value => <option key={value} value={value}>{value} tuổi</option>)}
-                      {age >= childAgeOptions.length && <option value={age}>{age} tuổi</option>}
                     </select>
                   </FormField>)}
                 </div>
@@ -350,14 +346,13 @@ export function BookingCheckoutPage() {
               </dt>
               <dd className="shrink-0 text-right font-semibold tabular-nums text-slate-900">{roomsAvailable ? currency(group.amount) : '—'}</dd>
             </div>)}
-            {available && childSurcharge > 0 && <div className="flex justify-between gap-3 border-b border-slate-100 py-3"><dt className="text-slate-700">Phụ thu trẻ em</dt><dd className="shrink-0 font-semibold tabular-nums">{currency(childSurcharge)}</dd></div>}
           </dl>
           {available && <details className="group mx-4 my-3 sm:mx-5">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-md py-1.5 text-sm font-medium text-[#1E3A5F] focus-visible:outline-2 focus-visible:outline-offset-4 [&::-webkit-details-marker]:hidden">
               Xem giá theo từng đêm <ChevronDown size={16} className="shrink-0 group-open:rotate-180" aria-hidden="true" />
             </summary>
             <PaginatedList items={dates} label="Phân trang giá theo đêm">{(visible, offset) => <dl className="mt-1 divide-y divide-slate-100 text-sm text-slate-600">
-              {visible.map((date, index) => <div key={date} className="flex justify-between gap-3 py-2"><dt>{day(date)}</dt><dd className="shrink-0 tabular-nums">{currency((byNight[offset + index] ?? 0) + surchargePerNight)}</dd></div>)}
+              {visible.map((date, index) => <div key={date} className="flex justify-between gap-3 py-2"><dt>{day(date)}</dt><dd className="shrink-0 tabular-nums">{currency(byNight[offset + index] ?? 0)}</dd></div>)}
             </dl>}</PaginatedList>
           </details>}
           <div className="mt-3 bg-[#EAF2FA] px-4 py-4 sm:px-5">

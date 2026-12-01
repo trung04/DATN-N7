@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   Param,
   ParseUUIDPipe,
@@ -24,6 +25,7 @@ import {
   ApiUpdateOperation,
 } from '../../../common/openapi/api-crud.decorator';
 import { CreateBookingRequest } from '../dtos/requests/create-booking.request';
+import { CancelBookingRequest } from '../dtos/requests/cancel-booking.request';
 import { SearchRoomAvailabilityRequest } from '../dtos/requests/search-room-availability.request';
 import { ListBookingsRequest } from '../dtos/requests/list-bookings.request';
 import { ConfirmManualRefundRequest, RefundBookingRequest } from '../dtos/requests/refund-booking.request';
@@ -33,6 +35,7 @@ import {
   BookingResponse,
 } from '../dtos/responses/booking.response';
 import { PayosPaymentResponse } from '../dtos/responses/payos-payment.response';
+import { CancellationPreviewResponse } from '../dtos/responses/cancellation-preview.response';
 import { BookingMapper } from '../mappers/booking.mapper';
 import { BookingsService } from '../services/bookings.service';
 
@@ -124,13 +127,24 @@ export class BookingsController {
     );
   }
 
+  @Get(':bookingId/cancellation-preview')
+  @Header('Cache-Control', 'no-store')
+  @ApiDetailOperation('Preview the fee and refund for cancelling a booking', CancellationPreviewResponse, 'bookingId')
+  previewCancellation(
+    @CurrentUser() user: UserEntity,
+    @Param('bookingId', new ParseUUIDPipe({ version: '4' })) id: string,
+  ): Promise<CancellationPreviewResponse> {
+    return this.bookingsService.previewCancellationForActor(id, user);
+  }
+
   @Post(':bookingId/cancel')
   @ApiUpdateOperation('Cancel a booking using the applicable hotel policy', BookingResponse, 'bookingId')
   async cancel(
     @CurrentUser() user: UserEntity,
     @Param('bookingId', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() input: CancelBookingRequest,
   ): Promise<BookingResponse> {
-    return BookingMapper.toResponse(await this.bookingsService.cancelForActor(id, user));
+    return BookingMapper.toResponse(await this.bookingsService.cancelForActor(id, user, input?.previewVersion));
   }
 
   @Put(':bookingId/complete')

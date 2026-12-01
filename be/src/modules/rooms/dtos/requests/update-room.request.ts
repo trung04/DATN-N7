@@ -42,6 +42,13 @@ export class UpdateRoomRequest {
   @Max(100)
   maxOccupancy?: number;
 
+  /** Room area in square metres. Send null to clear the recorded area. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @Max(999_999.99)
+  areaM2?: number | null;
+
   @IsOptional()
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })

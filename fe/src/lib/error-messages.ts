@@ -61,7 +61,7 @@ const messagesByCode: Record<string, string> = {
   BOOKING_ROOMS_HOTEL_MISMATCH: 'Các phòng trong một đơn phải thuộc cùng khách sạn.',
   BOOKING_ROOMS_CURRENCY_MISMATCH: 'Các phòng trong một đơn phải dùng cùng đơn vị tiền tệ.',
   BOOKING_ROOM_NOT_OPERATIONAL: 'Phòng hiện không mở bán.',
-  BOOKING_CAPACITY_EXCEEDED: 'Số khách vượt sức chứa của các phòng đã chọn.',
+  BOOKING_CAPACITY_EXCEEDED: 'Số người lớn hoặc số trẻ em vượt giới hạn của các phòng đã chọn.',
   BOOKING_GUEST_ALLOCATION_INVALID: 'Vui lòng kiểm tra cách phân bổ khách giữa các phòng.',
   BOOKING_ROOM_UNAVAILABLE: 'Phòng đã có khách đặt trong khoảng ngày này.',
   BOOKING_RESERVATION_EXPIRED: 'Đã hết thời gian giữ phòng. Vui lòng tạo đơn mới.',
@@ -131,7 +131,6 @@ const messagesByDetail: Record<string, string> = {
   'test payments cannot enter a real hotel settlement.': 'Giao dịch thanh toán thử không được đưa vào kỳ đối soát chi trả thật.',
   'only a previously started manual settlement can retry a manual payout.': 'Chỉ có thể thử lại khi kỳ đối soát đã bắt đầu chi trả thủ công.',
   'room type must exist in this hotel before its guest policy can be configured.': 'Hãy tạo loại phòng trong khách sạn trước khi đặt quy định khách.',
-  'children aged 12 and above must be counted as adults.': 'Trẻ từ 12 tuổi được tính là người lớn.',
   'storage unavailable': 'Kho lưu trữ tạm thời không khả dụng.',
   'failed to fetch': 'Không thể kết nối máy chủ. Vui lòng thử lại.',
 }

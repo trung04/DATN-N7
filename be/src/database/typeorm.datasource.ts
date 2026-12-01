@@ -100,6 +100,7 @@ import { AddPayosSettlementPayout1794500018000 } from './migrations/179450001800
 import { AddHotelOwnerBankBin1794500019000 } from './migrations/1794500019000-AddHotelOwnerBankBin';
 import { CreateBookingSettings1794500020000 } from './migrations/1794500020000-CreateBookingSettings';
 import { CreatePlatformSettings1794500021000 } from './migrations/1794500021000-CreatePlatformSettings';
+import { AddRoomArea1794500022000 } from './migrations/1794500022000-AddRoomArea';
 import { PlatformSettingsEntity } from '../modules/platform-settings/platform-settings.repository';
 
 loadEnvironment();
@@ -215,6 +216,7 @@ export default new DataSource({
     AddHotelOwnerBankBin1794500019000,
     CreateBookingSettings1794500020000,
     CreatePlatformSettings1794500021000,
+    AddRoomArea1794500022000,
   ],
   synchronize: false,
   logging: false,

@@ -1,7 +1,9 @@
+import type { Repository } from 'typeorm';
 import { AmenitiesService } from '../../amenities/services/amenities.service';
 import { HotelsService } from '../../hotels/services/hotels.service';
 import { UserRole } from '../../users/entities/user.entity';
 import { AmenityEntity } from '../../amenities/entities/amenity.entity';
+import { RoomGuestPolicyEntity } from '../entities/room-guest-policy.entity';
 import { RoomOperationalStatus, RoomEntity } from '../entities/room.entity';
 import {
   EmptyRoomUpdateException,
@@ -17,6 +19,7 @@ const room = (overrides: Partial<RoomEntity> = {}): RoomEntity =>
     hotelId: '22222222-2222-4222-8222-222222222222',
     roomNumber: 'A101',
     maxOccupancy: 2,
+    areaM2: null,
     pricePerNight: 750000,
     currency: 'VND',
     description: null,
@@ -88,6 +91,7 @@ describe('RoomsService', () => {
           hotelId: saved.hotelId,
           roomNumber: ' a101 ',
           maxOccupancy: 2,
+          areaM2: 28.5,
           pricePerNight: 750000,
           currency: 'vnd',
           operationalStatus: RoomOperationalStatus.AVAILABLE,
@@ -100,11 +104,39 @@ describe('RoomsService', () => {
     expect(createRoom).toHaveBeenCalledWith(
       expect.objectContaining({
         roomNumber: 'A101',
+        areaM2: 28.5,
         currency: 'VND',
         roomType: 'DELUXE',
       }),
       [wifi.id],
     );
+  });
+
+  it('saves the age threshold and clears a legacy child surcharge', async () => {
+    const current = Object.assign(new RoomGuestPolicyEntity(), {
+      hotelId: room().hotelId, roomType: 'DELUXE', maxAdults: 2, maxChildren: 1,
+      adultAgeFrom: 12, freeChildMaxAge: 11, childSurchargePerNight: 100_000,
+    });
+    const builder = {
+      where: jest.fn().mockReturnThis(), andWhere: jest.fn().mockReturnThis(),
+      getOne: jest.fn().mockResolvedValue(current),
+    };
+    const save = jest.fn((policy: RoomGuestPolicyEntity) => Promise.resolve(policy));
+    const guestPolicies = {
+      manager: { query: jest.fn().mockResolvedValue([{ exists: true }]) },
+      createQueryBuilder: jest.fn().mockReturnValue(builder), save,
+    };
+    const rooms = new RoomsService(repository, amenitiesService as unknown as AmenitiesService,
+      hotelsService as unknown as HotelsService,
+      guestPolicies as unknown as Repository<RoomGuestPolicyEntity>);
+
+    await rooms.saveGuestPolicy({
+      hotelId: current.hotelId, roomType: current.roomType, maxAdults: 2, maxChildren: 1, adultAgeFrom: 8,
+    }, ownerActor);
+
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      adultAgeFrom: 8, freeChildMaxAge: 7, childSurchargePerNight: 0,
+    }));
   });
 
   it('rejects a duplicate room number in the same hotel', async () => {
@@ -126,6 +158,20 @@ describe('RoomsService', () => {
         ownerActor,
       ),
     ).rejects.toBeInstanceOf(RoomNumberConflictException);
+  });
+
+  it('updates, preserves, and clears the room area on PATCH', async () => {
+    const existing = room({ areaM2: 24 });
+    repository.findById.mockResolvedValue({ room: existing, amenityIds: [] });
+    amenitiesService.findByIdsForHotel.mockResolvedValue([]);
+    repository.save.mockImplementation(async (updated) => ({ room: updated, amenityIds: [] }));
+
+    await expect(service.update(existing.id, { areaM2: 28.5 }, ownerActor))
+      .resolves.toMatchObject({ room: { areaM2: 28.5 } });
+    await expect(service.update(existing.id, { description: 'Updated' }, ownerActor))
+      .resolves.toMatchObject({ room: { areaM2: 28.5 } });
+    await expect(service.update(existing.id, { areaM2: null }, ownerActor))
+      .resolves.toMatchObject({ room: { areaM2: null } });
   });
 
   it('rejects an empty update', async () => {

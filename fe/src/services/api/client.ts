@@ -1,3 +1,4 @@
+import type { CancellationPreview } from '@/types/domain'
 import type { MapPlacePage, MapPlaceQuery, PlaceTaxonomy, CreatePlaceTaxonomyInput, UpdatePlaceTaxonomyInput, TwoFactorRequired, TwoFactorVerification, TwoFactorSetup, TwoFactorRecoveryCodes, PreferenceOptions } from '@/types/domain'
 import type { HotelDocumentUploadInput } from '@/types/domain'
 import type { BookingSettings, PlatformSettingSection, PlatformSettingValue } from '@/types/domain'
@@ -850,7 +851,8 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
     await request({ method: 'PUT', url: '/bookings/' + bookingId + '/payment/payos' })
     return request<BackendBooking>({ method: 'GET', url: '/bookings/' + bookingId }).then(mapBackendBooking)
   },
-  cancelBooking: async (_userId, bookingId) => request<BackendBooking>({ method: 'POST', url: '/bookings/' + bookingId + '/cancel' }).then(mapBackendBooking),
+  previewBookingCancellation: async (_userId, bookingId) => request<CancellationPreview>({ method: 'GET', url: '/bookings/' + bookingId + '/cancellation-preview' }),
+  cancelBooking: async (_userId, bookingId, previewVersion) => request<BackendBooking>({ method: 'POST', url: '/bookings/' + bookingId + '/cancel', data: { previewVersion } }).then(mapBackendBooking),
   bookingSettings: () => request<BookingSettings>({ method: 'GET', url: '/admin/settings/bookings' }),
   platformSettings: () => request<PlatformSettingSection[]>({ method: 'GET', url: '/admin/settings/integrations' }),
   savePlatformSettings: (section, revision, values) => request<PlatformSettingSection>({ method: 'PUT', url: '/admin/settings/integrations/' + encodeURIComponent(section), data: { revision, values } }),

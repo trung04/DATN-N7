@@ -6,6 +6,7 @@ import { CancellationPoliciesService } from '../../cancellation-policies/service
 import { CancellationPolicyChangedException } from '../../cancellation-policies/exceptions/cancellation-policy.exceptions';
 import { NotificationType } from '../../notifications/entities/notification.entity';
 import type { NotificationsService } from '../../notifications/services/notifications.service';
+import { RoomGuestPolicyEntity } from '../../rooms/entities/room-guest-policy.entity';
 import {
   RoomOperationalStatus,
   RoomEntity,
@@ -23,6 +24,8 @@ import {
 } from '../entities/booking.entity';
 import {
   BookingCapacityExceededException,
+  BookingCancellationPreviewChangedException,
+  BookingGuestAllocationException,
   BookingPaymentAlreadyInitializedException,
   BookingPaymentRequiredException,
   BookingRoomNotOperationalException,
@@ -137,7 +140,7 @@ describe('BookingsService', () => {
   let cancellationPoliciesService: jest.Mocked<
     Pick<CancellationPoliciesService, 'getCompleteScheduleForBooking'>
   >;
-  let roomsService: jest.Mocked<Pick<RoomsService, 'findEntitiesByIds'>>;
+  let roomsService: jest.Mocked<Pick<RoomsService, 'findEntitiesByIds' | 'listGuestPolicies'>>;
   let hotelsService: jest.Mocked<
     Pick<HotelsService, 'assertActive' | 'assertManagedBy'>
   >;
@@ -177,7 +180,10 @@ describe('BookingsService', () => {
       verifyWebhook: jest.fn(),
     };
     cancellationPoliciesService = { getCompleteScheduleForBooking: jest.fn() };
-    roomsService = { findEntitiesByIds: jest.fn() };
+    roomsService = {
+      findEntitiesByIds: jest.fn(),
+      listGuestPolicies: jest.fn().mockResolvedValue([]),
+    };
     hotelsService = {
       assertActive: jest.fn().mockResolvedValue({ id: hotelId, checkInTime: '14:00' }),
       assertManagedBy: jest.fn(),
@@ -309,7 +315,7 @@ describe('BookingsService', () => {
     ).rejects.toBeInstanceOf(InvalidBookingStayException);
   });
 
-  it('rejects a guest count above the selected room capacity', async () => {
+  it('rejects an adult count above the selected room adult limit', async () => {
     roomsService.findEntitiesByIds.mockResolvedValue([
       room({ maxOccupancy: 2 }),
     ]);
@@ -317,10 +323,37 @@ describe('BookingsService', () => {
     await expect(
       service.create(
         touristId,
-        createInput({ adultCount: 2, childCount: 1 }),
+        createInput({ adultCount: 3 }),
         idempotencyKey,
       ),
     ).rejects.toBeInstanceOf(BookingCapacityExceededException);
+  });
+
+  it('applies the configured guest limits and age without charging a legacy child surcharge', async () => {
+    roomsService.findEntitiesByIds.mockResolvedValue([room({ maxOccupancy: 1 })]);
+    roomsService.listGuestPolicies.mockResolvedValue([Object.assign(new RoomGuestPolicyEntity(), {
+      hotelId, roomType: 'Deluxe', maxAdults: 2, maxChildren: 1,
+      adultAgeFrom: 14, freeChildMaxAge: 5, childSurchargePerNight: 100_000,
+    })]);
+    codeGenerator.generate.mockReturnValue('BK-20261104-ABCDEF1234');
+    createBooking.mockResolvedValue({ booking: booking(), replayed: false });
+
+    await service.create(touristId, createInput({
+      adultCount: 2, childCount: 1, roomGuests: [{ roomId, adultCount: 2, childAges: [13] }],
+    }), idempotencyKey);
+
+    expect(createBooking).toHaveBeenCalledWith(expect.objectContaining({ totalAmount: 1_000_000 }), [expect.objectContaining({
+      adultCount: 2, maxAdultsSnapshot: 2, maxChildrenSnapshot: 1, adultAgeFromSnapshot: 14,
+      childGuests: [{ ageAtCheckIn: 13, surchargePerNightSnapshot: 0 }],
+    })], expect.any(Object));
+
+    await expect(service.create(touristId, createInput({
+      adultCount: 2, childCount: 1, roomGuests: [{ roomId, adultCount: 2, childAges: [14] }],
+    }), idempotencyKey)).rejects.toThrow('Guests aged 14 or older must be counted as adults.');
+
+    await expect(service.create(touristId, createInput({
+      adultCount: 1, childCount: 2, roomGuests: [{ roomId, adultCount: 1, childAges: [5, 7] }],
+    }), idempotencyKey)).rejects.toBeInstanceOf(BookingGuestAllocationException);
   });
 
   it('rejects a room that is not operationally available', async () => {
@@ -617,7 +650,15 @@ describe('BookingsService', () => {
     repository.findDueAutomaticRefundIds.mockResolvedValue([bookingId]);
     payosGateway.refund.mockResolvedValue({ status: 'pending' });
 
-    await expect(service.cancelForActor(bookingId, { id: touristId, role: UserRole.TOURIST })).resolves.toMatchObject({
+    const actor = { id: touristId, role: UserRole.TOURIST };
+    const preview = await service.previewCancellationForActor(bookingId, actor);
+    expect(preview).toMatchObject({
+      paidAmount: 1_000_000, policyName: 'Tiered', feeRate: 20, feeAmount: 200_000, refundAmount: 800_000,
+      refundMethod: 'ORIGINAL_BANK_ACCOUNT',
+    });
+    expect(withLockedById).not.toHaveBeenCalled();
+
+    await expect(service.cancelForActor(bookingId, actor, preview.version)).resolves.toMatchObject({
       bookingStatus: BookingStatus.CANCELLED,
       cancellationPolicyId: null,
       cancellationFeeAmount: 200_000,
@@ -638,6 +679,41 @@ describe('BookingsService', () => {
     expect(payosGateway.getRefund.mock.calls).toEqual(payosGateway.refund.mock.calls);
     expect(payosGateway.refund.mock.calls).toHaveLength(1);
     expect(current).toMatchObject({ refundStatus: RefundStatus.REFUNDED, refundTransactionId: 'PAYOS:AUTO-REFUND-1' });
+  });
+
+  it('requires a new confirmation when the cancellation fee changes between preview and confirm', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-11-04T01:00:00Z'));
+    try {
+      const actor = { id: touristId, role: UserRole.TOURIST };
+      const current = booking({
+        bookingStatus: BookingStatus.CONFIRMED, paymentStatus: PaymentStatus.PAID,
+        checkInDate: '2026-12-01', createdAt: new Date('2026-11-04T00:00:00Z'),
+        cancellationPolicySnapshot: {
+          version: cancellationPolicyVersion, basis: 'HOURS_AFTER_BOOKING', inclusiveHourLimits: true,
+          timezone: 'Asia/Ho_Chi_Minh', checkInTime: '14:00', rules: [
+            { id: '1', name: 'Flexible', minHoursAfterBooking: 0, maxHoursAfterBooking: 2, cancellationAllowed: true, cancellationFeeRate: 25, description: null },
+            { id: '2', name: 'Flexible', minHoursAfterBooking: 2, maxHoursAfterBooking: null, cancellationAllowed: true, cancellationFeeRate: 50, description: null },
+          ],
+        },
+      });
+      repository.findById.mockResolvedValue(current);
+      withLockedById.mockImplementation(async (_id, operation) => operation(current));
+
+      const first = await service.previewCancellationForActor(bookingId, actor);
+      expect(first).toMatchObject({ feeAmount: 250_000, refundAmount: 750_000, refundMethod: 'TO_BE_CONFIRMED' });
+      jest.setSystemTime(new Date('2026-11-04T03:00:00Z'));
+      await expect(service.cancelForActor(bookingId, actor, first.version)).rejects.toBeInstanceOf(BookingCancellationPreviewChangedException);
+      expect(current.bookingStatus).toBe(BookingStatus.CONFIRMED);
+      expect(notificationsService.createOnce).not.toHaveBeenCalled();
+
+      const updated = await service.previewCancellationForActor(bookingId, actor);
+      expect(updated.version).not.toBe(first.version);
+      await expect(service.cancelForActor(bookingId, actor, updated.version)).resolves.toMatchObject({
+        bookingStatus: BookingStatus.CANCELLED, cancellationFeeAmount: 500_000, refundAmount: 500_000,
+      });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('does not send new automatic payouts for unqueued refunds or repeat ambiguous ones', async () => {

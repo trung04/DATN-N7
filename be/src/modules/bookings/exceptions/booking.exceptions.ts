@@ -99,7 +99,7 @@ export class BookingRoomNotOperationalException extends DomainException {
 export class BookingCapacityExceededException extends DomainException {
   constructor() {
     super(
-      'The number of guests exceeds the total capacity of the selected rooms.',
+      'The number of adults or children exceeds the limit for the selected rooms.',
       'BOOKING_CAPACITY_EXCEEDED',
       'validation',
     );
@@ -281,6 +281,13 @@ export class BookingActionNotAllowedException extends DomainException {
 export class BookingCancellationNotAllowedException extends DomainException {
   constructor(reason: string) {
     super(reason, 'BOOKING_CANCELLATION_NOT_ALLOWED', 'conflict');
+  }
+}
+
+export class BookingCancellationPreviewChangedException extends DomainException {
+  constructor() {
+    super('Cancellation terms have changed. Review the updated preview before confirming.',
+      'BOOKING_CANCELLATION_PREVIEW_CHANGED', 'conflict');
   }
 }
 

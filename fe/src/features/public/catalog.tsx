@@ -432,7 +432,7 @@ export function HotelsPage() {
                 </nav>}
               </div>
             </>
-              : <EmptyState title={appliedDestination?.kind === 'nearby' ? 'Không tìm thấy khách sạn gần bạn' : 'Không có khách sạn phù hợp'} description={appliedDestination?.kind === 'nearby' ? 'Chỉ khách sạn đã cập nhật vị trí và nằm trong phạm vi 50 km mới xuất hiện. Bạn có thể tìm theo thành phố hoặc điều chỉnh ngày và bộ lọc.' : 'Thử nới bộ lọc, thay đổi ngày lưu trú hoặc điều chỉnh độ tuổi trẻ em.'} action={<Button variant="secondary" onClick={() => { search.reset(); setParams({}) }}>Đặt lại tìm kiếm</Button>} />}
+              : <EmptyState title={appliedDestination?.kind === 'nearby' ? 'Không tìm thấy khách sạn gần bạn' : 'Không có khách sạn phù hợp'} description={appliedDestination?.kind === 'nearby' ? 'Chỉ khách sạn đã cập nhật vị trí và nằm trong phạm vi 50 km mới xuất hiện. Bạn có thể tìm theo thành phố hoặc điều chỉnh ngày và bộ lọc.' : 'Thử tăng số phòng, thay đổi ngày lưu trú hoặc nới bộ lọc.'} action={<Button variant="secondary" onClick={() => { search.reset(); setParams({}) }}>Đặt lại tìm kiếm</Button>} />}
   </div>
 }
 export function HotelDetailPage() {

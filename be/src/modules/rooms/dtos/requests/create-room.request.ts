@@ -39,6 +39,13 @@ export class CreateRoomRequest {
   @Max(100)
   maxOccupancy: number;
 
+  /** Room area in square metres. Omit it if the area is unknown. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @Max(999_999.99)
+  areaM2?: number | null;
+
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)

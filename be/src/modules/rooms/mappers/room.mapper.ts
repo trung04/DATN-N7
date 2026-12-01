@@ -15,6 +15,7 @@ export class RoomMapper {
       hotelId: room.hotelId,
       roomNumber: room.roomNumber,
       maxOccupancy: room.maxOccupancy,
+      areaM2: room.areaM2 ?? null,
       pricePerNight: room.pricePerNight,
       currency: room.currency,
       description: room.description,

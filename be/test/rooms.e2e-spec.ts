@@ -21,6 +21,7 @@ const room = Object.assign(new RoomEntity(), {
   hotelId,
   roomNumber: 'A101',
   maxOccupancy: 2,
+  areaM2: null,
   pricePerNight: 750000,
   currency: 'VND',
   description: null,
@@ -45,6 +46,7 @@ describe('Rooms API (e2e)', () => {
     findById: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
+    saveGuestPolicy: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -64,8 +66,26 @@ describe('Rooms API (e2e)', () => {
     await app.close();
   });
 
-  it('creates a room with amenities and returns its location', async () => {
-    service.create.mockResolvedValue({ room, amenities: [amenity] });
+  it('accepts a custom adult age with only the new guest policy fields', async () => {
+    const guestPolicy = { hotelId, roomType: 'DELUXE', maxAdults: 2, maxChildren: 1, adultAgeFrom: 14 };
+    service.saveGuestPolicy.mockResolvedValue({
+      ...guestPolicy, id: roomId, freeChildMaxAge: 11, childSurchargePerNight: 100000,
+      createdAt: room.createdAt, updatedAt: room.updatedAt,
+    });
+
+    await request(app.getHttpServer()).put('/api/v1/rooms/guest-policies')
+      .send(guestPolicy).expect(200).expect(({ body }) => {
+        expect(body).toMatchObject({ ...guestPolicy, childSurchargePerNight: 0 });
+      });
+    expect(service.saveGuestPolicy).toHaveBeenCalledWith(expect.objectContaining(guestPolicy), undefined);
+
+    await request(app.getHttpServer()).put('/api/v1/rooms/guest-policies')
+      .send({ ...guestPolicy, adultAgeFrom: 19 }).expect(400);
+  });
+
+  it('creates a room with area and amenities and returns its location', async () => {
+    const roomWithArea = Object.assign(new RoomEntity(), room, { areaM2: 28.5 });
+    service.create.mockResolvedValue({ room: roomWithArea, amenities: [amenity] });
 
     await request(app.getHttpServer())
       .post('/api/v1/rooms')
@@ -73,6 +93,7 @@ describe('Rooms API (e2e)', () => {
         hotelId,
         roomNumber: 'a101',
         maxOccupancy: 2,
+        areaM2: 28.5,
         pricePerNight: 750000,
         roomType: 'DELUXE',
         amenityIds: [amenityId],
@@ -83,9 +104,28 @@ describe('Rooms API (e2e)', () => {
         expect(body).toMatchObject({
           id: roomId,
           roomNumber: 'A101',
+          areaM2: 28.5,
           amenities: [{ id: amenityId, code: 'FREE_WIFI' }],
         });
       });
+    expect(service.create).toHaveBeenCalledWith(expect.objectContaining({ areaM2: 28.5 }), undefined);
+  });
+
+  it('returns null for an unknown area and accepts null to clear a recorded area', async () => {
+    service.findById.mockResolvedValue({ room, amenities: [amenity] });
+    service.update.mockResolvedValue({ room, amenities: [amenity] });
+
+    await request(app.getHttpServer()).get(`/api/v1/rooms/${roomId}`)
+      .expect(200).expect(({ body }) => expect(body.areaM2).toBeNull());
+    await request(app.getHttpServer()).patch(`/api/v1/rooms/${roomId}`)
+      .send({ areaM2: null }).expect(200).expect(({ body }) => expect(body.areaM2).toBeNull());
+    expect(service.update).toHaveBeenCalledWith(roomId, expect.objectContaining({ areaM2: null }), undefined);
+  });
+
+  it.each([0, -2, 28.125, 1_000_000, '28.5'])('rejects invalid room area %p', async (areaM2) => {
+    await request(app.getHttpServer()).patch(`/api/v1/rooms/${roomId}`)
+      .send({ areaM2 }).expect(400);
+    expect(service.update).not.toHaveBeenCalled();
   });
 
   it('rejects invalid room data using problem details', async () => {

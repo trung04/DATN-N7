@@ -32,6 +32,7 @@ export interface CreateRoomData {
   hotelId: string;
   roomNumber: string;
   maxOccupancy: number;
+  areaM2: number | null;
   pricePerNight: number;
   currency: string;
   description: string | null;

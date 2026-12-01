@@ -70,8 +70,8 @@ export interface HotelOwnerPage { data: HotelOwnerProfile[]; meta: { page: numbe
 export interface ManagedRoom { id: string; hotelId: string; roomNumber: string; maxOccupancy: number; pricePerNight: number; currency: string; description: string | null; operationalStatus: RoomOperationalStatus; roomType: string; amenities: AmenityOption[]; createdAt: string; updatedAt: string }
 export interface ManagedRoomPage { data: ManagedRoom[]; meta: { page: number; limit: number; total: number } }
 export interface ManagedRoomInput { hotelId: string; roomNumber: string; maxOccupancy: number; pricePerNight: number; currency: string; description?: string | null; operationalStatus: RoomOperationalStatus; roomType: string; amenityIds: string[] }
-export interface RoomGuestPolicy { id: string; hotelId: string; roomType: string; maxAdults: number; maxChildren: number; adultAgeFrom: number; freeChildMaxAge: number; childSurchargePerNight: number; createdAt: string; updatedAt: string }
-export type RoomGuestPolicyInput = Pick<RoomGuestPolicy, 'hotelId' | 'roomType' | 'maxAdults' | 'maxChildren' | 'freeChildMaxAge' | 'childSurchargePerNight'>
+export interface RoomGuestPolicy { id: string; hotelId: string; roomType: string; maxAdults: number; maxChildren: number; adultAgeFrom: number; createdAt: string; updatedAt: string }
+export type RoomGuestPolicyInput = Pick<RoomGuestPolicy, 'hotelId' | 'roomType' | 'maxAdults' | 'maxChildren' | 'adultAgeFrom'>
 export interface RoomGuestAllocation { roomId: string; adultCount: number; childAges: number[] }
 export interface CancellationPolicyTier { upToHours: number | null; feePercent: number | null }
 export interface CancellationPolicy { id: string; hotelId: string; name: string; cancelHours: number; penaltyPercent: number; cancellationAllowed: boolean; tiers?: CancellationPolicyTier[]; description: string | null; isActive: boolean; createdAt: string; updatedAt: string }
@@ -138,6 +138,17 @@ export interface Itinerary { id: string; userId: string; name: string; city: str
 export interface Booking { id: string; bookingCode?: string; userId: string; hotelId: string; roomId: string; roomIds?: string[]; roomGuests?: RoomGuestAllocation[]; checkIn: string; checkOut: string; rooms: number; adults: number; children: number; guestName: string; guestEmail: string; guestPhone: string; specialRequest: string; total: number; nightlyPrices: number[]; status: BookingStatus; holdExpiresAt: string; createdAt: string; cancelledAt?: string; cancellationFee?: number; cancellationAllowedNow?: boolean; cancellationUnavailableReason?: string | null; cancellationFeeAmountNow?: number | null; cancellationPolicySnapshot?: CancellationPolicySnapshot; cancellationRulesSnapshot?: CancellationPolicySnapshot['rules']; policySnapshot: string; policyTermsSnapshot: CancellationTerms; refundId?: string; tripId?: string }
 export interface Payment { id: string; bookingId: string; status: PaymentStatus; amount: number; createdAt: string; reference?: string }
 export interface Refund { id: string; bookingId: string; status: RefundStatus; amount: number; createdAt: string; failureReason?: string; failedAt?: string; reference?: string }
+export interface CancellationPreview {
+  version: string
+  currency: string
+  policyName: string
+  policyDescription: string | null
+  feeRate: number
+  paidAmount: number
+  feeAmount: number
+  refundAmount: number
+  refundMethod: 'ORIGINAL_BANK_ACCOUNT' | 'TO_BE_CONFIRMED' | null
+}
 export interface Notification { id: string; type: 'BOOKING_CREATED' | 'PAYMENT_SUCCEEDED' | 'BOOKING_CONFIRMED' | 'BOOKING_CANCELLED' | 'REFUND_PROCESSING' | 'REFUND_SUCCEEDED' | 'REFUND_FAILED'; title: string; message: string; link: string; readAt: string | null; createdAt: string }
 export interface Review { id: string; bookingId: string; bookingCode?: string; hotelId: string; hotelName?: string; userId: string; reviewerName?: string; reviewerEmail?: string | null; stars: number; content: string; status: ReviewStatus; moderationReason?: string | null; moderatedBy?: string | null; moderatedAt?: string | null; updatedAt?: string; createdAt: string }
 export type ReviewModerationAction = 'APPROVE' | 'HIDE' | 'RESTORE'

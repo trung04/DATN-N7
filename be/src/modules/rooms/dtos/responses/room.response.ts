@@ -11,6 +11,8 @@ export class RoomResponse {
   hotelId: string;
   roomNumber: string;
   maxOccupancy: number;
+  /** Room area in square metres, or null if unknown. */
+  areaM2: number | null;
   pricePerNight: number;
   currency: string;
   description: string | null;

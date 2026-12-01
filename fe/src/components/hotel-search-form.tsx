@@ -57,9 +57,8 @@ export function HotelSearchForm({ values, onChange: updateMany, onSubmit, destin
       </div>
 
       {children > 0 && <div className="mt-5 border-t border-slate-100 pt-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-semibold text-slate-800">Độ tuổi trẻ em</h2><p className="mt-1 text-xs text-slate-500">Nhập đúng tuổi để kiểm tra giới hạn và phụ thu của từng loại phòng.</p></div><span className="rounded-full bg-[#edf6f3] px-3 py-1 text-xs font-medium text-[#176b70]">{children} trẻ em</span></div>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-semibold text-slate-800">Độ tuổi trẻ em</h2><p className="mt-1 text-xs text-slate-500">Mỗi loại phòng có thể áp dụng một mốc tuổi tính là người lớn.</p></div><span className="rounded-full bg-[#edf6f3] px-3 py-1 text-xs font-medium text-[#176b70]">{children} trẻ em</span></div>
         <div className="flex flex-wrap gap-3">{childAges.map((age, index) => <label className="w-[calc(50%-6px)] max-w-40 text-xs font-medium text-slate-600 sm:w-32" key={index}>Trẻ em {index + 1}<select className="mt-1.5" aria-label={`Tuổi trẻ em ${index + 1}`} value={age} onChange={event => { const ages = [...childAges]; ages[index] = Number(event.target.value); update('childAges', ages.join(',')) }}>{Array.from({ length: 18 }, (_, value) => <option key={value} value={value}>{value} tuổi</option>)}</select></label>)}</div>
-        <p className="mt-3 text-xs text-slate-500">Khách từ 12 tuổi trở lên có thể được tính là người lớn tùy chính sách khách sạn.</p>
       </div>}
 
       <details className="mt-5 border-t border-slate-100 pt-4">

@@ -8,7 +8,7 @@ import { PublicRoomGallery } from '@/components/room-images'
 import { currency, nights } from '@/lib/utils'
 import { seededRoomPhoto } from '@/lib/hotel-media'
 import type { Hotel, RoomGuestPolicy, RoomInventory, RoomType } from '@/types/domain'
-import { allocateGuestsToRooms } from '@/lib/room-occupancy'
+import { allocateGuestsToRooms, roomGuestLimits } from '@/lib/room-occupancy'
 
 type Props = {
   hotel: Hotel
@@ -40,13 +40,14 @@ export function RoomTypePicker({ hotel, rooms, data, availableRoomIds, checkIn, 
     const grouped = new Map<string, RoomGroup>()
     for (const room of rooms) {
       if (!isMock && room.operationalStatus !== 'AVAILABLE') continue
-      const key = [room.name, room.capacity, room.basePrice, room.area, room.bed].join('|')
+      const { maxAdults, maxChildren } = roomGuestLimits(room, guestPolicies)
+      const key = [room.name, maxAdults, maxChildren, room.basePrice, room.area, room.bed].join('|')
       const group = grouped.get(key)
       if (group) group.physicalRooms.push(room)
       else grouped.set(key, { key, room, physicalRooms: [room] })
     }
     return [...grouped.values()]
-  }, [rooms, isMock])
+  }, [rooms, guestPolicies, isMock])
 
   const availableIdsByGroup = (group: RoomGroup) => {
     if (isMock) {
@@ -108,13 +109,16 @@ export function RoomTypePicker({ hotel, rooms, data, availableRoomIds, checkIn, 
       const availableCount = availableIdsByGroup(group).length
       const quantity = quantities[group.key] ?? 0
       const room = group.room
+      const { maxAdults, maxChildren, adultAgeFrom } = roomGuestLimits(room, guestPolicies)
       return <Card key={group.key} className="grid gap-4 p-4 sm:grid-cols-[220px_1fr_auto]">
         <PublicRoomGallery roomId={room.id} name={room.name} fallback={room.image ?? (isMock ? seededRoomPhoto(hotel.id, room.name) : undefined)} enabled={!isMock} />
         <div className="min-w-0 py-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h3 className="text-lg font-semibold">{room.name}</h3>
-            <span className="text-sm text-slate-500">{room.capacity} khách · {room.area} m² · {room.bed}</span>
+            <span className="text-sm text-slate-500">Tối đa {maxAdults} người lớn · Tối đa {maxChildren} trẻ em</span>
           </div>
+          <p className="mt-1 text-sm text-slate-500">{room.area} m² · {room.bed}</p>
+          <p className="mt-1 text-xs text-slate-500">Tính là người lớn từ {adultAgeFrom} tuổi</p>
           <p className="mt-2 text-sm leading-6 text-slate-600">{room.description}</p>
           <p className="mt-2 text-xs text-slate-500">{room.amenities.join(' · ')}</p>
           <p className="mt-3 text-xs font-medium text-slate-500">{availableCount ? `Còn ${availableCount} phòng` : 'Hết phòng'}</p>

@@ -56,6 +56,7 @@ export class RoomsService {
         hotelId: input.hotelId,
         roomNumber,
         maxOccupancy: input.maxOccupancy,
+        areaM2: input.areaM2 ?? null,
         pricePerNight: input.pricePerNight,
         currency: input.currency.trim().toUpperCase(),
         description: input.description?.trim() || null,
@@ -88,21 +89,16 @@ export class RoomsService {
     await this.hotelsService.assertActive(input.hotelId);
     const roomType = this.normalizeRoomType(input.roomType);
     const repository = this.requireGuestPolicyRepository();
-    const roomTypes = (await repository.manager.query(
-      `SELECT max(max_occupancy) AS "maxOccupancy" FROM rooms
-       WHERE hotel_id = $1::uuid AND deleted_at IS NULL
-         AND lower(btrim(room_type)) = lower(btrim($2))`,
+    const [roomTypeMatch] = (await repository.manager.query(
+      `SELECT EXISTS (
+         SELECT 1 FROM rooms
+         WHERE hotel_id = $1::uuid AND deleted_at IS NULL
+           AND lower(regexp_replace(btrim(room_type), '[[:space:]]+', ' ', 'g')) = lower($2)
+       ) AS "exists"`,
       [input.hotelId, roomType],
-    )) as Array<{ maxOccupancy: number | string | null }>;
-    const maximumOccupancy = Number(roomTypes[0]?.maxOccupancy ?? 0);
-    if (!maximumOccupancy) {
+    )) as Array<{ exists: boolean }>;
+    if (!roomTypeMatch?.exists) {
       throw new BadRequestException('Room type must exist in this hotel before its guest policy can be configured.');
-    }
-    if (input.maxAdults > maximumOccupancy) {
-      throw new BadRequestException(`Maximum adults cannot exceed this room type's largest room capacity (${maximumOccupancy}).`);
-    }
-    if (input.freeChildMaxAge >= 12) {
-      throw new BadRequestException('Children aged 12 and above must be counted as adults.');
     }
     const current = await repository
       .createQueryBuilder('policy')
@@ -113,9 +109,9 @@ export class RoomsService {
     policy.roomType = roomType;
     policy.maxAdults = input.maxAdults;
     policy.maxChildren = input.maxChildren;
-    policy.adultAgeFrom = 12;
-    policy.freeChildMaxAge = input.freeChildMaxAge;
-    policy.childSurchargePerNight = input.childSurchargePerNight;
+    policy.adultAgeFrom = input.adultAgeFrom ?? policy.adultAgeFrom ?? 12;
+    policy.freeChildMaxAge = Math.min(policy.freeChildMaxAge ?? 11, policy.adultAgeFrom - 1);
+    policy.childSurchargePerNight = 0;
     return repository.save(policy);
   }
 
@@ -284,6 +280,7 @@ export class RoomsService {
     room.roomNumber = roomNumber;
     if (input.maxOccupancy !== undefined)
       room.maxOccupancy = input.maxOccupancy;
+    if (input.areaM2 !== undefined) room.areaM2 = input.areaM2;
     if (input.pricePerNight !== undefined)
       room.pricePerNight = input.pricePerNight;
     if (input.currency !== undefined)
@@ -301,6 +298,7 @@ export class RoomsService {
       input.hotelId,
       input.roomNumber,
       input.maxOccupancy,
+      input.areaM2,
       input.pricePerNight,
       input.currency,
       input.description,

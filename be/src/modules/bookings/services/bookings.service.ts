@@ -15,6 +15,7 @@ import { RoomOperationalStatus, RoomEntity } from '../../rooms/entities/room.ent
 import { RoomGuestPolicyEntity } from '../../rooms/entities/room-guest-policy.entity';
 import { RoomsService } from '../../rooms/services/rooms.service';
 import { CreateBookingRequest } from '../dtos/requests/create-booking.request';
+import type { CancellationPreviewResponse } from '../dtos/responses/cancellation-preview.response';
 import { RoomGuestAllocationRequest } from '../dtos/requests/room-guest-allocation.request';
 import { SearchRoomAvailabilityRequest } from '../dtos/requests/search-room-availability.request';
 import { ListBookingsRequest } from '../dtos/requests/list-bookings.request';
@@ -33,6 +34,7 @@ import {
 import {
   BookingActionNotAllowedException,
   BookingCancellationNotAllowedException,
+  BookingCancellationPreviewChangedException,
   BookingAlreadyPaidException,
   BookingAlreadyRefundedException,
   BookingNotFoundException,
@@ -179,10 +181,6 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
     );
     const roomItems = rooms.map((room) => {
       const allocation = guestAllocations.get(room.id)!;
-      const childSurchargePerNight = allocation.childGuests.reduce(
-        (total, child) => total + child.surchargePerNightSnapshot,
-        0,
-      );
       return {
         roomId: room.id,
         roomNumberSnapshot: room.roomNumber,
@@ -192,15 +190,13 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
         maxAdultsSnapshot: allocation.maxAdults,
         maxChildrenSnapshot: allocation.maxChildren,
         adultAgeFromSnapshot: allocation.adultAgeFrom,
-        freeChildMaxAgeSnapshot: allocation.freeChildMaxAge,
-        childSurchargePerNightSnapshot: allocation.childSurchargePerNight,
+        freeChildMaxAgeSnapshot: allocation.adultAgeFrom - 1,
+        childSurchargePerNightSnapshot: 0,
         childGuests: allocation.childGuests,
         pricePerNight: room.pricePerNight,
         currency: room.currency,
         numberOfNights,
-        subtotal: this.roundMoney(
-          (room.pricePerNight + childSurchargePerNight) * numberOfNights,
-        ),
+        subtotal: this.roundMoney(room.pricePerNight * numberOfNights),
       };
     });
     const totalAmount = this.roundMoney(
@@ -335,8 +331,6 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
     maxAdults: number;
     maxChildren: number;
     adultAgeFrom: number;
-    freeChildMaxAge: number;
-    childSurchargePerNight: number;
     childGuests: Array<{ ageAtCheckIn: number; surchargePerNightSnapshot: number }>;
   }>> {
     const listPolicies = (this.roomsService as RoomsService & {
@@ -351,20 +345,14 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
     const policyFor = (room: RoomEntity) => {
       const configured = policyByRoomType.get(this.normalizeRoomType(room.roomType));
       return {
-        maxAdults: Math.min(configured?.maxAdults ?? room.maxOccupancy, room.maxOccupancy),
+        maxAdults: configured?.maxAdults ?? room.maxOccupancy,
         maxChildren: configured?.maxChildren ?? room.maxOccupancy,
         adultAgeFrom: configured?.adultAgeFrom ?? 12,
-        freeChildMaxAge: configured?.freeChildMaxAge ?? 11,
-        childSurchargePerNight: configured?.childSurchargePerNight ?? 0,
       };
     };
 
     let requested: RoomGuestAllocationRequest[] | undefined = input.roomGuests;
     if (!requested) {
-      const totalCapacity = rooms.reduce((total, room) => total + room.maxOccupancy, 0);
-      if (input.adultCount + input.childCount > totalCapacity) {
-        throw new BookingCapacityExceededException();
-      }
       if (input.childCount > 0) {
         throw new BookingGuestAllocationException(
           'Provide each child age and assign guests to each selected room.',
@@ -404,8 +392,6 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
       maxAdults: number;
       maxChildren: number;
       adultAgeFrom: number;
-      freeChildMaxAge: number;
-      childSurchargePerNight: number;
       childGuests: Array<{ ageAtCheckIn: number; surchargePerNightSnapshot: number }>;
     }>();
     for (const allocation of requested) {
@@ -422,9 +408,6 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
           `Room ${room.roomNumber} allows at most ${policy.maxChildren} children.`,
         );
       }
-      if (allocation.adultCount + childAges.length > room.maxOccupancy) {
-        throw new BookingCapacityExceededException();
-      }
       if (childAges.some((age) => age >= policy.adultAgeFrom)) {
         throw new BookingGuestAllocationException(
           `Guests aged ${policy.adultAgeFrom} or older must be counted as adults.`,
@@ -435,10 +418,7 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
         ...policy,
         childGuests: childAges.map((ageAtCheckIn) => ({
           ageAtCheckIn,
-          surchargePerNightSnapshot:
-            ageAtCheckIn > policy.freeChildMaxAge
-              ? policy.childSurchargePerNight
-              : 0,
+          surchargePerNightSnapshot: 0,
         })),
       });
     }
@@ -525,11 +505,15 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
     if (input.adultCount !== undefined) booking.adultCount = input.adultCount;
     if (input.childCount !== undefined) booking.childCount = input.childCount;
     if (input.adultCount !== undefined || input.childCount !== undefined) {
-      const totalCapacity = booking.roomItems.reduce(
-        (total, item) => total + item.maxOccupancySnapshot,
+      const adultLimit = booking.roomItems.reduce(
+        (total, item) => total + (item.maxAdultsSnapshot ?? item.maxOccupancySnapshot),
         0,
       );
-      if (booking.adultCount + booking.childCount > totalCapacity) {
+      const childLimit = booking.roomItems.reduce(
+        (total, item) => total + (item.maxChildrenSnapshot ?? item.maxOccupancySnapshot),
+        0,
+      );
+      if (booking.adultCount > adultLimit || booking.childCount > childLimit) {
         throw new BookingCapacityExceededException();
       }
     }
@@ -578,27 +562,21 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
     return completed;
   }
 
-  async cancelForActor(id: string, actor: AuthorizationActor): Promise<BookingEntity> {
+  async previewCancellationForActor(id: string, actor: AuthorizationActor): Promise<CancellationPreviewResponse> {
+    const booking = await this.findById(id);
+    this.assertCanModify(booking, actor);
+    return this.resolveCancellation(booking).preview;
+  }
+
+  async cancelForActor(id: string, actor: AuthorizationActor, previewVersion?: string): Promise<BookingEntity> {
     const existing = await this.findById(id);
     this.assertCanModify(existing, actor);
     const cancelled = await this.repository.withLockedById(id, async (booking) => {
-      const unpaidPending =
-        booking.bookingStatus === BookingStatus.PENDING &&
-        booking.paymentStatus !== PaymentStatus.PAID;
-      if (!unpaidPending && booking.bookingStatus !== BookingStatus.CONFIRMED) {
-        throw new BookingActionNotAllowedException('cancel this booking');
+      const { policy, preview } = this.resolveCancellation(booking);
+      if (previewVersion !== undefined && previewVersion !== preview.version) {
+        throw new BookingCancellationPreviewChangedException();
       }
-      let policy: BookingCancellationRuleSnapshot | null = null;
-      if (!unpaidPending) {
-        const assessment = assessCancellation(booking);
-        if (!assessment.allowed || !assessment.rule) {
-          throw new BookingCancellationNotAllowedException(
-            assessment.reason ?? 'Đơn đặt phòng không đủ điều kiện hủy theo chính sách đã xác nhận.',
-          );
-        }
-        policy = assessment.rule;
-      }
-      this.recordCancellation(booking, policy);
+      this.recordCancellation(booking, policy, preview);
       return booking;
     });
     if (!cancelled) throw new BookingNotFoundException(id);
@@ -606,9 +584,52 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
     return cancelled;
   }
 
-  private recordCancellation(booking: BookingEntity, policy: BookingCancellationRuleSnapshot | null): void {
+  private resolveCancellation(booking: BookingEntity): {
+    policy: BookingCancellationRuleSnapshot | null;
+    preview: CancellationPreviewResponse;
+  } {
+    const unpaidPending = booking.bookingStatus === BookingStatus.PENDING && booking.paymentStatus !== PaymentStatus.PAID;
+    if (!unpaidPending && booking.bookingStatus !== BookingStatus.CONFIRMED) {
+      throw new BookingActionNotAllowedException('cancel this booking');
+    }
+    const { allowed, rule: policy, reason } = assessCancellation(booking);
+    if (!allowed || (!unpaidPending && !policy)) {
+      throw new BookingCancellationNotAllowedException(
+        reason ?? 'Đơn đặt phòng không đủ điều kiện hủy theo chính sách đã xác nhận.',
+      );
+    }
+    const snapshot = booking.cancellationPolicySnapshot;
+    const amounts = this.cancellationAmounts(booking, policy);
+    const details: Omit<CancellationPreviewResponse, 'version'> = {
+      ...amounts,
+      currency: booking.currency,
+      policyName: policy ? snapshot?.policyName ?? policy.name : 'Hủy trước khi thanh toán',
+      policyDescription: policy
+        ? policy.description ?? snapshot?.policyDescription ?? null
+        : 'Đơn chưa thanh toán được hủy miễn phí.',
+      refundMethod: amounts.refundAmount > 0
+        ? booking.paymentProvider === PaymentProvider.PAYOS && booking.refundDestination
+          ? 'ORIGINAL_BANK_ACCOUNT'
+          : 'TO_BE_CONFIRMED'
+        : null,
+    };
+    const version = createHash('sha256').update(JSON.stringify({ id: booking.id, rule: policy?.id, ...details })).digest('hex');
+    return { policy, preview: { ...details, version } };
+  }
+
+  private cancellationAmounts(booking: BookingEntity, policy: BookingCancellationRuleSnapshot | null) {
     const feeRate = policy?.cancellationFeeRate ?? policy?.penaltyPercent ?? 0;
     const feeAmount = this.roundVnd(booking.amount * feeRate / 100);
+    const paidAmount = booking.paymentStatus === PaymentStatus.PAID ? booking.amount : 0;
+    const refundAmount = policy ? this.roundVnd(Math.max(0, paidAmount - feeAmount)) : 0;
+    return { feeRate, feeAmount, paidAmount, refundAmount };
+  }
+
+  private recordCancellation(
+    booking: BookingEntity,
+    policy: BookingCancellationRuleSnapshot | null,
+    { feeRate, feeAmount, refundAmount } = this.cancellationAmounts(booking, policy),
+  ): void {
     if (policy) {
       // Tier IDs live in the snapshot and are not foreign keys.
       if (!booking.cancellationPolicySnapshot?.inclusiveHourLimits && policy.id !== 'snapshot') {
@@ -624,10 +645,7 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
     booking.cancellationFeeAmount = feeAmount;
     booking.bookingStatus = BookingStatus.CANCELLED;
     booking.cancelledAt = new Date();
-    const refundAmount = this.roundVnd(Math.max(0, booking.amount - feeAmount));
-    booking.refundAmount = policy && booking.paymentStatus === PaymentStatus.PAID && refundAmount > 0
-      ? refundAmount
-      : null;
+    booking.refundAmount = refundAmount > 0 ? refundAmount : null;
     booking.refundReason = booking.refundAmount === null
       ? null
       : `Khách hủy đơn đặt phòng theo chính sách: ${policy?.name ?? 'đã xác nhận'}`;

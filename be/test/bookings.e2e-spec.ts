@@ -85,6 +85,8 @@ describe('Bookings API (e2e)', () => {
     create: jest.fn(),
     findPageForActor: jest.fn(),
     findByIdForActor: jest.fn(),
+    previewCancellationForActor: jest.fn(),
+    cancelForActor: jest.fn(),
     updateForActor: jest.fn(),
     createPayosPaymentForActor: jest.fn(),
     handlePayosWebhook: jest.fn(),
@@ -120,6 +122,23 @@ describe('Bookings API (e2e)', () => {
 
   afterEach(async () => {
     await app.close();
+  });
+
+  it('returns the cancellation preview and accepts its version on confirmation', async () => {
+    const version = 'b'.repeat(64);
+    const preview = { version, currency: 'VND', policyName: 'Flexible', policyDescription: null, feeRate: 25,
+      paidAmount: 2_000_000, feeAmount: 500_000, refundAmount: 1_500_000, refundMethod: 'ORIGINAL_BANK_ACCOUNT' };
+    service.previewCancellationForActor.mockResolvedValue(preview);
+    service.cancelForActor.mockResolvedValue(entity({ bookingStatus: BookingStatus.CANCELLED }));
+
+    await request(app.getHttpServer()).get(`/api/v1/bookings/${bookingId}/cancellation-preview`)
+      .expect(200).expect('Cache-Control', 'no-store').expect(preview);
+    expect(service.previewCancellationForActor).toHaveBeenCalledWith(bookingId, { id: touristId, role: UserRole.TOURIST });
+    await request(app.getHttpServer()).post(`/api/v1/bookings/${bookingId}/cancel`).send({ previewVersion: version }).expect(201);
+    expect(service.cancelForActor).toHaveBeenCalledWith(bookingId, { id: touristId, role: UserRole.TOURIST }, version);
+    await request(app.getHttpServer()).post(`/api/v1/bookings/${bookingId}/cancel`).send({ previewVersion: 'invalid' }).expect(400);
+    await request(app.getHttpServer()).post(`/api/v1/bookings/${bookingId}/cancel`).expect(201);
+    expect(service.cancelForActor).toHaveBeenLastCalledWith(bookingId, { id: touristId, role: UserRole.TOURIST }, undefined);
   });
 
   it('creates a booking and returns its location', async () => {

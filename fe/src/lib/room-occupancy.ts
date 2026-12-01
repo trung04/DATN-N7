@@ -2,6 +2,12 @@ import type { RoomGuestAllocation, RoomGuestPolicy, RoomType } from '@/types/dom
 
 type GuestPolicyLimits = Pick<RoomGuestPolicy, 'maxAdults' | 'maxChildren' | 'adultAgeFrom'>
 
+export function findRoomGuestPolicy(room: Pick<RoomType, 'hotelId' | 'name'>, policies: readonly RoomGuestPolicy[]) {
+  const normalize = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi-VN')
+  const roomType = normalize(room.name)
+  return policies.find(policy => policy.hotelId === room.hotelId && normalize(policy.roomType) === roomType)
+}
+
 export function readChildAges(value: string | null, count: number, defaultAge = 5): number[] {
   const ages = (value ?? '').split(',').map(item => item.trim() ? Number(item) : Number.NaN)
   return Array.from({ length: Math.max(0, Math.min(10, count)) }, (_, index) => {
@@ -10,11 +16,11 @@ export function readChildAges(value: string | null, count: number, defaultAge = 
   })
 }
 
-function limitsFor(room: RoomType, policies: RoomGuestPolicy[]): GuestPolicyLimits {
-  const policy = policies.find(item => item.hotelId === room.hotelId && item.roomType.trim().toLocaleLowerCase('vi-VN') === room.name.trim().toLocaleLowerCase('vi-VN'))
+export function roomGuestLimits(room: RoomType, policies: RoomGuestPolicy[]): GuestPolicyLimits {
+  const policy = findRoomGuestPolicy(room, policies)
   return {
-    maxAdults: Math.min(policy?.maxAdults ?? room.capacity, room.capacity),
-    maxChildren: Math.min(policy?.maxChildren ?? room.capacity, room.capacity),
+    maxAdults: policy?.maxAdults ?? room.capacity,
+    maxChildren: policy?.maxChildren ?? room.capacity,
     adultAgeFrom: policy?.adultAgeFrom ?? 12,
   }
 }
@@ -30,7 +36,7 @@ export function allocateGuestsToRooms(
 
   const states = rooms.map(room => ({
     room,
-    limits: limitsFor(room, policies),
+    limits: roomGuestLimits(room, policies),
     adults: 0,
     children: [] as number[],
   }))
@@ -40,7 +46,7 @@ export function allocateGuestsToRooms(
   ].sort((a, b) => {
     const choices = (guest: { age: number | null }) => states.filter(state => {
       const isAdult = guest.age === null || guest.age >= state.limits.adultAgeFrom
-      return state.room.capacity > 0 && (isAdult ? state.limits.maxAdults > 0 : state.limits.maxChildren > 0)
+      return isAdult ? state.limits.maxAdults > 0 : state.limits.maxChildren > 0
     }).length
     return choices(a) - choices(b) || (b.age ?? 99) - (a.age ?? 99)
   })
@@ -52,10 +58,9 @@ export function allocateGuestsToRooms(
     const tried = new Set<string>()
     for (const state of states) {
       const isAdult = guest.age === null || guest.age >= state.limits.adultAgeFrom
-      const signature = [state.room.capacity, state.limits.maxAdults, state.limits.maxChildren, state.limits.adultAgeFrom, state.adults, state.children.length].join(':')
+      const signature = [state.limits.maxAdults, state.limits.maxChildren, state.limits.adultAgeFrom, state.adults, state.children.length].join(':')
       if (tried.has(signature)) continue
       tried.add(signature)
-      if (state.adults + state.children.length >= state.room.capacity) continue
       if (isAdult && state.adults >= state.limits.maxAdults) continue
       if (!isAdult && state.children.length >= state.limits.maxChildren) continue
 
@@ -85,9 +90,8 @@ export function lowestBookableRoomPrice(
   const grouped = new Map<string, { room: RoomType; count: number }>()
   for (const option of roomOptions) {
     if (option.count < 1) continue
-    const limits = limitsFor(option.room, policies)
-    const policy = policies.find(item => item.hotelId === option.room.hotelId && item.roomType.trim().toLocaleLowerCase('vi-VN') === option.room.name.trim().toLocaleLowerCase('vi-VN'))
-    const key = [option.room.capacity, option.room.basePrice, limits.maxAdults, limits.maxChildren, limits.adultAgeFrom, policy?.freeChildMaxAge ?? 11, policy?.childSurchargePerNight ?? 0].join('|')
+    const limits = roomGuestLimits(option.room, policies)
+    const key = [option.room.basePrice, limits.maxAdults, limits.maxChildren, limits.adultAgeFrom].join('|')
     const current = grouped.get(key)
     if (current) current.count += option.count
     else grouped.set(key, { ...option })
@@ -99,14 +103,8 @@ export function lowestBookableRoomPrice(
   const selected: RoomType[] = []
   const choose = (index: number, remaining: number): void => {
     if (remaining === 0) {
-      const allocations = allocateGuestsToRooms(selected, adults, childAges, policies)
-      if (allocations) {
-        const nightlyPrices = selected.map((room, roomIndex) => {
-          const policy = policies.find(item => item.hotelId === room.hotelId && item.roomType.trim().toLocaleLowerCase('vi-VN') === room.name.trim().toLocaleLowerCase('vi-VN'))
-          const surcharge = allocations[roomIndex]?.childAges.filter(age => age > (policy?.freeChildMaxAge ?? 11)).length ?? 0
-          return room.basePrice + surcharge * (policy?.childSurchargePerNight ?? 0)
-        })
-        lowestPrice = Math.min(lowestPrice, ...nightlyPrices)
+      if (allocateGuestsToRooms(selected, adults, childAges, policies)) {
+        lowestPrice = Math.min(lowestPrice, ...selected.map(room => room.basePrice))
       }
       return
     }

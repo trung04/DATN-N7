@@ -94,7 +94,7 @@ export class RoomsController {
       maxChildren: policy.maxChildren,
       adultAgeFrom: policy.adultAgeFrom,
       freeChildMaxAge: policy.freeChildMaxAge,
-      childSurchargePerNight: policy.childSurchargePerNight,
+      childSurchargePerNight: 0,
       createdAt: policy.createdAt.toISOString(),
       updatedAt: policy.updatedAt.toISOString(),
     }));
@@ -114,7 +114,7 @@ export class RoomsController {
       maxChildren: policy.maxChildren,
       adultAgeFrom: policy.adultAgeFrom,
       freeChildMaxAge: policy.freeChildMaxAge,
-      childSurchargePerNight: policy.childSurchargePerNight,
+      childSurchargePerNight: 0,
       createdAt: policy.createdAt.toISOString(),
       updatedAt: policy.updatedAt.toISOString(),
     };

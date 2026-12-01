@@ -1,11 +1,31 @@
+import type { CancellationPreview } from '@/types/domain'
 import type { AdminUser, AdminUserPage, AdminUserQuery, AppData, Booking, BookingInput, CreateAdminUserInput, Itinerary, Payment, PlannerInput, PlannerResult, RoomType, Stopover, TravelActivity, TravelChatInput, TravelChatResponse, TravelPreferenceInput, TravelRecommendation, TwoFactorRecoveryCodes, TwoFactorSetup, TwoFactorVerification, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
 import { assert } from '@/lib/errors'
 import { addDay, nights, overlap, stayDays, todayPlus, uid } from '@/lib/utils'
 import { DEMO_PASSWORD } from './seed'
 import { cancellationQuote } from '@/lib/booking'
+import { roomGuestLimits } from '@/lib/room-occupancy'
 import { commit, readData } from './store'
 
 const activeHold = (b: Booking) => b.status === 'PENDING_PAYMENT' && Date.parse(b.holdExpiresAt) > Date.now()
+
+function mockCancellationPreview(booking: Booking | undefined): CancellationPreview {
+  assert(booking?.status === 'CONFIRMED' || booking?.status === 'PENDING_PAYMENT', 'BOOKING_ACTION_NOT_ALLOWED', 'Đơn đặt phòng hiện không thể hủy.', 409)
+  const unpaid = booking.status === 'PENDING_PAYMENT'
+  const quote = unpaid ? { allowed: true, fee: 0, refund: 0 } : cancellationQuote(booking)
+  assert(quote.allowed, 'BOOKING_CANCELLATION_NOT_ALLOWED', 'Đã đến giờ nhận phòng; không thể hủy trực tuyến.', 409)
+  return {
+    version: JSON.stringify([booking.id, booking.status, quote.fee, quote.refund]),
+    currency: 'VND',
+    policyName: unpaid ? 'Hủy trước khi thanh toán' : 'Chính sách hủy của đơn',
+    policyDescription: unpaid ? 'Đơn chưa thanh toán được hủy miễn phí.' : booking.policySnapshot,
+    feeRate: quote.fee > 0 ? booking.policyTermsSnapshot.lateFeeRate * 100 : 0,
+    paidAmount: unpaid ? 0 : booking.total,
+    feeAmount: quote.fee,
+    refundAmount: quote.refund,
+    refundMethod: quote.refund > 0 ? 'TO_BE_CONFIRMED' : null,
+  }
+}
 const roomsBookedIn = (booking: Booking, roomId: string) => booking.roomIds
   ? booking.roomIds.filter(id => id === roomId).length
   : booking.roomId === roomId ? booking.rooms : 0
@@ -392,9 +412,17 @@ export const mock = {
       const allocations = values.roomGuests
       assert(allocations.length === rooms.length && allocations.every((allocation, index) => allocation.roomId === selectedIds[index]), 'GUESTS', 'Cần phân bổ khách cho từng phòng.')
       assert(allocations.reduce((sum, allocation) => sum + allocation.adultCount, 0) === values.adults && allocations.reduce((sum, allocation) => sum + allocation.childAges.length, 0) === values.children, 'GUESTS', 'Tổng khách chưa khớp với phân bổ theo phòng.')
-      assert(rooms.every((room, index) => { const allocation = allocations[index]; return Boolean(allocation) && allocation!.adultCount + allocation!.childAges.length <= room.capacity && allocation!.childAges.every(age => age < 12) }), 'CAPACITY', 'Sức chứa hoặc tuổi trẻ em không hợp lệ.')
+      assert(rooms.every((room, index) => {
+        const allocation = allocations[index]
+        const limits = roomGuestLimits(room, [])
+        return allocation && allocation.adultCount <= limits.maxAdults && allocation.childAges.length <= limits.maxChildren
+          && allocation.childAges.every(age => age < limits.adultAgeFrom)
+      }), 'CAPACITY', 'Số người lớn, số trẻ em hoặc tuổi trẻ em không hợp lệ.')
     } else {
-      assert(values.adults + values.children <= rooms.reduce((sum, room) => sum + room.capacity, 0), 'CAPACITY', 'Số khách vượt sức chứa phòng.')
+      const limits = rooms.map(room => roomGuestLimits(room, []))
+      assert(values.adults <= limits.reduce((sum, room) => sum + room.maxAdults, 0)
+        && values.children <= limits.reduce((sum, room) => sum + room.maxChildren, 0),
+      'CAPACITY', 'Số người lớn hoặc số trẻ em vượt giới hạn của các phòng đã chọn.')
     }
     const existing = data.bookings.find(b => b.userId === userId && activeHold(b) && b.checkIn === values.checkIn && b.checkOut === values.checkOut && [...(b.roomIds ?? [b.roomId])].sort().join('|') === [...selectedIds].sort().join('|'))
     if (existing) return existing
@@ -418,15 +446,16 @@ export const mock = {
     else { payment.status = 'EXPIRED'; booking.status = 'EXPIRED' }
     return booking
   }),
-  cancelBooking: async (userId: string, bookingId: string) => commit(data => {
+  previewBookingCancellation: async (userId: string, bookingId: string) =>
+    mockCancellationPreview(readData().bookings.find(b => b.id === bookingId && b.userId === userId)),
+  cancelBooking: async (userId: string, bookingId: string, previewVersion?: string) => commit(data => {
     const booking = data.bookings.find(b => b.id === bookingId && b.userId === userId)
-    assert(booking?.status === 'CONFIRMED', 'STATUS', 'Booking hiện không thể hủy.', 409)
-    const quote = cancellationQuote(booking)
-    assert(quote.allowed, 'CHECKED_IN', 'Đã đến giờ nhận phòng; không thể hủy trực tuyến.', 409)
-    const fee = quote.fee
-    booking.status = 'CANCELLED'; booking.cancelledAt = new Date().toISOString(); booking.cancellationFee = fee
-    if (booking.total - fee > 0) {
-      const refund = { id: uid('REF'), bookingId, status: 'PENDING' as const, amount: booking.total - fee, createdAt: new Date().toISOString() }
+    assert(booking, 'BOOKING_ACTION_NOT_ALLOWED', 'Đơn đặt phòng hiện không thể hủy.', 409)
+    const preview = mockCancellationPreview(booking)
+    assert(previewVersion === undefined || previewVersion === preview.version, 'BOOKING_CANCELLATION_PREVIEW_CHANGED', 'Thông tin hủy vừa thay đổi.', 409)
+    booking.status = 'CANCELLED'; booking.cancelledAt = new Date().toISOString(); booking.cancellationFee = preview.feeAmount
+    if (preview.refundAmount > 0) {
+      const refund = { id: uid('REF'), bookingId, status: 'PENDING' as const, amount: preview.refundAmount, createdAt: new Date().toISOString() }
       data.refunds.push(refund); booking.refundId = refund.id
     }
     return booking
