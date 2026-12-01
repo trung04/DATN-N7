@@ -1,8 +1,10 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpStatus,
+  Param,
   Post,
   Req,
   Res,
@@ -45,6 +47,15 @@ export class TravelAiController {
   })
   searchPlaces(@Body() input: SearchPlacesRequest) {
     return this.placeSearch.search(input);
+  }
+
+  @Public()
+  @Get('places/:placeId/reviews')
+  @ApiOperation({
+    summary: 'Fetch curated place reviews from the AI catalog mirror',
+  })
+  placeReviews(@Param('placeId') placeId: string) {
+    return this.travelAi.placeReviews(placeId);
   }
 
   @Public()

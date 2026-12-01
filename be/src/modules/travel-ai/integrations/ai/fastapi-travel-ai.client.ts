@@ -5,6 +5,7 @@ import { TravelAiException } from '../../exceptions/travel-ai.exceptions';
 import type {
   ChatInput,
   ChatResult,
+  PlaceReviewsPage,
   PlaceSearchInput,
   PlaceSearchPage,
   PlanInput,
@@ -15,6 +16,7 @@ import type {
 } from '../../interfaces/travel-ai.integration';
 import {
   readChat,
+  readPlaceReviews,
   readPlaceSearch,
   readPreview,
   readRecommendations,
@@ -93,6 +95,72 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
       true,
     );
     return readPlaceSearch(result, input);
+  }
+
+  async placeReviews(placeId: string): Promise<PlaceReviewsPage> {
+    const result = await this.get(
+      `/api/v1/places/${encodeURIComponent(placeId)}/reviews`,
+    );
+    return readPlaceReviews(result);
+  }
+
+  private async get(path: string): Promise<unknown> {
+    const key = this.config.getOrThrow<string>('AI_API_KEY').trim();
+    if (!key) throw new TravelAiException('configuration');
+
+    const baseUrl = this.config.getOrThrow<string>('AI_BASE_URL');
+    const timeoutMs = this.config.getOrThrow<number>('AI_TIMEOUT_MS');
+    const signal = AbortSignal.timeout(Math.min(timeoutMs, searchTimeoutMs));
+    const startedAt = Date.now();
+    const requestId = randomUUID();
+    let status: number | undefined;
+
+    if (
+      this.activeUsers.size + this.activeSearches >= maxConcurrentRequests ||
+      this.activeSearches >= maxConcurrentSearches
+    ) {
+      throw new TravelAiException('throttled');
+    }
+    this.activeSearches++;
+    try {
+      const response = await fetch(new URL(path, baseUrl), {
+        method: 'GET',
+        redirect: 'error',
+        signal,
+        headers: {
+          'X-API-Key': key,
+          'X-Request-ID': requestId,
+        },
+      });
+      status = response.status;
+      if (status === 404) {
+        await response.body?.cancel();
+        return { total: 0, items: [] };
+      }
+      if (!response.ok) {
+        await response.body?.cancel();
+        if (status === 429) throw new TravelAiException('throttled');
+        if (status === 504) throw new TravelAiException('timeout');
+        if (status === 503) throw new TravelAiException('unavailable');
+        throw new TravelAiException('upstream');
+      }
+      return await this.readJson(response);
+    } catch (error) {
+      const failure =
+        error instanceof TravelAiException
+          ? error
+          : new TravelAiException(signal.aborted ? 'timeout' : 'unavailable');
+      this.logger.warn({
+        path,
+        status,
+        durationMs: Date.now() - startedAt,
+        requestId,
+        code: failure.code,
+      });
+      throw failure;
+    } finally {
+      this.activeSearches--;
+    }
   }
 
   private async post(

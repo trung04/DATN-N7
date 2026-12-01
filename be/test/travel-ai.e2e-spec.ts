@@ -77,7 +77,10 @@ describe('Travel AI facade (local HTTP upstream)', () => {
   async function fakeAi(req: IncomingMessage, res: ServerResponse) {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer));
-    const body = JSON.parse(Buffer.concat(chunks).toString()) as unknown;
+    const body =
+      chunks.length > 0
+        ? (JSON.parse(Buffer.concat(chunks).toString()) as unknown)
+        : undefined;
     outbound.push({
       url: req.url,
       key: req.headers['x-api-key'] as string | undefined,
@@ -86,6 +89,21 @@ describe('Travel AI facade (local HTTP upstream)', () => {
     if (stall) return;
     if (upstreamStatus !== 200) {
       reply(res, upstreamStatus, { detail: 'Private upstream configuration' });
+      return;
+    }
+    if (req.url === `/api/v1/places/${placeId}/reviews`) {
+      reply(res, 200, {
+        total: 1,
+        items: [
+          {
+            review_id: 'rev-1',
+            place_id: placeId,
+            rating: 4.8,
+            text: 'Không gian thoáng mát, view biển rất đẹp.',
+            occurred_at: '2026-09-01T10:00:00+07:00',
+          },
+        ],
+      });
       return;
     }
     if (req.url === '/api/v1/recommendations') {
@@ -262,8 +280,12 @@ describe('Travel AI facade (local HTTP upstream)', () => {
                 longitude: 108.2022,
                 averageRating: 4.6,
                 reviewCount: 591,
+                openingHours: { display: '07:00 - 21:00' },
+                bestVisitTimes: ['Buổi sáng'],
+                estimatedVisitDurationMinutes: 60,
               },
-              category: 'Điểm tham quan',
+              category: 'ATTRACTION',
+              categories: [{ code: 'ATTRACTION', name: 'Điểm tham quan' }],
               primaryImageUrl: 'https://images.example/place.jpg',
               tags: ['Biển'],
               price: null,
@@ -667,5 +689,28 @@ describe('Travel AI facade (local HTTP upstream)', () => {
     const result = await recommend({ query: 'Biển' }).expect(504);
     expect(result.body.code).toBe('AI_TIMEOUT');
     expect(outbound).toHaveLength(1);
+  });
+
+  it('fetches public place reviews from AI and falls back cleanly when AI is unavailable', async () => {
+    const ok = await request(app.getHttpServer())
+      .get(`/api/v1/ai/places/${placeId}/reviews`)
+      .expect(200);
+    expect(ok.body).toEqual({
+      total: 1,
+      items: [
+        {
+          id: 'rev-1',
+          rating: 4.8,
+          text: 'Không gian thoáng mát, view biển rất đẹp.',
+          occurredAt: '2026-09-01T10:00:00+07:00',
+        },
+      ],
+    });
+
+    upstreamStatus = 503;
+    const degraded = await request(app.getHttpServer())
+      .get(`/api/v1/ai/places/${placeId}/reviews`)
+      .expect(200);
+    expect(degraded.body).toEqual({ total: 0, items: [] });
   });
 });
