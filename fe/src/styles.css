@@ -25,15 +25,12 @@ textarea { min-height: 100px; resize: vertical; }
 .place-editor-panel input.place-editor-file { position: absolute; inset: 0; height: 100%; min-height: 0; margin: 0; padding: 0; cursor: pointer; opacity: 0; }
 .place-editor-cover { height: clamp(76px, 22dvh, 172px); }
 .hotel-creation-panel { min-height: min(230px, 42dvh); }
-.hotel-creation-panel :is(input, select, textarea), .hotel-creation-fields :is(input:not(.sr-only), select), .hotel-location-compact :is(input, select) { min-height: 38px; margin-top: 4px; padding: 6px 9px; }
+.hotel-creation-panel :is(input, select, textarea), .hotel-creation-fields :is(input:not(.sr-only), select) { min-height: 38px; margin-top: 4px; padding: 6px 9px; }
 .hotel-creation-panel textarea { display: block; min-height: 70px; resize: none; }
 .room-editor-form :is(input:not([type="checkbox"], .sr-only), select, textarea) { min-height: 38px; margin-top: 4px; padding: 6px 9px; }
 .room-editor-form textarea { display: block; height: 60px; resize: none; }
 .room-editor .page-header > div { min-width: 0; }
 .room-editor .page-header h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-height: 580px) {
-  .hotel-location-preview { max-height: max(78px, 16dvh); }
-}
 @media (max-width: 639px) and (max-height: 640px) {
   .dashboard-main .hotel-profile-editor .page-header { margin-bottom: 7px; padding-bottom: 5px; }
   .hotel-profile-editor .hotel-creation-panel { padding: 8px; row-gap: 6px; }
