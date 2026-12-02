@@ -92,7 +92,7 @@ export function buildHotelSearchOptions(hotels: Hotel[], destinations: Destinati
     }
   }
 
-  const options: HotelSearchOption[] = [...cities.entries()]
+  const options: (HotelSearchOption & { place?: Destination })[] = [...cities.entries()]
     .sort((a, b) => b[1].count - a[1].count || a[1].name.localeCompare(b[1].name, 'vi'))
     .map(([id, city]) => ({
       id: 'city:' + id, title: city.name, subtitle: 'Việt Nam', badge: 'Thành phố', hotelCount: city.count,
@@ -110,12 +110,10 @@ export function buildHotelSearchOptions(hotels: Hotel[], destinations: Destinati
   })
   for (const place of destinations) {
     if (place.category === 'Khách sạn' || place.category === 'HOTEL') continue
-    const count = hotels.filter(hotel => hotelMatchesPlace(hotel, place)).length
-    if (!count) continue
     options.push({
       id: 'place:' + place.id, title: place.name, subtitle: [place.city, 'Việt Nam'].filter(Boolean).join(', '),
-      badge: 'Địa điểm', hotelCount: count, searchText: normalizeHotelSearch(place.name + ' ' + place.city),
-      selection: { kind: 'place', label: place.name, placeId: place.id },
+      badge: 'Địa điểm', hotelCount: 0, searchText: normalizeHotelSearch(place.name + ' ' + place.city),
+      selection: { kind: 'place', label: place.name, placeId: place.id }, place,
     })
   }
   for (const hotel of hotels) options.push({
@@ -124,9 +122,21 @@ export function buildHotelSearchOptions(hotels: Hotel[], destinations: Destinati
     selection: { kind: 'hotel', label: hotel.name, hotelId: hotel.id },
   })
 
-  return options.filter(option => words.every(word => option.searchText.includes(word)))
-    .sort((a, b) => Number(b.searchText.startsWith(words.join(' '))) - Number(a.searchText.startsWith(words.join(' '))))
-    .slice(0, 40)
+  const phrase = words.join(' ')
+  const matchingOptions = options.filter(option => words.every(word => option.searchText.includes(word)))
+    .sort((a, b) => Number(b.searchText.startsWith(phrase)) - Number(a.searchText.startsWith(phrase)))
+
+  // Count hotels only for matching places that could make the visible list.
+  const results: HotelSearchOption[] = []
+  for (const { place, ...option } of matchingOptions) {
+    if (place) {
+      option.hotelCount = hotels.filter(hotel => hotelMatchesPlace(hotel, place)).length
+      if (!option.hotelCount) continue
+    }
+    results.push(option)
+    if (results.length === 40) break
+  }
+  return results
 }
 
 export function hotelSearchParams(selection: HotelSearchSelection | null, keyword: string): Record<string, string> {
