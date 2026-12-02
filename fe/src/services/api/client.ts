@@ -78,6 +78,7 @@ interface BackendBooking {
   cancellationFeeAmountNow: number | null
   cancellationDescriptionSnapshot: string | null; cancellationFeeAmount: number | null
   refundAmount: number | null; refundStatus: 'NONE' | 'PENDING' | 'PROCESSING' | 'REFUNDED' | 'FAILED'
+  paymentProvider?: ManagedBooking['paymentProvider']; hasRefundDestination?: boolean
   refundRequestedAt: string | null; refundProcessingAt: string | null; refundAttempt: number
   refundFailureReason: string | null; refundFailedAt: string | null
   refundedAt: string | null; refundTransactionId: string | null
@@ -176,6 +177,8 @@ function mapBackendRefund(booking: BackendBooking): Refund | null {
     status: booking.refundStatus,
     amount: booking.refundAmount,
     createdAt: booking.refundRequestedAt ?? booking.createdAt,
+    ...(booking.refundStatus === 'PENDING' && booking.paymentProvider === 'PAYOS' && booking.hasRefundDestination === false
+      ? { needsDestinationVerification: true } : {}),
     ...(booking.refundFailureReason ? { failureReason: booking.refundFailureReason } : {}),
     ...(booking.refundFailedAt ? { failedAt: booking.refundFailedAt } : {}),
     ...(booking.refundTransactionId ? { reference: booking.refundTransactionId } : {}),

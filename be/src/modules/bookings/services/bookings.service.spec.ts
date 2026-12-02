@@ -628,6 +628,26 @@ describe('BookingsService', () => {
     expect(payosGateway.getRefund).toHaveBeenCalledWith(payosGateway.refund.mock.calls[0][0]);
   });
 
+  it('records a confirmed payout IP rejection and allows an admin to retry', async () => {
+    const current = booking({
+      bookingStatus: BookingStatus.CANCELLED, paymentProvider: PaymentProvider.PAYOS, paymentStatus: PaymentStatus.PAID,
+      refundAmount: 4000, refundStatus: RefundStatus.PENDING,
+      refundDestination: { bank: '970436', account: '0123456789' },
+    });
+    repository.findById.mockResolvedValue(current);
+    withLockedById.mockImplementation(async (_id, operation) => operation(current));
+    payosGateway.refund.mockResolvedValueOnce({ status: 'rejected', reason: 'PAYOUT_IP_NOT_ALLOWED' })
+      .mockResolvedValueOnce({ status: 'succeeded', reference: 'REFUND-RETRY' });
+    const admin = { id: touristId, role: UserRole.ADMIN };
+    const request = { refundAmount: 4000, refundReason: 'Test' };
+    await expect(service.refund(bookingId, request, admin)).resolves.toMatchObject({
+      refundStatus: RefundStatus.FAILED, refundFailureReason: expect.stringContaining('địa chỉ IP'),
+    });
+    await expect(service.refund(bookingId, request, admin)).resolves.toMatchObject({
+      refundStatus: RefundStatus.REFUNDED, refundTransactionId: 'PAYOS:REFUND-RETRY',
+    });
+  });
+
   it('recovers a missing refund destination only from the original verified transfer', async () => {
     config.set('PAYOS_AUTO_REFUNDS_ENABLED', true);
     const orderCode = 12345678901234;

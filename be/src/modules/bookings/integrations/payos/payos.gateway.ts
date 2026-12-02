@@ -1,15 +1,37 @@
 import { BadGatewayException, Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PayOS, type PaymentLink, type Payout, type Webhook } from '@payos/node';
+import { APIError, PayOS, type PaymentLink, type Payout, type Webhook } from '@payos/node';
 import type { PayosGateway, PayosPaymentInfo, PayosRefundInput, PayosRefundResult } from '../../interfaces/payos-gateway.interface';
+import { resolveBankBin } from '../../../hotel-owners/catalog/vietqr-banks';
 import { PlatformSettingsService } from '../../../platform-settings/platform-settings.service';
 import type { SettingsReader } from '../../../platform-settings/platform-settings.catalog';
 
 const CHECKOUT_ORIGIN = 'https://pay.payos.vn';
 const LINK_ID = /^[a-zA-Z0-9-]{16,64}$/;
 const OPEN_STATUSES = ['PENDING', 'PROCESSING', 'UNDERPAID'];
-// Techcombank head office CITAD (VSDC) to its VietQR BIN (Casso).
-const PAYOUT_BIN_BY_CITAD: Readonly<Record<string, string>> = { '01310001': '970407' };
+// Article 7 of 13/VBHN-NHNN defines positions 3–5 as the institution code.
+// CITAD institution data: https://apac.bnpparibas/en/vietnam/payment-instructions/
+// Values are bank codes from the existing VietQR catalog, not branch codes.
+const BANK_BY_CITAD_INSTITUTION: Readonly<Partial<Record<string, string>>> = {
+  '201': 'ICB', '202': 'BIDV', '203': 'VCB', '204': 'VBA',
+  '302': 'MSB', '303': 'STB', '305': 'EIB', '306': 'NAB', '307': 'ACB', '308': 'SGICB',
+  '309': 'VPB', '310': 'TCB', '311': 'MB', '313': 'BAB', '314': 'VIB', '317': 'SEAB',
+  '319': 'MBV', '321': 'HDB', '323': 'ABB', '327': 'VCCB', '333': 'OCB', '334': 'SCB',
+  '339': 'CBB', '341': 'PGB', '348': 'SHB', '352': 'NCB', '353': 'KLB', '355': 'VAB',
+  '356': 'VIETBANK', '357': 'LPB', '358': 'TPB', '359': 'BVB', '360': 'PVCB',
+  '502': 'IVB', '616': 'SHBVN', '661': 'CIMB', '663': 'WVN',
+};
+
+function resolveRefundBankBin(bankId: string, bankName: string): string | null {
+  if (/^\d{6}$/.test(bankId)) return bankId;
+
+  const institution = /^\d{8}$/.test(bankId) ? BANK_BY_CITAD_INSTITUTION[bankId.slice(2, 5)] : undefined;
+  const bankCode = institution ?? bankId;
+  const binFromCode = resolveBankBin(bankCode);
+  const binFromName = resolveBankBin(bankName);
+  if (binFromCode && binFromName && binFromCode !== binFromName) return null;
+  return binFromCode ?? binFromName;
+}
 
 @Injectable()
 export class PayosGatewayClient implements PayosGateway {
@@ -82,7 +104,15 @@ export class PayosGatewayClient implements PayosGateway {
   }
 
   async refund(input: PayosRefundInput): Promise<PayosRefundResult> {
-    return this.createPayout(input, 'Hoan tien dat phong');
+    try {
+      return await this.createPayout(input, 'Hoan tien dat phong');
+    } catch (error) {
+      if (error instanceof APIError && error.status === 403 &&
+          error.desc?.trim() === 'Địa chỉ IP không được phép truy cập hệ thống') {
+        return { status: 'rejected', reason: 'PAYOUT_IP_NOT_ALLOWED' };
+      }
+      throw error;
+    }
   }
 
   async submitSettlementPayout(input: PayosRefundInput): Promise<PayosRefundResult> {
@@ -123,12 +153,11 @@ export class PayosGatewayClient implements PayosGateway {
     if (!transactions.every(row => Number.isFinite(row.at.getTime()) && typeof row.reference === 'string' &&
         /^[\w.-]{1,100}$/.test(row.reference))) return null;
     const last = transactions.reduce((latest, row) => row.at > latest.at ? row : latest);
-    const senderBank = last.counterAccountBankId?.trim() ?? '';
-    const bank = /^\d{8}$/.test(senderBank) ? PAYOUT_BIN_BY_CITAD[senderBank] ?? '' : senderBank;
     const account = last.counterAccountNumber?.trim() ?? '';
-    const destination = transactions.length === 1 && /^\d{6}$/.test(bank) && /^\d{4,24}$/.test(account)
-      ? { bank, account }
+    const bank = transactions.length === 1 && /^\d{4,24}$/.test(account)
+      ? resolveRefundBankBin(last.counterAccountBankId?.trim() ?? '', last.counterAccountBankName?.trim() ?? '')
       : null;
+    const destination = bank ? { bank, account } : null;
     return { reference: last.reference, at: last.at, destination };
   }
 

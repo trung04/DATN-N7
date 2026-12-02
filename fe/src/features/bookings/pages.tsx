@@ -191,7 +191,9 @@ export function BookingDetailPage() {
     setCancelledBookingId(booking.id)
   }
   const refundProgress: Record<string, string> = {
-    PENDING: 'Yêu cầu đã được ghi nhận. Tiền chưa được chuyển; hệ thống đang chờ xử lý.',
+    PENDING: refund?.needsDestinationVerification
+      ? 'Cần xác minh ngân hàng nhận hoàn tiền. Yêu cầu của bạn đã được ghi nhận.'
+      : 'Yêu cầu đã được ghi nhận. Tiền chưa được chuyển; hệ thống đang chờ xử lý.',
     PROCESSING: 'Yêu cầu đang được xử lý chuyển khoản hoàn.',
     REFUNDED: 'Khoản hoàn đã được xác nhận là đã chuyển.',
     FAILED: refund?.failureReason ? `Chưa hoàn được tiền${refund.failedAt ? ` (${day(refund.failedAt)})` : ''}: ${refund.failureReason}` : 'Yêu cầu hoàn tiền chưa thành công. Bộ phận hỗ trợ có thể tạo lại yêu cầu.',

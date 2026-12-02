@@ -1,6 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { createHmac } from 'node:crypto';
-import type { PaymentLink, Payout } from '@payos/node';
+import { APIError, type PaymentLink, type Payout } from '@payos/node';
 import { PayosGatewayClient } from './payos.gateway';
 
 const checksum = 'test-checksum-key';
@@ -17,11 +17,16 @@ const configuration = () => new ConfigService({
 
 describe('PayosGatewayClient', () => {
   it.each([
-    ['01310001', '1234567890', { bank: '970407', account: '1234567890' }],
-    ['970422', '1234567890', { bank: '970422', account: '1234567890' }],
-    ['01310002', '1234567890', null],
-    ['01310001', '1234****90', null],
-  ] as const)('validates the payOS refund destination for sender bank %s', async (bank, account, destination) => {
+    ['01310001', '', '1234567890', { bank: '970407', account: '1234567890' }],
+    ['01203001', '', '0123456789', { bank: '970436', account: '0123456789' }],
+    ['01203002', 'Vietcombank', '0123456789', { bank: '970436', account: '0123456789' }],
+    ['79307001', '', '1234567890', { bank: '970416', account: '1234567890' }],
+    ['970422', '', '1234567890', { bank: '970422', account: '1234567890' }],
+    ['', 'MBBank', '1234567890', { bank: '970422', account: '1234567890' }],
+    ['01203001', 'Techcombank', '1234567890', null],
+    ['01999001', '', '1234567890', null],
+    ['01310001', '', '1234****90', null],
+  ] as const)('validates refund destination for sender bank %s (%s)', async (bank, bankName, account, destination) => {
     const gateway = new PayosGatewayClient(configuration());
     const orderCode = 12345678901234;
     const linkId = '1234567890abcdefgh1234567890abcd';
@@ -29,13 +34,27 @@ describe('PayosGatewayClient', () => {
       id: linkId, orderCode, status: 'PAID', amount: 2000, amountPaid: 2000, amountRemaining: 0,
       transactions: [{
         amount: 2000, reference: 'PAYMENT-1', transactionDateTime: '2026-11-27T23:54:00+07:00',
-        counterAccountBankId: bank, counterAccountNumber: account,
+        counterAccountBankId: bank, counterAccountBankName: bankName, counterAccountNumber: account,
       }],
     } as PaymentLink;
     jest.spyOn(gateway['paymentClient']().paymentRequests, 'get').mockResolvedValue(link);
     await expect(gateway.getPayment(orderCode)).resolves.toMatchObject({
       paid: { reference: 'PAYMENT-1', destination },
     });
+  });
+
+  it('identifies an IP rejection when creating a refund payout', async () => {
+    const gateway = new PayosGatewayClient(new ConfigService({
+      PAYOS_PAYOUT_CLIENT_ID: 'test-payout-id',
+      PAYOS_PAYOUT_API_KEY: 'test-payout-api-key',
+      PAYOS_PAYOUT_CHECKSUM_KEY: checksum,
+    }));
+    jest.spyOn(gateway['payoutClient']().payouts, 'create').mockRejectedValue(new APIError(
+      403, { code: '403', desc: 'Địa chỉ IP không được phép truy cập hệ thống' }, undefined, new Headers(),
+    ));
+    await expect(gateway.refund({
+      requestId: 'refund-ip-check', amount: 4000, destination: { bank: '970436', account: '0123456789' },
+    })).resolves.toEqual({ status: 'rejected', reason: 'PAYOUT_IP_NOT_ALLOWED' });
   });
 
   it('verifies the signature of a webhook and rejects a modified order code', async () => {
