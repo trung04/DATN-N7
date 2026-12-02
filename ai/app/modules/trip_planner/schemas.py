@@ -169,7 +169,7 @@ class SnapshotActivity(Contract):
     place_id: Identifier
     start_time: str = Field(min_length=16, max_length=35)
     end_time: str = Field(min_length=16, max_length=35)
-    notes: list[Text] = Field(default_factory=list, max_length=20)
+    notes: list[str] = Field(default_factory=list, max_length=20)
 
 
 class SnapshotDay(Contract):

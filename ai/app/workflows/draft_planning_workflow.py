@@ -20,8 +20,18 @@ class DraftPlanningWorkflow:
     def import_snapshot(self,body):
         import json
         from datetime import datetime,timedelta
+        from app.core.exceptions import NotFound
+        requested_ids=list(dict.fromkeys(
+            raw_act.place_id
+            for day in body.day_plans
+            for raw_act in day.activities
+        ))
         places_by_id={}
-        for row in self.rec.store.places():
+        for pid in requested_ids:
+            try:
+                row=self.rec.store.place(pid)
+            except NotFound:
+                continue
             p=json.loads(row['data'])
             if p.get('active') and folded(p.get('city',''))==folded(body.city):
                 places_by_id[p['place_id']]=p
@@ -90,7 +100,7 @@ class DraftPlanningWorkflow:
             'start_date':body.start_date.isoformat(),
             'days':body.days,
             'party_size':body.party_size,
-            'preferences':body.preferences,
+            'preferences':body.preferences or [],
             'transport':body.transport,
             'daily_window':body.daily_window.model_dump(mode='json'),
             'stops_per_day':min(30,max_stops),
