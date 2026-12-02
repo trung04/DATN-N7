@@ -18,6 +18,8 @@ describe('RoomImagesService', () => {
     find: jest.fn(),
     list: jest.fn(),
     create: jest.fn(),
+    findUploadedBatch: jest.fn(),
+    createBatch: jest.fn(),
     delete: jest.fn(),
     makePrimary: jest.fn(),
   };
@@ -53,6 +55,7 @@ describe('RoomImagesService', () => {
     hotels.assertManagedBy.mockResolvedValue({ status: HotelStatus.ACTIVE });
     repository.find.mockResolvedValue(link());
     repository.create.mockImplementation(async (data) => data);
+    repository.findUploadedBatch.mockResolvedValue(null);
   });
   it('reads MinIO first without using the original URL', async () => {
     storage.get.mockResolvedValue(Buffer.from('image'));
@@ -171,20 +174,54 @@ describe('RoomImagesService', () => {
     ).rejects.toThrow('database');
     expect(storage.delete).toHaveBeenCalledWith(storage.put.mock.calls[0][0]);
   });
+  it('removes uploaded batch objects if the gallery cannot be saved', async () => {
+    repository.createBatch.mockRejectedValue(new Error('database'));
+    const file = { buffer: png, mimetype: 'image/png' };
+    await expect(
+      service.uploadBatch('room', [file, file], actor, 'batch-key', 1),
+    ).rejects.toThrow('database');
+    expect(storage.put).toHaveBeenCalledTimes(2);
+    for (const [key] of storage.put.mock.calls) {
+      expect(storage.delete).toHaveBeenCalledWith(key);
+    }
+  });
+  it('cleans up the losing objects when a concurrent retry saves the gallery first', async () => {
+    const original = link();
+    repository.createBatch.mockResolvedValue({
+      images: [original],
+      replayed: true,
+    });
+    await expect(
+      service.uploadBatch(
+        'room',
+        [{ buffer: png, mimetype: 'image/png' }],
+        actor,
+        'batch-key',
+      ),
+    ).resolves.toEqual([original]);
+    expect(storage.delete).toHaveBeenCalledTimes(1);
+    expect(storage.delete).toHaveBeenCalledWith(storage.put.mock.calls[0][0]);
+  });
   it('keeps shared seed objects when unlinking a photo', async () => {
-    const row = link();
-    row.image.objectKey = 'demo-lodging/rooms/shared.webp';
-    repository.find.mockResolvedValue(row);
+    repository.delete.mockResolvedValue({});
     await service.delete('room', 'image', actor);
     expect(storage.delete).not.toHaveBeenCalled();
-    expect(repository.delete).toHaveBeenCalledWith('room', 'image', false);
+    expect(repository.delete).toHaveBeenCalledWith('room', 'image');
   });
-  it('retains metadata if deleting an exclusive upload fails', async () => {
+  it('keeps the unlink successful if cleaning up the last copy fails in storage', async () => {
+    repository.delete.mockResolvedValue({ objectKey: 'rooms/room/image.webp' });
     storage.delete.mockRejectedValue(new Error('offline'));
-    await expect(service.delete('room', 'image', actor)).rejects.toThrow(
-      'offline',
+    await expect(
+      service.delete('room', 'image', actor),
+    ).resolves.toBeUndefined();
+    expect(storage.delete).toHaveBeenCalledWith('rooms/room/image.webp');
+  });
+  it('returns not found when there is no room image to unlink', async () => {
+    repository.delete.mockResolvedValue(null);
+    await expect(service.delete('room', 'image', actor)).rejects.toBeInstanceOf(
+      RoomImageNotFoundException,
     );
-    expect(repository.delete).not.toHaveBeenCalled();
+    expect(storage.delete).not.toHaveBeenCalled();
   });
   it('chooses the cover only within the authorized room', async () => {
     repository.makePrimary.mockResolvedValue(link());

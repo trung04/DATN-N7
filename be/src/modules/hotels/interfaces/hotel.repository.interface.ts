@@ -65,6 +65,7 @@ export interface CreateHotelReviewData {
 
 export interface HotelRepository {
   findIdsByOwner(ownerUserId: string): Promise<string[]>;
+  findIdsByName(search: string, hotelIds?: string[]): Promise<string[]>;
   findById(id: string): Promise<HotelEntity | null>;
   findByTaxCode(taxCode: string): Promise<HotelEntity | null>;
   findPage(options: FindHotelsOptions): Promise<HotelPage>;

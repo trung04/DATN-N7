@@ -67,10 +67,14 @@ export interface AmenityOption { id: string; code: string; name: string }
 export interface BankOption { bin: string; code: string; shortName: string; name: string }
 export interface HotelOwnerProfile { userId: string; bankName: string | null; bankBin?: string | null; bankAccountNumber: string | null; bankAccountHolder: string | null }
 export interface HotelOwnerPage { data: HotelOwnerProfile[]; meta: { page: number; limit: number; total: number } }
-export interface ManagedRoom { id: string; hotelId: string; roomNumber: string; maxOccupancy: number; areaM2: number | null; pricePerNight: number; currency: string; description: string | null; operationalStatus: RoomOperationalStatus; roomType: string; amenities: AmenityOption[]; createdAt: string; updatedAt: string }
+export interface ManagedRoom { id: string; hotelId: string; roomNumber: string; maxOccupancy: number; areaM2: number | null; pricePerNight: number; currency: string; description: string | null; operationalStatus: RoomOperationalStatus; roomType: string; amenities: AmenityOption[]; createdAt: string; updatedAt: string; imageUrl?: string | null }
 export interface ManagedRoomPage { data: ManagedRoom[]; meta: { page: number; limit: number; total: number } }
 export interface ManagedRoomInput { hotelId: string; roomNumber: string; maxOccupancy: number; areaM2?: number | null; pricePerNight: number; currency: string; description?: string | null; operationalStatus: RoomOperationalStatus; roomType: string; amenityIds: string[] }
 export interface RoomGuestPolicy { id: string; hotelId: string; roomType: string; maxAdults: number; maxChildren: number; adultAgeFrom: number; createdAt: string; updatedAt: string }
+export interface CreateManagedRoomBatchInput extends Omit<ManagedRoomInput, 'roomNumber' | 'maxOccupancy'> {
+  roomNumbers: string[]
+  guestPolicy: Pick<RoomGuestPolicy, 'maxAdults' | 'maxChildren' | 'adultAgeFrom'>
+}
 export type RoomGuestPolicyInput = Pick<RoomGuestPolicy, 'hotelId' | 'roomType' | 'maxAdults' | 'maxChildren' | 'adultAgeFrom'>
 export interface RoomGuestAllocation { roomId: string; adultCount: number; childAges: number[] }
 export interface CancellationPolicyTier { upToHours: number | null; feePercent: number | null }

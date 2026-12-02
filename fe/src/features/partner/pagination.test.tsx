@@ -66,7 +66,7 @@ it('applying review filters returns to page 1', async () => {
   expect(reviews).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, stars: 5 }))
 })
 
-it('rooms request one scoped page and reset pagination when selecting a hotel', async () => {
+it('rooms request one scoped page and apply the hotel and keyword on search', async () => {
   const user = userEvent.setup()
   const rooms = vi.spyOn(api, 'managedRoomPage').mockImplementation(async query => ({ data: [], meta: { ...query, total: 45 } }))
   show(<PartnerRoomsPage />)
@@ -79,7 +79,10 @@ it('rooms request one scoped page and reset pagination when selecting a hotel', 
   await waitFor(() => expect(rooms).toHaveBeenLastCalledWith({ page: 2, limit: 15 }))
   await screen.findByLabelText('Khách sạn')
   await user.selectOptions(screen.getByLabelText('Khách sạn'), 'hotel-2')
+  const calls = rooms.mock.calls.length
+  await user.type(screen.getByRole('searchbox', { name: 'Từ khóa' }), '  R201  ')
+  expect(rooms).toHaveBeenCalledTimes(calls)
   expect(rooms).toHaveBeenLastCalledWith({ page: 2, limit: 15 })
   await user.click(screen.getByRole('button', { name: 'Tìm kiếm' }))
-  await waitFor(() => expect(rooms).toHaveBeenLastCalledWith({ page: 1, limit: 15, hotelId: 'hotel-2' }))
+  await waitFor(() => expect(rooms).toHaveBeenLastCalledWith({ page: 1, limit: 15, hotelId: 'hotel-2', search: 'R201' }))
 })

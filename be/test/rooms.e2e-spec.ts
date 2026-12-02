@@ -42,6 +42,8 @@ describe('Rooms API (e2e)', () => {
   let app: INestApplication<App>;
   const service = {
     create: jest.fn(),
+    createBatch: jest.fn(),
+    copyBatch: jest.fn(),
     findPage: jest.fn(),
     findById: jest.fn(),
     update: jest.fn(),
@@ -109,6 +111,31 @@ describe('Rooms API (e2e)', () => {
         });
       });
     expect(service.create).toHaveBeenCalledWith(expect.objectContaining({ areaM2: 28.5 }), undefined);
+  });
+
+  it('accepts multiple room numbers and the shared policy when creating a type', async () => {
+    service.createBatch.mockResolvedValue([{ room, amenities: [] }]);
+    await request(app.getHttpServer()).post('/api/v1/rooms/batches').send({
+      hotelId, roomType: 'New suite', roomNumbers: [' a101 ', 'a102'], pricePerNight: 750000,
+      guestPolicy: { maxAdults: 2, maxChildren: 1, adultAgeFrom: 14 },
+    }).expect(201).expect('Location', `/api/v1/rooms/${roomId}`);
+    expect(service.createBatch).toHaveBeenCalledWith(expect.objectContaining({
+      roomNumbers: ['A101', 'A102'], amenityIds: [], operationalStatus: RoomOperationalStatus.AVAILABLE,
+      guestPolicy: expect.objectContaining({ maxAdults: 2, maxChildren: 1, adultAgeFrom: 14 }),
+    }), undefined);
+  });
+
+  it('accepts a room template and rejects repeated codes before copying', async () => {
+    service.copyBatch.mockResolvedValue([{ room, amenities: [], roomImageId: 'cover' }]);
+    await request(app.getHttpServer()).post(`/api/v1/rooms/${roomId}/copies`)
+      .send({ hotelId, roomType: 'DELUXE', roomNumbers: ['A101', ' a101 '] }).expect(400);
+    expect(service.copyBatch).not.toHaveBeenCalled();
+    await request(app.getHttpServer()).post(`/api/v1/rooms/${roomId}/copies`)
+      .send({ hotelId, roomType: 'DELUXE', roomNumbers: [' a102 '] }).expect(201)
+      .expect(({ body }) => expect(body).toMatchObject([{ imageUrl: `/api/v1/rooms/${roomId}/images/cover/file` }]));
+    expect(service.copyBatch).toHaveBeenCalledWith(roomId, expect.objectContaining({
+      hotelId, roomType: 'DELUXE', roomNumbers: ['A102'], operationalStatus: RoomOperationalStatus.AVAILABLE,
+    }), undefined);
   });
 
   it('returns null for an unknown area and accepts null to clear a recorded area', async () => {

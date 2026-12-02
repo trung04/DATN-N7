@@ -123,6 +123,10 @@ export class HotelsService {
     return this.repository.findIdsByOwner(ownerUserId);
   }
 
+  findIdsByName(search: string, hotelIds?: string[]): Promise<string[]> {
+    return this.repository.findIdsByName(search, hotelIds);
+  }
+
   async findById(id: string): Promise<HotelEntity> {
     const hotel = await this.repository.findById(id);
     if (!hotel) throw new HotelNotFoundException(id);

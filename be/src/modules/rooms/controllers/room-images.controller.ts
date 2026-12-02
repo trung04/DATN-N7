@@ -1,7 +1,10 @@
 import {
+  BadRequestException,
+  Body,
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -10,11 +13,19 @@ import {
   Res,
   StreamableFile,
   UploadedFile,
+  UploadedFiles,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBody,
+  ApiConsumes,
+  ApiCookieAuth,
+  ApiHeader,
+  ApiTags,
+} from '@nestjs/swagger';
+import { isUUID } from 'class-validator';
 import type { Response } from 'express';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Public } from '../../authorization/decorators/public.decorator';
@@ -25,9 +36,11 @@ import {
   type UploadedLodgingImage,
 } from '../../media/normalize-lodging-image';
 import { RoomImageManagementGuard } from '../guards/room-image-management.guard';
+import { UploadRoomImagesRequest } from '../dtos/requests/upload-room-images.request';
 import { toRoomImageResponse } from '../mappers/room-image.mapper';
 import {
   RoomImagesService,
+  ROOM_IMAGE_BATCH_LIMIT,
   type RoomImageReadResult,
 } from '../services/room-images.service';
 
@@ -75,6 +88,66 @@ export class RoomImagesController {
     response.setHeader('Location', image.url);
     return image;
   }
+  @Post(':roomId/images/batch')
+  @UseGuards(RoomImageManagementGuard)
+  @ApiConsumes('multipart/form-data')
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: 'UUID v4 for this room image upload.',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['files'],
+      properties: {
+        files: {
+          type: 'array',
+          items: { type: 'string', format: 'binary' },
+          minItems: 1,
+          maxItems: ROOM_IMAGE_BATCH_LIMIT,
+        },
+        primaryIndex: {
+          type: 'integer',
+          minimum: 0,
+          maximum: ROOM_IMAGE_BATCH_LIMIT - 1,
+        },
+      },
+    },
+  })
+  @UseInterceptors(
+    FilesInterceptor('files', ROOM_IMAGE_BATCH_LIMIT, {
+      limits: {
+        fileSize: LODGING_IMAGE_MAX_BYTES,
+        files: ROOM_IMAGE_BATCH_LIMIT,
+        fields: 1,
+        parts: ROOM_IMAGE_BATCH_LIMIT + 2,
+      },
+    }),
+  )
+  async uploadBatch(
+    @Param('roomId', new ParseUUIDPipe({ version: '4' })) roomId: string,
+    @CurrentUser() user: UserEntity,
+    @Headers('idempotency-key') key: string | undefined,
+    @UploadedFiles() files: UploadedLodgingImage[] = [],
+    @Body() input: UploadRoomImagesRequest,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    if (!key || !isUUID(key, '4')) {
+      throw new BadRequestException('Idempotency-Key must be a UUID v4.');
+    }
+    const images = await this.images.uploadBatch(
+      roomId,
+      files,
+      user,
+      key,
+      input?.primaryIndex,
+    );
+    const result = images.map(toRoomImageResponse);
+    if (result[0]) response.setHeader('Location', result[0].url);
+    return result;
+  }
+
   @Patch(':roomId/images/:imageId/primary')
   async primary(
     @Param('roomId', new ParseUUIDPipe({ version: '4' })) roomId: string,

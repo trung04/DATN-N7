@@ -108,7 +108,13 @@ Root `.env` được bỏ khỏi Git index trong nhánh tích hợp, chỉ commi
 
 ### Quản lý ảnh khách sạn và phòng
 
+Trong **Quản lý phòng → Theo loại phòng**, chủ khách sạn có thể bấm **Thêm phòng** ngay trên dòng của loại đã có. Trong tab **Thông tin**, ô **Loại phòng** cho phép tìm và chọn loại có sẵn hoặc chọn **Tạo loại phòng mới**. Nhập các mã phòng bằng dấu phẩy hoặc xuống dòng. Phòng thêm vào loại cũ dùng cấu hình, tiện nghi và ảnh của phòng mẫu. Khi tạo loại mới, nhập cấu hình và quy định khách cho các phòng đầu tiên. Mỗi phòng vẫn lưu riêng mã phòng và tên loại.
+
+Ô **Từ khóa** tìm theo tên khách sạn hoặc loại phòng. Chế độ **Tất cả phòng** nhận thêm số hoặc mã phòng. Bấm **Tìm kiếm** hoặc Enter để áp dụng từ khóa cùng khách sạn đã chọn.
+
 Tìm địa chỉ khách sạn dùng `GET /api/v1/hotels/location-search?q=...` cho chủ khách sạn/quản trị viên. Chỉ gọi khi bấm tìm hoặc Enter; kết quả cần được chọn trước khi lưu tọa độ. Dữ liệu địa chỉ từ OpenStreetMap được ghi nguồn ngay trong form. Backend cache Redis 24 giờ, giới hạn toàn ứng dụng tối đa một yêu cầu mỗi 1,1 giây, không tự động thử lại. Dịch vụ công cộng chỉ phù hợp lưu lượng vừa phải; tuân thủ [chính sách Nominatim](https://operations.osmfoundation.org/policies/nominatim/): không autocomplete, không tra cứu hàng loạt, cần User-Agent nhận diện ứng dụng. Khi tăng lưu lượng, đổi `HOTEL_GEOCODER_ORIGIN` trong `be/.env` sang máy chủ Nominatim riêng/nhà cung cấp tương thích rồi khởi động lại backend; `HOTEL_GEOCODER_USER_AGENT` phải chứa thông tin nhận diện/liên hệ của ứng dụng.
+
+Khi tạo loại phòng mới, tab **Ảnh phòng** cho phép chọn tối đa 5 ảnh và đặt ảnh đại diện trước khi lưu. Bộ ảnh áp dụng cho từng phòng mới. Nếu tải ảnh lỗi sau khi tạo phòng, nút **Thử tải ảnh lại** tiếp tục tải cho các phòng còn lại.
 
 Chủ khách sạn có thể tải ảnh JPEG/PNG/WebP (tối đa 5 MiB), xóa ảnh và chọn ảnh đại diện tại trang sửa khách sạn hoặc sửa phòng. API ảnh phòng nằm dưới `/api/v1/rooms/:roomId/images`; danh sách/preview của chủ dùng `/api/v1/rooms/mine/:roomId/images`. Không cho sửa ảnh khi khách sạn chờ duyệt. Ảnh seed dùng chung chỉ được gỡ liên kết, không xóa object đang dùng chung.
 
