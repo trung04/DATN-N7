@@ -27,7 +27,8 @@ class ChatTests(unittest.TestCase):
         with patch.object(store,"places",side_effect=AssertionError("General chat must not search")):
             result=self.client.post('/api/v1/chat',json={'user_id':'u','message':'1+1 bằng bao nhiêu?'})
         self.assertEqual(result.status_code,200,result.text)
-        self.assertEqual(result.json()['result']['answer'],'2')
+        self.assertEqual(result.json()['guardrails']['decision'],'BLOCK')
+        self.assertEqual(result.json()['status'],'out_of_scope')
 
     def test_shared_chat_clarification_date_and_math(self):
         self.seed(fixtures.place('a'),fixtures.place('b'))

@@ -116,7 +116,8 @@ class NaturalChatTests(unittest.TestCase):
         conv=memory.get(None,'u');conv['draft']={'city':'Đà Nẵng','days':3};memory.save('u',conv)
         with patch('app.llm.client.GeminiClient.generate',side_effect=AssertionError('No LLM')),patch('app.tools.tool_registry.ToolRegistry.execute',side_effect=AssertionError('No tools')):
             result=self.chat('1+1',conversation_id=conv['conversation_id'])
-        self.assertEqual(result['result']['answer'],'2')
+        self.assertEqual(result['guardrails']['decision'],'BLOCK')
+        self.assertEqual(result['status'],'out_of_scope')
         self.assertEqual(memory.get(conv['conversation_id'],'u')['draft'],conv['draft'])
 
     def test_off_topic_uses_one_llm_and_preserves_pending_requirements(self):

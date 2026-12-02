@@ -73,7 +73,7 @@ class ChatAcceptance30(unittest.TestCase):
         d=self.speak('Xin chào',answer='Chào bạn!');self.assertTrue(d['result']['answer']);self.assertFalse(self.calls)
 
     def test_TC02(self):
-        d=self.speak('1 + 1 bằng bao nhiêu?');self.assertEqual(d['result']['answer'],'2');self.assertFalse(self.calls)
+        d=self.speak('1 + 1 bằng bao nhiêu?');self.assertEqual(d['guardrails']['decision'],'BLOCK');self.assertEqual(d['status'],'out_of_scope');self.assertFalse(self.calls)
 
     def test_TC03(self):
         d=self.speak('Bạn có thể giúp tôi làm gì?',answer='Mình giúp bạn tìm địa điểm và lên lịch du lịch.');self.assertTrue(d['result']['answer']);self.assertFalse(self.calls)

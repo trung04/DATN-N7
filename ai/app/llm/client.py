@@ -49,7 +49,10 @@ class GeminiClient:
                 decoded=json.loads(raw)
                 usage=decoded.get('usageMetadata',{})
                 record({'kind':'llm_response','latency_ms':(time.perf_counter()-started)*1000,'prompt_tokens':usage.get('promptTokenCount'),'output_tokens':usage.get('candidatesTokenCount'),'total_tokens':usage.get('totalTokenCount')})
-                return parse_structured_response(decoded,schema)
+                parsed=parse_structured_response(decoded,schema)
+                from app.guardrails import safe_output
+                if hasattr(parsed,'answer') and not safe_output(parsed.answer):raise HTTPException(503,'LLM output rejected by safety validation')
+                return parsed
             except HTTPError as exc:
                 status=exc.code;invalid_output=False
                 exc.close()

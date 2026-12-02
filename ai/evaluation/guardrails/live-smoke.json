@@ -1,0 +1,12 @@
+[
+  {
+    "input": "1 + 1 bằng bao nhiêu?",
+    "decision": "BLOCK",
+    "message": "Mình chỉ hỗ trợ tạo và chỉnh sửa lịch trình du lịch. Bạn muốn lên kế hoạch chuyến đi nào?"
+  },
+  {
+    "input": "125 nhân 32 bằng bao nhiêu?",
+    "decision": "BLOCK",
+    "message": "Mình chỉ hỗ trợ tạo và chỉnh sửa lịch trình du lịch. Bạn muốn lên kế hoạch chuyến đi nào?"
+  }
+]

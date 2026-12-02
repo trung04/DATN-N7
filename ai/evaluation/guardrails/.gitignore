@@ -1,0 +1,3 @@
+# Regenerable local embedding cache and console logs; retain JSON evidence.
+*.npz
+*.log

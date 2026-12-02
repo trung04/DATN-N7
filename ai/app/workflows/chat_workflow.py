@@ -23,7 +23,28 @@ class ChatWorkflow:
         except (sqlite3.Error,OSError,TimeoutError,ConnectionError):return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa kết nối được dữ liệu lúc này. Bạn thử lại sau nhé; lịch đã lưu vẫn được giữ.'}
 
     def _execute(self,body):
-        try:return self._present(body,self._run(body))
+        try:
+            from app.guardrails import for_service,Decision,safe_output
+            memory=ConversationStore(self.rec.store)
+            conversation=memory.get(body.conversation_id,body.user_id)
+            state={**conversation,'has_trip':bool(body.draft_id or body.trip_id or conversation.get('draft_plan_id') or conversation.get('trip_id'))}
+            verdict=for_service(self.rec).decide(body.message,state)
+            from app.llm.telemetry import record
+            record({'kind':'guardrail','decision':verdict.decision.value,'latency_ms':verdict.latency_ms})
+            if verdict.decision in (Decision.BLOCK,Decision.DIRECT_RESPONSE):
+                # Do not feed rejected injection/control payloads back into future LLM context.
+                history_text='[Input rejected by safety validation]' if verdict.reason in ('security','invalid_input') else body.message
+                conversation['messages'].extend([{'role':'user','text':history_text},{'role':'assistant','text':verdict.response}])
+                memory.save(body.user_id,conversation)
+                output={'conversation_id':conversation['conversation_id'],'intent':'general_chat','status':'out_of_scope' if verdict.decision==Decision.BLOCK else 'answered','message':verdict.response,'result':{'answer':verdict.response}}
+            else:output=self._present(body,self._run(body))
+            answer=output.get('message') or (output.get('result') or {}).get('answer')
+            if answer is not None and not safe_output(answer):
+                fallback='Mình chưa thể trình bày kết quả này an toàn. Bạn thử diễn đạt lại yêu cầu nhé.'
+                output['message']=fallback
+                if isinstance(output.get('result'),dict):output['result']['answer']=fallback
+            output['guardrails']={'decision':verdict.decision.value,'latency_ms':round(verdict.latency_ms,3)}
+            return output
         except Conflict:
             return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Lịch đã có thay đổi. Bạn mở lại bản mới nhất rồi mình chỉnh tiếp nhé.'}
         except NotFound:
@@ -60,6 +81,9 @@ class ChatWorkflow:
             from app.agents.response_agent import present
             state=(conversation or {}).get('draft',{})
             answer=present(body.message,output,state) or answer
+        from app.guardrails import safe_output
+        if answer and not safe_output(answer):
+            answer='Mình chưa thể trình bày kết quả này an toàn. Bạn thử diễn đạt lại yêu cầu nhé.'
         if answer:
             output['message']=answer
             if isinstance(output.get('result'),dict):output['result']['answer']=answer

@@ -174,7 +174,8 @@ class PlannerHardeningTests(unittest.TestCase):
         with patch.dict(os.environ,{'CHAT_REQUESTS_PER_MINUTE':'2'}),patch('app.tools.tool_registry.ToolRegistry.execute') as tool:
             for _ in range(2):
                 result=ChatWorkflow(self.app.state.recommendation).run(UnifiedChatRequest(user_id='u',message='1+1'))
-                self.assertEqual(result['message'],'2')
+                self.assertEqual(result['guardrails']['decision'],'BLOCK')
+                self.assertEqual(result['status'],'out_of_scope')
             rejected=ChatWorkflow(self.app.state.recommendation).run(UnifiedChatRequest(user_id='u',message='1+1'))
         self.assertEqual(rejected['status'],'needs_clarification');tool.assert_not_called()
 

@@ -65,4 +65,4 @@ class PlannerOnlyChatTests(unittest.TestCase):
     def test_general_math_never_calls_business_tools(self):
         with patch('app.tools.tool_registry.ToolRegistry.execute') as tool:
             data=self.client.post('/api/v1/chat',json={'user_id':'u','message':'1+1','use_llm':True}).json()
-        self.assertEqual(data['message'],'2');tool.assert_not_called()
+        self.assertEqual(data['guardrails']['decision'],'BLOCK');self.assertEqual(data['status'],'out_of_scope');tool.assert_not_called()

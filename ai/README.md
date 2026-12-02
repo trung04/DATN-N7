@@ -624,3 +624,7 @@ python ai/scripts/audit_planner_llm.py --phase after
 Script tạo kết quả JSON local trong `evaluation/planner-audit/`; các artifact, database, vector, log và API key không nằm trong bản push. `assess_llm_pipeline.py` chỉ chạy khi đã có kết quả đo LLM tương ứng. Không suy ra chất lượng LLM hoặc hiệu quả trên dữ liệu thật từ tỷ lệ PASS của test mock.
 
 Giới hạn còn lại: chưa hỗ trợ đầy đủ thao tác chuyển/swap điểm giữa nhiều ngày hoặc nhiều chỉnh sửa trong một câu. Replay không bảo đảm exactly-once nếu process chết sau khi ghi nghiệp vụ nhưng trước khi ghi phản hồi. Chưa có benchmark Gemini đủ lớn để công bố đạt 95% trên mọi nhu cầu.
+
+## Guardrails chatbot lập lịch trình
+
+Luồng trước Gemini kết hợp rule, conversation state và BGE-M3 local đã hiệu chỉnh; trả ALLOW/BLOCK/DIRECT_RESPONSE/UNCERTAIN. Không hỗ trợ nghiệp vụ chi phí. Xem [cơ chế, calibration, số đo và cách chạy kiểm thử](app/guardrails/README.md).

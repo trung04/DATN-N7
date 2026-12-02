@@ -22,11 +22,15 @@ def understand(message,conversation,has_trip):
     context={k:v for k,v in conversation.get('draft',{}).items() if k in RequirementFields.model_fields}
     history=[{'role':m['role'],'text':m['text'][:350]} for m in conversation.get('messages',[])[-6:]]
     system=ORCHESTRATION_SYSTEM
-    return GeminiClient().generate(system,json.dumps({'message':message,'requirements':context,
+    decision=GeminiClient().generate(system,json.dumps({'message':message,'requirements':context,
         'current_date':datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date().isoformat(),'timezone':'Asia/Ho_Chi_Minh',
         'recent_messages':history,'pending_fields':conversation.get('pending_fields',[]),'pending_edit':conversation.get('pending_edit'),
         'active_task':'trip_planning' if conversation.get('draft') or has_trip else None,
         'computed_trip':conversation.get('trip_summary',[]),'has_trip':has_trip},ensure_ascii=False),Understanding)
+    from app.guardrails import safe_output
+    decision=Understanding.model_validate(decision.model_dump())
+    if not safe_output(decision.answer):raise ValueError('Unsafe generated reply')
+    return decision
 
 
 # One structured understanding call implements the logical intent/extraction branch;
