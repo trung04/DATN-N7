@@ -10,7 +10,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { ArrowLeft, ArrowRight, Building2, CheckCircle2, Circle, ClipboardCheck, ContactRound, FileText, Images, MapPin, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, EmptyState, ErrorState, Feedback, FormField, LoadingState, PageHeader, StatusBadge } from '@/components/common'
-import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { HotelImages } from '@/components/hotel-images'
 import { HotelLocationPicker } from '@/components/hotel-location-picker'
 import { hasValidCoordinates, type HotelCoordinates } from '@/lib/coordinates'
@@ -99,7 +99,6 @@ export function PartnerHotelFormPage() {
   const [filesBusy, setFilesBusy] = useState(false)
   const [error, setError] = useState('')
   const [submitOpen, setSubmitOpen] = useState(false)
-  const [mapDraft, setMapDraft] = useState<HotelCoordinates | null>(null)
 
   const requestedStep = params.get('step') ?? (hotel?.status === 'PENDING_APPROVAL' ? 'review' : 'information')
   const step = id ? Math.max(0, hotelFormSteps.findIndex(item => item.id === requestedStep)) : startStep
@@ -109,6 +108,7 @@ export function PartnerHotelFormPage() {
   const busy = saving || filesBusy
   const canSubmit = status === 'DRAFT' || status === 'REJECTED'
   const hasLocation = hasValidCoordinates(form.latitude, form.longitude)
+  const invalidLocation = !(form.latitude == null && form.longitude == null) && !hasLocation
   const hasPhotos = Boolean(hotel?.images?.length)
   const today = new Date().toISOString().slice(0, 10)
   const hasLicense = hotel?.documents?.some(doc =>
@@ -131,8 +131,8 @@ export function PartnerHotelFormPage() {
   }
 
   function updateLocation(point: HotelCoordinates) {
+    setError('')
     setDraft(current => ({ ...(current ?? form), ...point }))
-    setMapDraft(null)
   }
 
   async function saveBasics(event: FormEvent<HTMLFormElement>) {
@@ -142,7 +142,7 @@ export function PartnerHotelFormPage() {
       changeStep(step + 1)
       return
     }
-    if (!(form.latitude == null && form.longitude == null) && !hasLocation) {
+    if (invalidLocation) {
       changeStep(2)
       setError('Nhập đủ vĩ độ và kinh độ hợp lệ, hoặc xóa cả hai.')
       return
@@ -237,18 +237,7 @@ export function PartnerHotelFormPage() {
           </div>}
           {step === 2 && <>
             <FormField label="Địa chỉ"><input required pattern=".*\S.*" maxLength={500} disabled={busy || locked} value={form.address} onChange={event => updateField('address', event.target.value)} /></FormField>
-            <Dialog open={Boolean(mapDraft)} onOpenChange={open => setMapDraft(open ? { latitude: form.latitude ?? null, longitude: form.longitude ?? null } : null)}>
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <div><p className="text-sm font-medium text-slate-800">Vị trí trên bản đồ</p><p className="text-xs text-slate-600">{hasLocation ? form.latitude!.toFixed(5) + ', ' + form.longitude!.toFixed(5) : 'Chưa đặt ghim · Tùy chọn'}</p></div>
-                <DialogTrigger asChild><Button type="button" variant="secondary" size="sm" disabled={busy || locked}><MapPin size={15} />{hasLocation ? 'Sửa vị trí' : 'Chọn vị trí'}</Button></DialogTrigger>
-              </div>
-              {mapDraft && <DialogContent title="Chọn vị trí khách sạn" layout="workspace" className="max-w-2xl" footer={<>
-                <Button type="button" variant="secondary" onClick={() => setMapDraft(null)}>Hủy</Button>
-                <Button type="button" disabled={!(mapDraft.latitude == null && mapDraft.longitude == null) && !hasValidCoordinates(mapDraft.latitude, mapDraft.longitude)} onClick={() => updateLocation(mapDraft)}>Áp dụng vị trí</Button>
-              </>}>
-                <HotelLocationPicker compact {...mapDraft} address={form.address} onChange={setMapDraft} />
-              </DialogContent>}
-            </Dialog>
+            <HotelLocationPicker latitude={form.latitude} longitude={form.longitude} address={form.address} disabled={busy || locked} onChange={updateLocation} />
           </>}
         </form>}
 
@@ -275,7 +264,7 @@ export function PartnerHotelFormPage() {
         <div className="flex items-center justify-between gap-2">
           {step > 0 ? <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => changeStep(step - 1)}><ArrowLeft size={15} />Quay lại</Button>
             : <Button asChild variant="ghost" size="sm"><Link to="/partner/hotels">{id ? 'Danh sách' : 'Hủy'}</Link></Button>}
-          {step < 3 && !locked && <Button type="submit" form={formId} size="sm" disabled={busy}>{saving ? 'Đang lưu…' : id && draft ? 'Lưu và tiếp tục' : 'Tiếp tục'}<ArrowRight size={15} /></Button>}
+          {step < 3 && !locked && <Button type="submit" form={formId} size="sm" disabled={busy || (step === 2 && invalidLocation)}>{saving ? 'Đang lưu…' : id && draft ? 'Lưu và tiếp tục' : 'Tiếp tục'}<ArrowRight size={15} /></Button>}
           {step < 5 && (step >= 3 || locked) && <Button type="button" size="sm"
             disabled={busy || (canSubmit && ((step === 3 && !hasPhotos) || (step === 4 && !hasLicense)))}
             onClick={() => changeStep(step + 1)}>Tiếp tục<ArrowRight size={15} /></Button>}
