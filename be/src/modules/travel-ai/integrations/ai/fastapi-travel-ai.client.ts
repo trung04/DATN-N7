@@ -73,7 +73,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
         start_date: input.startDate,
         days: input.days,
         party_size: input.partySize,
-        preferences: input.preferences ?? null,
+        preferences: input.preferences ?? [],
         conversation_id: input.conversationId ?? null,
         day_plans: input.dayPlans.map((day) => ({
           day: day.day,

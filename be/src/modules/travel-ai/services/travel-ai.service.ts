@@ -189,7 +189,9 @@ export class TravelAiService {
         };
       } else if (input.currentDraft) {
         const draftAsPlan = this.draftToPlanInput(input.currentDraft);
-        const { days, guests } = this.planBounds(draftAsPlan);
+        const { days, guests } = this.planBounds(draftAsPlan, {
+          allowPastStartDate: true,
+        });
         context = {
           city: draftAsPlan.city,
           start_date: draftAsPlan.startDate,
@@ -240,6 +242,7 @@ export class TravelAiService {
           userId,
           this.effectivePlanInput(result.preview, input),
           result.preview,
+          { allowPastStartDate: Boolean(input.draftId || input.currentDraft) },
         )
       : null;
     return {
@@ -403,9 +406,10 @@ export class TravelAiService {
     userId: string,
     input: PlanTravelRequest,
     preview: PlanPreview,
+    options?: { allowPastStartDate?: boolean },
   ): Promise<TravelPlanResponse> {
     const start = Date.parse(input.startDate);
-    const { days, guests } = this.planBounds(input);
+    const { days, guests } = this.planBounds(input, options);
     this.validateSchedule(preview, input.startDate, start, days, guests);
     const activities = preview.days.flatMap((day) => day.activities);
     if (!activities.length) throw new TravelAiException('noPlan');
@@ -434,7 +438,10 @@ export class TravelAiService {
     );
   }
 
-  private planBounds(input: PlanTravelRequest) {
+  private planBounds(
+    input: PlanTravelRequest,
+    options?: { allowPastStartDate?: boolean },
+  ) {
     const days =
       (Date.parse(input.endDate) - Date.parse(input.startDate)) / dayMs + 1;
     const guests = input.adults + input.children;
@@ -446,7 +453,7 @@ export class TravelAiService {
     const today = new Date(Date.now() + vietnamOffset)
       .toISOString()
       .slice(0, 10);
-    if (input.startDate < today)
+    if (!options?.allowPastStartDate && input.startDate < today)
       throw new BadRequestException('Ngày bắt đầu không được ở quá khứ.');
     return { days, guests };
   }
