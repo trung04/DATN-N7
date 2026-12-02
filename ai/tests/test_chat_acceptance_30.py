@@ -2,6 +2,7 @@
 import os
 import json
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 from fastapi import HTTPException
 from tests import test_recommendation as fixtures
@@ -13,7 +14,13 @@ from app.tools.tool_registry import ToolRegistry
 
 
 class ChatAcceptance30(unittest.TestCase):
-    setUp=fixtures.APITests.setUp
+    def setUp(self):
+        fixtures.APITests.setUp(self)
+        # These acceptance fixtures intentionally use 01/12/2026. Freeze the
+        # validation clock so planning tests do not become past-date tests later.
+        clock=patch('app.modules.trip_planner.input_gate.datetime')
+        mocked=clock.start();mocked.now.return_value=datetime.fromisoformat('2026-11-30T12:00:00+07:00')
+        self.addCleanup(clock.stop)
     tearDown=fixtures.APITests.tearDown
     seed=fixtures.APITests.seed
     LIVE=os.getenv('LIVE_GEMINI_ACCEPTANCE')=='1'
@@ -74,19 +81,19 @@ class ChatAcceptance30(unittest.TestCase):
     def test_TC04(self):self.pending('Tôi muốn đi Đà Nẵng',city='Đà Nẵng')
 
     def test_TC05(self):
-        self.populate();d=self.speak('Tìm các bãi biển đẹp ở Đà Nẵng','place_search',{'city':'Đà Nẵng'})
-        self.assertIn('semantic_search',self.calls);self.assertNotIn('optimize_trip',self.calls)
+        d=self.speak('Find beaches','out_of_scope',answer='This chat creates and edits itineraries.')
+        self.assertEqual(d['intent'],'general_chat');self.assertFalse(self.calls)
+        self.assertNotIn('results',d.get('result',{}))
 
     def test_TC06(self):
-        d=self.speak('Gợi ý địa điểm phù hợp sở thích của tôi','recommendation')
-        self.assertEqual(d['status'],'needs_clarification');self.assertFalse(self.calls)
-        self.populate();self.client.put('/api/v1/users/u/preferences',json={'preferences':['biển']})
-        self.speak('Gợi ý địa điểm phù hợp sở thích của tôi','recommendation')
-        self.assertIn('recommend',self.calls)
+        d=self.speak('Recommend places','out_of_scope',answer='This chat creates and edits itineraries.')
+        self.assertEqual(d['intent'],'general_chat');self.assertFalse(self.calls)
+        self.assertNotIn('results',d.get('result',{}))
 
     def test_TC07(self):
-        self.populate();d=self.speak('Bà Nà Hills có gì thú vị?','travel_qa',{'required_place_names':['Bà Nà Hills']})
-        self.assertIn('place_details',self.calls);self.assertIn('cảnh quan',d['result']['answer'])
+        d=self.speak('Tell me about a venue','out_of_scope',answer='This chat creates and edits itineraries.')
+        self.assertEqual(d['intent'],'general_chat');self.assertFalse(self.calls)
+        self.assertNotIn('results',d.get('result',{}))
 
     def test_TC08(self):
         d=self.speak('Python là gì?',answer='Python là một ngôn ngữ lập trình.');self.assertTrue(d['result']['answer']);self.assertFalse(self.calls)
@@ -152,8 +159,9 @@ class ChatAcceptance30(unittest.TestCase):
     def test_TC22(self):self.pending('Lập lịch Đà Nẵng 3 ngày, thích biển, 2 người, ô tô, 9h–18h')
 
     def test_TC23(self):
-        self.populate();self.speak('Tìm địa điểm ngắm hoàng hôn ở Đà Nẵng','place_search',{'city':'Đà Nẵng'})
-        self.assertIn('semantic_search',self.calls);self.assertNotIn('optimize_trip',self.calls)
+        d=self.speak('Find sunset places','out_of_scope',answer='This chat creates and edits itineraries.')
+        self.assertEqual(d['intent'],'general_chat');self.assertFalse(self.calls)
+        self.assertNotIn('results',d.get('result',{}))
 
     def test_TC24(self):
         first=self.plan();d=self.speak('Đổi phương tiện sang xe đạp','trip_planning',{'transport':'cycling'},cid=first['conversation_id'])
@@ -182,9 +190,9 @@ class ChatAcceptance30(unittest.TestCase):
         self.assertEqual(response.json()['status'],'temporarily_unavailable');self.assertNotIn('INTERNAL',response.text)
 
     def test_TC29(self):
-        self.populate()
-        d=self.speak('Địa điểm ZZZ-KHONG-TON-TAI ở đâu?','travel_qa',{'required_place_names':['ZZZ-KHONG-TON-TAI']})
-        self.assertFalse(d['result']['facts']);self.assertIn('chưa',d['result']['answer'])
+        d=self.speak('Where is an unknown venue','out_of_scope',answer='This chat creates and edits itineraries.')
+        self.assertEqual(d['intent'],'general_chat');self.assertFalse(self.calls)
+        self.assertNotIn('results',d.get('result',{}))
 
     def test_TC30(self):
         d=self.speak('Cảm ơn nhé',answer='Rất vui được giúp bạn!');self.assertTrue(d['result']['answer']);self.assertFalse(self.calls)

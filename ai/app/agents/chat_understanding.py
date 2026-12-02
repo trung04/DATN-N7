@@ -11,7 +11,7 @@ from app.llm.prompts import INTENT_SYSTEM, REQUIREMENTS_SYSTEM, GENERAL_SYSTEM, 
 
 
 class Understanding(Contract):
-    intent: Literal['general_chat','out_of_scope','provide_requirements','travel_qa','place_search','recommendation','trip_planning','replanning','new_trip','save_trip'] = Field(description='Discover venues: place_search. Match personal tastes/history: recommendation. One venue facts: travel_qa. Destination overview: general_chat. New concrete trip: trip_planning. Short requirements for an active task: provide_requirements. Unrelated specialist requests: out_of_scope. City mentions alone never request a planner.')
+    intent: Literal['general_chat','out_of_scope','provide_requirements','trip_planning','replanning','new_trip','save_trip','view_trip','cancel_action','restore_trip'] = Field(description='Only itinerary assistance. view_trip reads the current itinerary/details/reasons without changing it; cancel_action cancels a pending edit, never deletes the trip; restore_trip undoes the last preview edit. Independent discovery is out_of_scope.')
     fields: RequirementFields = Field(default_factory=RequirementFields)
     answer: str = Field('',max_length=2000)
     clarification_required: bool = False
@@ -24,8 +24,8 @@ def understand(message,conversation,has_trip):
     system=ORCHESTRATION_SYSTEM
     return GeminiClient().generate(system,json.dumps({'message':message,'requirements':context,
         'current_date':datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date().isoformat(),'timezone':'Asia/Ho_Chi_Minh',
-        'recent_messages':history,'pending_fields':conversation.get('pending_fields',[]),'recent_places':conversation.get('recent_places',[])[:3],
-        'active_task':conversation.get('active_task'), 'active_requirements':conversation.get('recommendation_requirements',{}),
+        'recent_messages':history,'pending_fields':conversation.get('pending_fields',[]),'pending_edit':conversation.get('pending_edit'),
+        'active_task':'trip_planning' if conversation.get('draft') or has_trip else None,
         'computed_trip':conversation.get('trip_summary',[]),'has_trip':has_trip},ensure_ascii=False),Understanding)
 
 
@@ -43,6 +43,7 @@ Travel efficiency is already a soft route-optimizer objective, not an unsupporte
 If requirements conflict or your answer says a condition cannot be met, set clarification_required=true and ask which condition to change; never append a newly generated itinerary to that warning. Never interpret comparative preference as prohibition.
 Meals default to lunch 11:30-13:30 and dinner 18:00-20:00. Only explicit user meal-time changes set meal_windows or meal_start_times and use trip_planning. Never move meals just to fill free time.
 Understand informal language, groups, transport synonyms and AM/PM. Use current_date; date ranges include both endpoints. For impossible/past dates, missing month/year, uncertain durations/references: clarification_required=true, ask briefly, uncertain fields null. Airplane is not local transport.
-Only trip creation requires city,start_date,days,preferences,party_size,transport,daily_window. Discovery needs no trip form: city is an optional filter; recommendation can run with preferences/history alone. Ask at most two essential missing ask_fields, never known fields or confirmation. Explicit defaults only: party_size=1,transport=driving,daily_window=09:00-18:00. fill_day=true unless stops capped. A daily window is not a separate activity-minute limit: leave max_daily_activity_minutes unset unless explicitly capped; requests to use the whole window set activity_budget_mode=auto. Never invent durations or sunset times.
+Trip creation requires city,start_date,days,preferences,party_size,transport,daily_window. Ask at most two missing fields, never known values. Use only explicitly accepted defaults: party_size=1,transport=driving,daily_window=09:00-18:00. fill_day=true unless stops capped. Keep activity budget separate from the daily window.
+This chatbot serves itinerary planning only. Do not execute independent discovery/recommendations or introduce their criteria into a trip. A personal interest is a trip preference when collecting a plan. If a user asks only to find/list/recommend places, briefly state the planning scope and ask whether to arrange a trip; do not begin planning without consent. Read modifications against the existing plan and preserve unaffected days.
 """
 ))

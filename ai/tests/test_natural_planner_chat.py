@@ -98,21 +98,13 @@ class NaturalChatTests(unittest.TestCase):
         self.assertEqual(payload['timezone'],'Asia/Ho_Chi_Minh')
         self.assertNotIn('secret',payload['context'])
 
-    def test_recommendation_followup_is_saved_without_changing_trip(self):
+    def test_independent_recommendation_does_not_change_trip(self):
         memory=ConversationStore(self.app.state.recommendation.store)
         conv=memory.get(None,'u');conv['draft']={'city':'Hue','days':2};memory.save('u',conv)
-        from app.agents.response_agent import GroundedResponse
-        decisions=[Understanding(intent='recommendation'),Understanding(intent='provide_requirements',fields={'preferences':['nature']}),
-                   GroundedResponse(answer='Mình đã tìm gợi ý từ dữ liệu hiện có.')]
-        with patch('app.llm.client.GeminiClient.generate',side_effect=decisions),patch('app.tools.tool_registry.ToolRegistry.execute',return_value={'total':1,'recommendations':[]}) as tool:
-            first=self.chat('recommend for me',conversation_id=conv['conversation_id'])
-            self.assertEqual(first['status'],'needs_clarification');tool.assert_not_called()
-            second=self.chat('nature please',conversation_id=conv['conversation_id'])
-        self.assertEqual(second['intent'],'recommendation');self.assertEqual(tool.call_count,1)
-        saved=memory.get(conv['conversation_id'],'u')
-        self.assertEqual(saved['draft'],conv['draft'])
-        self.assertEqual(saved['recommendation_requirements']['preferences'],['nature'])
-        self.assertEqual(saved['active_task'],'recommendation')
+        with patch('app.llm.client.GeminiClient.generate',return_value=Understanding(intent='out_of_scope',answer='This chat plans trips.')),patch('app.tools.tool_registry.ToolRegistry.execute') as tool:
+            result=self.chat('recommend for me',conversation_id=conv['conversation_id'])
+        self.assertEqual(result['intent'],'general_chat');tool.assert_not_called()
+        self.assertEqual(memory.get(conv['conversation_id'],'u')['draft'],conv['draft'])
 
     def chat(self,message,**extra):
         response=self.client.post('/api/v1/chat',json={'user_id':'u','message':message,'preview_only':True,'use_llm':True,**extra})
@@ -199,17 +191,10 @@ class NaturalChatTests(unittest.TestCase):
         self.assertEqual(memory.get(conv['conversation_id'],'u')['draft']['party_size'],2)
         self.assertNotIn('số người',result['message'])
 
-    def test_reference_to_a_recent_place_reads_details_without_another_search(self):
-        from app.tools.tool_registry import ToolRegistry
-        self.seed(fixtures.place('a',name='Bãi biển A',address='Đường ven biển'))
+    def test_standalone_details_request_does_not_run_discovery(self):
         memory=ConversationStore(self.app.state.recommendation.store)
-        conv=memory.get(None,'u');conv['recent_places']=[{'place_id':'a','name':'Bãi biển A'}];memory.save('u',conv)
-        decision=Understanding(intent='travel_qa',fields={'required_place_names':['Bãi biển A']})
-        original=ToolRegistry.execute
-        def execute(registry,name,args):
-            self.assertEqual(name,'place_details')
-            return original(registry,name,args)
-        with patch('app.llm.client.GeminiClient.generate',return_value=decision) as llm,patch.object(ToolRegistry,'execute',autospec=True,side_effect=execute) as tool:
-            result=self.chat('Địa chỉ chỗ đó ở đâu?',conversation_id=conv['conversation_id'])
-        self.assertEqual(llm.call_count,2);self.assertEqual(tool.call_count,1)
-        self.assertIn('Đường ven biển',result['result']['answer'])
+        conv=memory.get(None,'u');conv['draft']={'city':'Da Nang'};memory.save('u',conv)
+        with patch('app.llm.client.GeminiClient.generate',return_value=Understanding(intent='out_of_scope',answer='This chat plans trips.')) as llm,patch('app.tools.tool_registry.ToolRegistry.execute') as tool:
+            result=self.chat('Address of that place?',conversation_id=conv['conversation_id'])
+        self.assertEqual(llm.call_count,1);tool.assert_not_called()
+        self.assertEqual(result['intent'],'general_chat')

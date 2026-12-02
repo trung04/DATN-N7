@@ -584,3 +584,43 @@ Thử trên AI demo với Gemini được bật, hoặc gọi `POST /api/v1/chat
 Cần `GEMINI_API_KEY`, `GEMINI_MODEL` hợp lệ và `RECOMMENDATION_API_KEY`. Frontend đọc `message`; `result.answer` vẫn được giữ để tương thích. `result.results`, `result.recommendations` hoặc `trip.days` là kết quả nghiệp vụ gốc. Backend sản phẩm phải lấy `user_id` từ phiên đăng nhập, không từ LLM.
 
 Nếu bước diễn đạt lỗi hoặc sinh giờ/thứ tự khác dữ liệu, AI giữ kết quả tool và thông báo dự phòng. Bộ lọc này không thay thế đánh giá hallucination bằng người gán nhãn; không được coi một mẫu test nhỏ là bằng chứng chatbot đúng mọi tình huống.
+
+
+## Phạm vi chatbot: chỉ lập lịch trình (03/12/2026)
+
+`POST /api/v1/chat` hiện phục vụ thu thập yêu cầu, tạo lịch, chỉnh sửa, bắt đầu chuyến mới và lưu bản nháp. Chatbot không trả danh sách tìm kiếm hoặc Recommendation độc lập. Yêu cầu ngoài phạm vi được phản hồi ngắn gọn và không gọi công cụ nghiệp vụ.
+
+- LLM nhận các intent `general_chat`, `out_of_scope`, `provide_requirements`, `trip_planning`, `replanning`, `new_trip`, `save_trip`, `view_trip`, `cancel_action`, `restore_trip`.
+- Thông tin chuyến đi được giữ trong `draft`; loại bỏ các khóa discovery cũ khỏi trạng thái sử dụng của chat. Không tự xóa lịch hoặc ràng buộc chuyến đi đã lưu.
+- Đủ thông tin hợp lệ thì tạo lịch; chỉnh sửa có kiểm tra ngày/địa điểm, quyền sở hữu và phiên bản. Chỉ lưu khi người dùng yêu cầu rõ ràng.
+- Tìm ứng viên, chấm điểm phù hợp và ORS vẫn là bước nội bộ của Trip Planner. API Search và Recommendation độc lập không bị xóa.
+- Bản bàn giao này không bổ sung giao diện demo. Client đọc `message` và `trip`; nên bắt đầu hội thoại mới khi chuyển từ phiên bản chat đa chức năng cũ.
+- Kiểm thử phạm vi hiện hành: `tests/test_planner_only_chat.py`, `tests/test_planner_hardening.py` và các test lập lịch liên quan.
+
+## Kiểm thử và bảo vệ chatbot lập lịch (03/12/2026)
+
+- Xác định điểm cần sửa từ chính lịch hiện có; nhận tên không dấu và lỗi gõ gần đúng chỉ khi kết quả duy nhất. Nếu còn mơ hồ, trả các tên thật để chọn, không tự xóa.
+- Lưu thao tác đang chờ trong `pending_edit`; câu trả lời bổ sung ngày/tên tiếp tục thao tác đó. Ưu tiên thời gian mới thay thế thao tác xóa đang chờ.
+- Hỗ trợ xem lịch, hủy thao tác chờ và hoàn tác bản xem trước gần nhất. Hoàn tác tạo phiên bản mới và kiểm tra lại với catalog; lưu tối đa 5 phiên bản trước. Không tự hoàn tác lịch đã lưu ở backend.
+- Mỗi bản xem trước phải qua `output_validation.py` trước khi lưu; bản sửa lỗi không ghi đè lịch cũ. API lịch cũ vẫn có thể trả `status=partial` với danh sách điểm bắt buộc chưa xếp, không được coi là lịch hoàn thành.
+- Hội thoại có revision nội bộ để chặn lost update; mỗi hội thoại chỉ xử lý một lượt tại một thời điểm bằng khóa SQLite. Khóa có hạn 10 phút; cần timeout reverse proxy phù hợp.
+- Thêm `request_id` tùy chọn cho `POST /api/v1/chat`. Gửi lại cùng ID với đúng payload để lấy lại phản hồi trong 24 giờ; đổi payload phải dùng ID mới. Lỗi tạm thời không được cache. Frontend/backend cần tự tạo và truyền trường này khi tích hợp retry.
+- `CHAT_REQUESTS_PER_MINUTE` tùy chọn, mặc định 60 lượt/người/phút. Chống spam theo ID người dùng do backend tin cậy cung cấp; AI API phải đặt sau backend, không công khai khóa service cho trình duyệt.
+- Giới hạn 20 lượt gọi tool mỗi lượt chat, chặn thao tác ghi trùng hoàn toàn trong cùng lượt. Không tự retry thao tác ghi.
+
+Chạy regression từ thư mục gốc:
+
+```powershell
+python ai/scripts/audit_planner.py --phase final
+python ai/scripts/assess_llm_pipeline.py
+```
+
+Kiểm thử Gemini thật (có chi phí; tối đa 12 requests/lần):
+
+```powershell
+python ai/scripts/audit_planner_llm.py --phase after
+```
+
+Script tạo kết quả JSON local trong `evaluation/planner-audit/`; các artifact, database, vector, log và API key không nằm trong bản push. `assess_llm_pipeline.py` chỉ chạy khi đã có kết quả đo LLM tương ứng. Không suy ra chất lượng LLM hoặc hiệu quả trên dữ liệu thật từ tỷ lệ PASS của test mock.
+
+Giới hạn còn lại: chưa hỗ trợ đầy đủ thao tác chuyển/swap điểm giữa nhiều ngày hoặc nhiều chỉnh sửa trong một câu. Replay không bảo đảm exactly-once nếu process chết sau khi ghi nghiệp vụ nhưng trước khi ghi phản hồi. Chưa có benchmark Gemini đủ lớn để công bố đạt 95% trên mọi nhu cầu.

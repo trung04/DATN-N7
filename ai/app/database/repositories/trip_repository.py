@@ -16,6 +16,8 @@ class TripRepository:
             """)
 
     def save(self, request, result):
+        from app.modules.trip_planner.output_validation import assert_plan_valid
+        assert_plan_valid(self.store,request,result,allow_partial=True)
         result = {**result, "trip_id":str(uuid.uuid4()), "version":1, "user_id":request.user_id}
         with self.store.connection() as db:
             db.execute("INSERT INTO trips VALUES (?,?,?,?,?,?)", (result["trip_id"],request.user_id,1,
@@ -30,6 +32,8 @@ class TripRepository:
         return dict(row)
 
     def update(self, trip_id, user_id, expected_version, request, result):
+        from app.modules.trip_planner.output_validation import assert_plan_valid
+        assert_plan_valid(self.store,request,result,allow_partial=True)
         result = {**result,"version":expected_version+1}
         with self.store.connection() as db:
             changed = db.execute("UPDATE trips SET version=?,request=?,result=?,updated_at=? WHERE id=? AND user_id=? AND version=?",
