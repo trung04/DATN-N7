@@ -200,6 +200,7 @@ export function mapBackendUser(user: BackendUser): User {
 }
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
+const aiRequestTimeoutMs = 95000
 export function apiAssetUrl(path: string): string {
   return new URL(path, new URL(baseURL, window.location.origin)).href
 }
@@ -777,9 +778,9 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
   recommend: (query, options) => request({ method: 'POST', url: '/ai/recommendations', data: {
     query,
     usePreferences: Boolean(options?.usePreferences),
-  } }),
+  }, timeout: aiRequestTimeoutMs }),
   chat: async input => {
-    const response = await request<TravelChatResponse>({ method: 'POST', url: '/ai/chat', data: input })
+    const response = await request<TravelChatResponse>({ method: 'POST', url: '/ai/chat', data: input, timeout: aiRequestTimeoutMs })
     if (response.intent === 'trip_planning' && response.result.type === 'trip_preview' && response.result.preview) {
       const normalizeLocal = (value: string) =>
         /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?\+07:00$/.test(value)
@@ -808,8 +809,8 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
     }
     return response
   },
-  exploreChat: input => request<TravelChatResponse>({ method: 'POST', url: '/ai/explore/chat', data: input }),
-  plan: input => request({ method: 'POST', url: '/ai/trip-planner', data: input }),
+  exploreChat: input => request<TravelChatResponse>({ method: 'POST', url: '/ai/explore/chat', data: input, timeout: aiRequestTimeoutMs }),
+  plan: input => request({ method: 'POST', url: '/ai/trip-planner', data: input, timeout: aiRequestTimeoutMs }),
   saveItineraryPlan: async (userId, input: SaveItineraryPlanInput): Promise<Itinerary> => {
     const toVietnamTimestamp = (value: string) =>
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)
