@@ -12,7 +12,9 @@ import { RoomImageManagementGuard } from '../src/modules/rooms/guards/room-image
 import {
   ROOM_IMAGE_REPOSITORY,
   type CreateRoomImageData,
+  type RoomImageUploadBatch,
 } from '../src/modules/rooms/interfaces/room-image.repository.interface';
+import { RoomImageUploadConflictException } from '../src/modules/rooms/exceptions/room-image.exceptions';
 import { HOTEL_IMAGE_STORAGE } from '../src/modules/hotels/interfaces/hotel-image-storage.interface';
 import { HotelsService } from '../src/modules/hotels/services/hotels.service';
 import { HotelStatus } from '../src/modules/hotels/entities/hotel.entity';
@@ -32,6 +34,37 @@ describe('Room images (HTTP)', () => {
   let status = HotelStatus.ACTIVE;
   const records = new Map<string, RoomImageEntity>();
   const objects = new Map<string, Buffer>();
+  const createRecord = (data: CreateRoomImageData) => {
+    const row = Object.assign(new RoomImageEntity(), {
+      id: data.id,
+      roomId: data.roomId,
+      imageId: data.id,
+      imageOrder: records.size + 1,
+      createdAt: new Date(),
+      image: {
+        ...data,
+        storageProvider: ImageStorageProvider.MINIO,
+        fallbackUrl: null,
+        sourceProvider: null,
+        sourceUrl: null,
+        attributionText: null,
+      },
+    });
+    records.set(row.id, row);
+    return row;
+  };
+  const makeCover = (id: string) => {
+    const chosen = records.get(id);
+    if (!chosen) return null;
+    const others = [...records.values()]
+      .filter((row) => row.id !== id)
+      .sort((a, b) => a.imageOrder - b.imageOrder);
+    chosen.imageOrder = 1;
+    others.forEach((row, index) => {
+      row.imageOrder = index + 2;
+    });
+    return chosen;
+  };
   const storage = {
     put: jest.fn(async (key: string, data: Buffer) => {
       objects.set(key, data);
@@ -82,40 +115,37 @@ describe('Room images (HTTP)', () => {
               [...records.values()].sort((a, b) => a.imageOrder - b.imageOrder),
             find: async (room: string, id: string) =>
               room === roomId ? (records.get(id) ?? null) : null,
-            create: async (data: CreateRoomImageData) => {
-              const row = Object.assign(new RoomImageEntity(), {
-                id: data.id,
-                roomId: data.roomId,
-                imageId: data.id,
-                imageOrder: records.size + 1,
-                createdAt: new Date(),
-                image: {
-                  ...data,
-                  storageProvider: ImageStorageProvider.MINIO,
-                  fallbackUrl: null,
-                  sourceProvider: null,
-                  sourceUrl: null,
-                  attributionText: null,
-                },
-              });
-              records.set(row.id, row);
-              return row;
+            create: createRecord,
+            findUploadedBatch: (_room: string, batch: RoomImageUploadBatch) => {
+              const first = records.get(batch.imageIds[0]);
+              if (!first) return null;
+              if (!first.image.objectKey?.startsWith(batch.objectPrefix))
+                throw new RoomImageUploadConflictException();
+              return [...records.values()]
+                .filter((row) => batch.imageIds.includes(row.id))
+                .sort((a, b) => a.imageOrder - b.imageOrder);
+            },
+            createBatch: (
+              _room: string,
+              data: CreateRoomImageData[],
+              _batch: RoomImageUploadBatch,
+              primaryIndex?: number,
+            ) => {
+              const images = data.map(createRecord);
+              if (primaryIndex !== undefined)
+                makeCover(images[primaryIndex].id);
+              return {
+                images: images.sort((a, b) => a.imageOrder - b.imageOrder),
+                replayed: false,
+              };
             },
             delete: async (_room: string, id: string) => {
+              const row = records.get(id);
+              if (!row) return null;
               records.delete(id);
+              return { objectKey: row.image.objectKey };
             },
-            makePrimary: async (_room: string, id: string) => {
-              const chosen = records.get(id);
-              if (!chosen) return null;
-              const others = [...records.values()]
-                .filter((row) => row.id !== id)
-                .sort((a, b) => a.imageOrder - b.imageOrder);
-              chosen.imageOrder = 1;
-              others.forEach((row, index) => {
-                row.imageOrder = index + 2;
-              });
-              return chosen;
-            },
+            makePrimary: (_room: string, id: string) => makeCover(id),
           },
         },
         { provide: HOTEL_IMAGE_STORAGE, useValue: storage },
@@ -156,6 +186,34 @@ describe('Room images (HTTP)', () => {
       .post(`/api/v1/rooms/${roomId}/images`)
       .set('Cookie', 'login_access=owner')
       .attach('file', png, { filename: 'room.png', contentType: 'image/png' });
+  const uploadBatch = (primaryIndex: number, token = 'owner') => {
+    const batch = request(app.getHttpServer())
+      .post(`/api/v1/rooms/${roomId}/images/batch`)
+      .set('Cookie', `login_access=${token}`)
+      .set('Idempotency-Key', '53535353-5353-4535-8535-535353535353')
+      .field('primaryIndex', String(primaryIndex));
+    for (let index = 0; index < 5; index++) {
+      batch.attach('files', png, {
+        filename: `room-${index}.png`,
+        contentType: 'image/png',
+      });
+    }
+    return batch;
+  };
+  it('saves five photos with the selected cover and reuses the gallery on retry', async () => {
+    const saved = await uploadBatch(2).expect(201);
+    expect(saved.body).toHaveLength(5);
+    const cover = [...records.values()][2];
+    expect(saved.body[0]).toMatchObject({ id: cover.id, imageOrder: 1 });
+    expect((await uploadBatch(2).expect(201)).body).toEqual(saved.body);
+    await uploadBatch(0).expect(409);
+    expect(storage.put).toHaveBeenCalledTimes(5);
+  });
+  it('rejects an out-of-range cover or an uploader from another hotel', async () => {
+    await uploadBatch(5).expect(400);
+    await uploadBatch(0, 'other-owner').expect(403);
+    expect(storage.put).not.toHaveBeenCalled();
+  });
   it('uploads, lists publicly, chooses a cover, previews and deletes', async () => {
     const first = await upload().expect(201);
     const second = await upload().expect(201);

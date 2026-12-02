@@ -10,15 +10,28 @@ export interface CreateRoomImageData {
   width: number;
   height: number;
 }
+export interface RoomImageUploadBatch {
+  imageIds: string[];
+  objectPrefix: string;
+}
 export interface RoomImageRepository {
   room(roomId: string): Promise<RoomEntity | null>;
   list(roomId: string): Promise<RoomImageEntity[]>;
   find(roomId: string, imageId: string): Promise<RoomImageEntity | null>;
   create(data: CreateRoomImageData): Promise<RoomImageEntity>;
+  findUploadedBatch(
+    roomId: string,
+    batch: RoomImageUploadBatch,
+  ): Promise<RoomImageEntity[] | null>;
+  createBatch(
+    roomId: string,
+    images: CreateRoomImageData[],
+    batch: RoomImageUploadBatch,
+    primaryIndex?: number,
+  ): Promise<{ images: RoomImageEntity[]; replayed: boolean }>;
   delete(
     roomId: string,
     imageId: string,
-    deleteOwnedImage: boolean,
-  ): Promise<void>;
+  ): Promise<{ objectKey?: string } | null>;
   makePrimary(roomId: string, imageId: string): Promise<RoomImageEntity | null>;
 }

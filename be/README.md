@@ -108,6 +108,19 @@ currency code, defaulting to `VND`. Operational statuses are `AVAILABLE`,
 Room list query parameters are `page`, `limit`, `search`, `hotelId`, `roomType`,
 `operationalStatus`, `sortBy`, and `sortOrder`.
 
+For an active hotel, use `POST /api/v1/rooms/batches` to create the first
+rooms of a type with a shared `guestPolicy`. Use
+`POST /api/v1/rooms/:roomId/copies` with `hotelId`, `roomType` and
+`roomNumbers` to copy the template's settings, amenities and gallery. Both
+operations take 1–50 room codes and commit the entire batch together. Rules
+are shared per hotel and room type. The type remains a field on each room.
+
+To save the gallery for a new room, send `POST /api/v1/rooms/:roomId/images/batch`
+with 1–5 multipart `files` (JPEG, PNG, or WebP, up to 5 MiB each), an optional
+zero-based `primaryIndex`, and a UUID v4 `Idempotency-Key` header. A retry with
+the same key and payload reuses the existing gallery links. The Nginx limit
+for this endpoint is 26 MiB to accommodate multipart overhead.
+
 ## Users API
 
 User management is available at `/api/v1/users` with create, paginated list,

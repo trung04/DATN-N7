@@ -11,6 +11,7 @@ import { fetchAllPages } from '@/lib/pagination'
 import type { HotelLocationResult } from '@/lib/hotel-location-search'
 import type { RoomImage, AdminHotelReviewCommand, AdminHotelReviewHistory, AdminPlace, AdminUser, AdminUserPage, AdminUserQuery, AmenityOption, Booking, BookingInput, BookingListQuery, CancellationPolicy, CancellationPolicyInput, CancellationPolicySchedule, CancellationPolicySnapshot, CreateAdminUserInput, Destination, Hotel, HotelOwnerPage, HotelOwnerProfile, Itinerary, ManagedBooking, ManagedRoom, ManagedRoomInput, ManagedRoomPage, Notification, PartnerHotel, PartnerHotelDocumentInput, PartnerHotelInput, PartnerHotelPage, PartnerHotelQuery, Payment, PlaceAdminListItem, PlaceAdminRequest, PlaceCatalogOptions, PlannerResult, Refund, ReportQuery, ReportSummary, ReportTimeseries, Review, ReviewManagementQuery, ReviewModerationAction, ReviewModerationHistory, ReviewSummary, Role, RoomType, RoomGuestPolicy, RoomGuestPolicyInput, SaveItineraryPlanInput, SettlementBatch, SettlementStatus, Stopover, TravelActivity, TravelChatResponse, TravelPreference, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
 import type { MockRepository } from '../mock/logic'
+import type { CreateManagedRoomBatchInput } from '@/types/domain'
 
 interface Page<T> { data: T[]; meta: { page: number; limit: number; total: number } }
 interface BackendHotel {
@@ -380,6 +381,7 @@ type PartnerHotelsApi = {
   primaryHotelImage: (hotelId: string, imageId: string) => Promise<PartnerHotel['images'][number]>
   roomImages: (roomId: string, managed?: boolean) => Promise<RoomImage[]>
   uploadRoomImage: (roomId: string, file: File) => Promise<RoomImage>
+  uploadRoomImages: (roomId: string, files: readonly File[], key: string, primaryIndex?: number) => Promise<RoomImage[]>
   deleteRoomImage: (roomId: string, imageId: string) => Promise<void>
   primaryRoomImage: (roomId: string, imageId: string) => Promise<RoomImage>
   submitHotel: (hotelId: string) => Promise<PartnerHotel>
@@ -400,9 +402,11 @@ type PartnerRoomsApi = {
   roomGuestPolicies: (hotelId: string | string[]) => Promise<RoomGuestPolicy[]>
   saveRoomGuestPolicy: (input: RoomGuestPolicyInput) => Promise<RoomGuestPolicy>
   managedRooms: (hotelId: string) => Promise<ManagedRoomPage>
-  managedRoomPage: (query: { page: number; limit: number; hotelId?: string }) => Promise<ManagedRoomPage>
+  managedRoomPage: (query: { page: number; limit: number; hotelId?: string; roomType?: string; search?: string }) => Promise<ManagedRoomPage>
   managedRoom: (roomId: string) => Promise<ManagedRoom>
   createManagedRoom: (input: ManagedRoomInput) => Promise<ManagedRoom>
+  createManagedRoomBatch: (input: CreateManagedRoomBatchInput) => Promise<ManagedRoom[]>
+  copyManagedRooms: (roomId: string, input: Pick<ManagedRoomInput, 'hotelId' | 'roomType' | 'operationalStatus'> & { roomNumbers: string[] }) => Promise<ManagedRoom[]>
   updateManagedRoom: (roomId: string, input: Partial<ManagedRoomInput>) => Promise<ManagedRoom>
   deleteManagedRoom: (roomId: string) => Promise<void>
 }
@@ -683,6 +687,16 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
     const data = new FormData(); data.append('file', file)
     return request({ method: 'POST', url: '/rooms/' + roomId + '/images', data, headers: { 'Content-Type': undefined }, timeout: 60000 })
   },
+  uploadRoomImages: (roomId, files, key, primaryIndex) => {
+    const data = new FormData()
+    for (const file of files) data.append('files', file)
+    if (primaryIndex !== undefined) data.append('primaryIndex', String(primaryIndex))
+    return request({
+      method: 'POST', url: '/rooms/' + roomId + '/images/batch', data,
+      headers: { 'Content-Type': undefined, 'Idempotency-Key': key },
+      timeout: 120000,
+    })
+  },
   deleteRoomImage: (roomId, imageId) => request({ method: 'DELETE', url: '/rooms/' + roomId + '/images/' + imageId }),
   primaryRoomImage: (roomId, imageId) => request({ method: 'PATCH', url: '/rooms/' + roomId + '/images/' + imageId + '/primary' }),
   submitHotel: (hotelId: string) => request<PartnerHotel>({ method: 'PUT', url: '/hotels/' + hotelId + '/submit' }),
@@ -697,6 +711,10 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
   managedRooms: hotelId => request<ManagedRoomPage>({ method: 'GET', url: '/rooms', params: { page: 1, limit: 100, hotelId, sortBy: 'roomNumber', sortOrder: 'ASC' } }),
   managedRoom: roomId => request<ManagedRoom>({ method: 'GET', url: '/rooms/' + roomId }),
   createManagedRoom: input => request<ManagedRoom>({ method: 'POST', url: '/rooms', data: input }),
+  createManagedRoomBatch: input => request<ManagedRoom[]>({ method: 'POST', url: '/rooms/batches', data: input }),
+  copyManagedRooms: (roomId, input) => request<ManagedRoom[]>({
+    method: 'POST', url: `/rooms/${roomId}/copies`, data: input,
+  }),
   updateManagedRoom: (roomId, input) => request<ManagedRoom>({ method: 'PATCH', url: '/rooms/' + roomId, data: input }),
   deleteManagedRoom: roomId => request<void>({ method: 'DELETE', url: '/rooms/' + roomId }),
   hotelOwners: (page, limit, search) => request<HotelOwnerPage>({ method: 'GET', url: '/hotel-owners', params: { page, limit, ...(search ? { search } : {}), sortBy: 'userId', sortOrder: 'ASC' } }),

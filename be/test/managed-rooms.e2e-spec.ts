@@ -19,6 +19,7 @@ import { ProblemDetailsFilter } from '../src/common/filters/problem-details.filt
 
 const owned = '11111111-1111-4111-8111-111111111111';
 const foreign = '22222222-2222-4222-8222-222222222222';
+const hotelNames = new Map([[owned, 'Biển Xanh'], [foreign, 'Sông Thu']]);
 const rows = Array.from({ length: 128 }, (_, index) => ({
   room: Object.assign(new RoomEntity(), {
     id: String(index), hotelId: index < 125 ? owned : foreign,
@@ -36,12 +37,21 @@ describe('Managed rooms (HTTP)', () => {
       controllers: [RoomsController],
       providers: [RoomsService,
         { provide: ROOM_REPOSITORY, useValue: { findPage: async (options: FindRoomsOptions) => {
-          const scoped = rows.filter(({ room }) => (!options.hotelIds || options.hotelIds.includes(room.hotelId)) && (!options.hotelId || room.hotelId === options.hotelId));
+          const search = options.search?.toLowerCase();
+          const scoped = rows.filter(({ room }) =>
+            (!options.hotelIds || options.hotelIds.includes(room.hotelId)) &&
+            (!options.hotelId || room.hotelId === options.hotelId) &&
+            (!search || room.roomNumber.toLowerCase().includes(search) ||
+              room.roomType.toLowerCase().includes(search) || options.matchingHotelIds?.includes(room.hotelId)),
+          );
           return { items: scoped.slice((options.page - 1) * options.limit, options.page * options.limit), total: scoped.length };
         } } },
         { provide: AmenitiesService, useValue: { findExistingByIds: async () => [] } },
         { provide: HotelsService, useValue: {
           findOwnedIds: async (id: string) => id === 'owner' ? [owned] : [],
+          findIdsByName: async (search: string, scope: string[]) => scope.filter(id =>
+            hotelNames.get(id)?.toLowerCase().includes(search.toLowerCase()),
+          ),
           assertManagedBy: async (id: string) => { if (id !== owned) throw new AuthorizationDeniedException(); },
         } },
         { provide: AuthService, useValue: { authenticate: async (token: string) => ({ id: token, role: token === 'tourist' ? UserRole.TOURIST : UserRole.HOTEL_OWNER }) } },
@@ -69,6 +79,14 @@ describe('Managed rooms (HTTP)', () => {
   it('rejects anonymous and tourist requests', async () => {
     await request(app.getHttpServer()).get('/api/v1/rooms/mine').expect(401);
     await request(app.getHttpServer()).get('/api/v1/rooms/mine').set('Cookie', 'login_access=tourist').expect(403);
+  });
+  it.each([
+    [' biển xanh ', 125], ['dElUxE', 125], ['R120', 1], ['Sông Thu', 0],
+  ])('filters by %s before counting and paginating managed rooms', async (search, total) => {
+    const response = await request(app.getHttpServer()).get('/api/v1/rooms/mine')
+      .query({ hotelId: owned, search, limit: 6 }).set('Cookie', 'login_access=owner').expect(200);
+    expect(response.body.meta.total).toBe(total);
+    expect(response.body.data).toHaveLength(Math.min(total, 6));
   });
   it('rejects foreign hotel filtering and caller supplied ownership', async () => {
     await request(app.getHttpServer()).get(`/api/v1/rooms/mine?hotelId=${foreign}`).set('Cookie', 'login_access=owner').expect(403);

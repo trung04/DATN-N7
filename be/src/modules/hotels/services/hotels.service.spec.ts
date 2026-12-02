@@ -80,6 +80,7 @@ describe('HotelsService', () => {
   beforeEach(() => {
     repository = {
       findIdsByOwner: jest.fn(),
+      findIdsByName: jest.fn(),
       findById: jest.fn(),
       findByTaxCode: jest.fn(),
       findPage: jest.fn(),

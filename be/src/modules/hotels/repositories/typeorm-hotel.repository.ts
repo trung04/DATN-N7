@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, QueryFailedError, Repository } from 'typeorm';
+import { In, QueryFailedError, Raw, Repository } from 'typeorm';
 import { HotelDocumentEntity } from '../entities/hotel-document.entity';
 import { HotelReviewHistoryEntity } from '../entities/hotel-review-history.entity';
 import { HotelEntity } from '../entities/hotel.entity';
@@ -34,6 +34,18 @@ export class TypeOrmHotelRepository implements HotelRepository {
       select: { id: true }, where: { ownerUserId }, order: { id: 'ASC' },
     });
     return hotels.map((hotel) => hotel.id);
+  }
+
+  async findIdsByName(search: string, hotelIds?: string[]): Promise<string[]> {
+    const escaped = search.replace(/[\\%_]/g, '\\$&');
+    const hotels = await this.repository.find({
+      select: { id: true },
+      where: {
+        name: Raw((column) => column + " ILIKE :hotelName ESCAPE '\\'", { hotelName: '%' + escaped + '%' }),
+        ...(hotelIds ? { id: In(hotelIds) } : {}),
+      },
+    });
+    return hotels.map(({ id }) => id);
   }
 
   findById(id: string): Promise<HotelEntity | null> {

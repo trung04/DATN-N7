@@ -20,6 +20,7 @@ export interface FindRoomsOptions {
   page: number;
   limit: number;
   search?: string;
+  matchingHotelIds?: string[];
   hotelId?: string;
   hotelIds?: string[];
   roomType?: string;
@@ -40,6 +41,11 @@ export interface CreateRoomData {
   roomType: string;
 }
 
+export interface CreateRoomBatchData extends Omit<CreateRoomData, 'roomNumber'> {
+  roomNumbers: string[];
+  guestPolicy: { maxChildren: number; adultAgeFrom: number };
+}
+
 export interface RoomRepository {
   findBookableByHotel(hotelId?: string): Promise<RoomEntity[]>;
   findById(id: string): Promise<RoomWithAmenityIds | null>;
@@ -53,6 +59,14 @@ export interface RoomRepository {
     data: CreateRoomData,
     amenityIds: string[],
   ): Promise<RoomWithAmenityIds>;
+  createBatch(data: CreateRoomBatchData, amenityIds: string[]): Promise<RoomWithAmenityIds[]>;
+  copyBatch(
+    sourceRoomId: string,
+    hotelId: string,
+    roomType: string,
+    roomNumbers: string[],
+    operationalStatus: RoomOperationalStatus,
+  ): Promise<RoomWithAmenityIds[]>;
   save(room: RoomEntity, amenityIds?: string[]): Promise<RoomWithAmenityIds>;
   delete(room: RoomEntity): Promise<void>;
 }

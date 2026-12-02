@@ -7,6 +7,7 @@ import type { AuthorizationActor } from '../../authorization/interfaces/authoriz
 import { AuthorizationDeniedException } from '../../authorization/exceptions/authorization.exceptions';
 import { UserRole } from '../../users/entities/user.entity';
 import { CreateRoomRequest } from '../dtos/requests/create-room.request';
+import { CopyRoomsRequest, CreateRoomsBatchRequest } from '../dtos/requests/create-rooms-batch.request';
 import { ListRoomsRequest } from '../dtos/requests/list-rooms.request';
 import { UpdateRoomRequest } from '../dtos/requests/update-room.request';
 import { RoomEntity } from '../entities/room.entity';
@@ -67,6 +68,46 @@ export class RoomsService {
     );
     await this.ensureDefaultGuestPolicy(result.room);
     return { room: result.room, amenities };
+  }
+
+  async createBatch(
+    input: CreateRoomsBatchRequest,
+    actor: AuthorizationActor,
+  ): Promise<RoomWithAmenities[]> {
+    await this.hotelsService.assertManagedBy(input.hotelId, actor, { requiresActiveHotel: true });
+    if (actor.role === UserRole.ADMIN) await this.hotelsService.assertActive(input.hotelId);
+    const amenities = await this.amenitiesService.findByIdsForHotel(input.amenityIds, input.hotelId);
+    const rooms = await this.repository.createBatch({
+      hotelId: input.hotelId,
+      roomNumbers: input.roomNumbers,
+      roomType: this.normalizeRoomType(input.roomType),
+      maxOccupancy: input.guestPolicy.maxAdults,
+      areaM2: input.areaM2 ?? null,
+      pricePerNight: input.pricePerNight,
+      currency: input.currency.trim().toUpperCase(),
+      description: input.description?.trim() || null,
+      operationalStatus: input.operationalStatus,
+      guestPolicy: {
+        maxChildren: input.guestPolicy.maxChildren,
+        adultAgeFrom: input.guestPolicy.adultAgeFrom ?? 12,
+      },
+    }, input.amenityIds);
+    return rooms.map(({ room }) => ({ room, amenities }));
+  }
+
+  async copyBatch(
+    sourceRoomId: string,
+    input: CopyRoomsRequest,
+    actor: AuthorizationActor,
+  ): Promise<RoomWithAmenities[]> {
+    const { hotelId } = input;
+    await this.hotelsService.assertManagedBy(hotelId, actor, { requiresActiveHotel: true });
+    if (actor.role === UserRole.ADMIN) await this.hotelsService.assertActive(hotelId);
+    const copies = await this.repository.copyBatch(
+      sourceRoomId, hotelId, this.normalizeRoomType(input.roomType), input.roomNumbers, input.operationalStatus,
+    );
+    const amenities = await this.amenitiesService.findExistingByIds(copies[0]?.amenityIds ?? []);
+    return copies.map(({ room, roomImageId }) => ({ room, amenities, roomImageId }));
   }
 
   async listGuestPolicies(
@@ -157,14 +198,18 @@ export class RoomsService {
     const hotelIds = actor.role === UserRole.HOTEL_OWNER
       ? await this.hotelsService.findOwnedIds(actor.id)
       : undefined;
-    return this.findPage(input, hotelIds);
+    const matchingHotelIds = input.search && hotelIds?.length !== 0
+      ? await this.hotelsService.findIdsByName(input.search, input.hotelId ? [input.hotelId] : hotelIds)
+      : undefined;
+    return this.findPage(input, hotelIds, matchingHotelIds);
   }
 
-  async findPage(input: ListRoomsRequest, hotelIds?: string[]): Promise<RoomResultPage> {
+  async findPage(input: ListRoomsRequest, hotelIds?: string[], matchingHotelIds?: string[]): Promise<RoomResultPage> {
     const page = await this.repository.findPage({
       page: input.page,
       limit: input.limit,
       search: input.search,
+      matchingHotelIds,
       hotelId: input.hotelId,
       hotelIds,
       roomType: input.roomType,

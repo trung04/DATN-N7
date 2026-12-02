@@ -13,6 +13,24 @@ export class RoomImageNotFoundException extends DomainException {
     super('Room image not found.', 'ROOM_IMAGE_NOT_FOUND', 'not_found');
   }
 }
+export class InvalidRoomImageBatchException extends DomainException {
+  constructor() {
+    super(
+      'Upload between one and five room images and select a cover from the uploaded files.',
+      'ROOM_IMAGE_BATCH_INVALID',
+      'validation',
+    );
+  }
+}
+export class RoomImageUploadConflictException extends DomainException {
+  constructor() {
+    super(
+      'This upload key is already associated with different room images.',
+      'ROOM_IMAGE_UPLOAD_CONFLICT',
+      'conflict',
+    );
+  }
+}
 export class RoomImageStorageException extends DomainException {
   constructor() {
     super(

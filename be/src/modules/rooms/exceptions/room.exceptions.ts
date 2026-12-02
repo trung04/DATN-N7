@@ -25,3 +25,19 @@ export class EmptyRoomUpdateException extends DomainException {
     );
   }
 }
+
+export class RoomTypeConflictException extends DomainException {
+  constructor(roomType: string) {
+    super(
+      `Room type '${roomType}' already exists in this hotel.`,
+      'ROOM_TYPE_CONFLICT',
+      'conflict',
+    );
+  }
+}
+
+export class RoomTemplateChangedException extends DomainException {
+  constructor() {
+    super('The template room has changed type.', 'ROOM_TEMPLATE_CHANGED', 'conflict');
+  }
+}
