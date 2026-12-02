@@ -20,7 +20,10 @@ export interface PayosRefundInput {
   destination: PayosRefundDestination;
 }
 
-export type PayosRefundResult = { status: 'succeeded' | 'rejected' | 'pending'; reference?: string; payoutId?: string };
+export type PayosRefundResult =
+  | { status: 'succeeded'; reference?: string; payoutId?: string }
+  | { status: 'rejected'; reason?: 'PAYOUT_IP_NOT_ALLOWED' }
+  | { status: 'pending' };
 
 export interface PayosGateway {
   isConfigured(): boolean;

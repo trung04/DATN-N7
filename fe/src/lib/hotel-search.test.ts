@@ -28,6 +28,19 @@ describe('hotel destination search', () => {
     expect(buildHotelSearchOptions(hotels, [beach], 'sea garden').map(option => option.id)).toEqual(['hotel:sea'])
   })
 
+  it('counts matching places with hotels before applying the suggestion limit', () => {
+    const placesWithoutHotels = Array.from({ length: 41 }, (_, index) => ({
+      ...beach, id: `unavailable-${index}`, name: `Tide ${index}`, city: 'Huế', lat: 0, lng: 0,
+    }))
+    const placesWithHotels = Array.from({ length: 42 }, (_, index) => ({
+      ...beach, id: `available-${index}`, name: `Tide View ${index}`,
+    }))
+    const options = buildHotelSearchOptions(hotels, [...placesWithoutHotels, ...placesWithHotels], 'tide')
+    expect(options.map(option => [option.id, option.hotelCount])).toEqual(
+      placesWithHotels.slice(0, 40).map(place => [`place:${place.id}`, 1]),
+    )
+  })
+
   it('keeps a selected hotel exact even when another hotel has the same name', () => {
     const selection = { kind: 'hotel' as const, label: hotels[0]!.name, hotelId: 'sea' }
     const duplicate = hotel({ id: 'other', name: hotels[0]!.name })

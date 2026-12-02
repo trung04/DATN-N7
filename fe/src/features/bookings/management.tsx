@@ -126,7 +126,7 @@ export function BookingManagementPage({ admin = false }: { admin?: boolean }) {
       const updated = await api.refreshPayosPayment(id)
       await refresh()
       if (updated.hasRefundDestination) setNotice('Đã xác minh tài khoản nhận tiền hoàn từ giao dịch gốc.')
-      else setError('payOS chưa trả về thông tin tài khoản có thể dùng để hoàn tiền.')
+      else setError('Chưa xác minh được ngân hàng và số tài khoản nhận từ giao dịch payOS gốc.')
     } catch (cause) { setError(errorMessage(cause)) } finally { setBusy(false) }
   }
   if (hotels.isPending) return <LoadingState />
@@ -155,7 +155,7 @@ export function BookingManagementPage({ admin = false }: { admin?: boolean }) {
     {canRequestPayosRefund && (booking.hasRefundDestination
       ? <Button variant="secondary" disabled={busy} onClick={() => beginAction('refund', booking)}>{booking.refundStatus === 'FAILED' ? 'Tạo lại yêu cầu hoàn tiền' : 'Hoàn tiền qua payOS'}</Button>
       : <>
-        <p className="mr-auto text-sm text-amber-800">Hệ thống chưa xác minh được tài khoản người chuyển.</p>
+        <p className="mr-auto text-sm text-amber-800">Cần xác minh ngân hàng nhận hoàn tiền.</p>
         {booking.refundStatus === 'PENDING' && <Button variant="secondary" disabled={busy} onClick={() => void verifyRefundAccount(booking.id)}>Kiểm tra lại tài khoản hoàn tiền</Button>}
       </>)}
     {canRefreshRefund && <Button variant="secondary" disabled={busy} onClick={() => void refreshRefund(booking.id)}>Tra cứu hoàn tiền</Button>}

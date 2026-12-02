@@ -995,7 +995,9 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
       } else if (outcome.status === 'rejected') {
         booking.refundStatus = RefundStatus.FAILED;
         booking.refundFailedAt = new Date();
-        booking.refundFailureReason = 'payOS xác nhận lệnh chi không thành công.';
+        booking.refundFailureReason = outcome.reason === 'PAYOUT_IP_NOT_ALLOWED'
+          ? 'payOS từ chối lệnh chi vì địa chỉ IP của máy chủ chưa được cho phép.'
+          : 'payOS xác nhận lệnh chi không thành công.';
       } else {
         booking.refundFailureReason = booking.refundHandledBy
           ? 'Chưa có kết quả cuối từ payOS. Hãy tra cứu lệnh chi trước khi xử lý tiếp.'
