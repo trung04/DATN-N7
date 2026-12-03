@@ -1,0 +1,145 @@
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { ArrowRight, CalendarDays, MapPin, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { Card, EmptyState, ErrorState, Feedback, LoadingState, PageHeader, StatusBadge } from '@/components/common'
+import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { useMyItineraries } from '@/hooks/data'
+import { currency, day, errorMessage } from '@/lib/utils'
+import { repo } from '@/services'
+import { queryKeys } from '@/services/query-keys'
+import { useSession } from '@/stores/session'
+import { useTripDraftStore } from '@/stores/trip-draft'
+
+export function TripsPage() {
+  const user = useSession(state => state.user)
+  const { data, isLoading, error } = useMyItineraries()
+  const existingNewDraft = useTripDraftStore(s => (s.mode === 'new' && s.trip ? s.trip : null))
+  const queryClient = useQueryClient()
+  const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [message, setMessage] = useState('')
+
+  if (isLoading) return <LoadingState />
+  if (error) return <div className="container-app section-pad"><ErrorState message={errorMessage(error)} /></div>
+
+  const trip = data?.trips.find(item => item.id === deleteId)
+
+  return (
+    <div className="container-app section-pad">
+      <PageHeader
+        title="Chuyến đi của tôi"
+        description="Quản lý lịch trình đã lưu, điểm dừng và hoạt động."
+        actions={
+          <div className="flex gap-2">
+            <Button asChild variant="secondary">
+              <Link to="/ai/trip-planner">
+                <Sparkles size={16} />
+                Tạo bằng AI
+              </Link>
+            </Button>
+            <Button asChild>
+              <Link to="/trips/new">
+                <Plus size={16} />
+                Tạo thủ công
+              </Link>
+            </Button>
+          </div>
+        }
+      />
+
+      {existingNewDraft && (
+        <Card className="mb-5 flex flex-wrap items-center justify-between gap-3 border-[#1E3A5F]/30 bg-[#EAF0F6]/70 p-4">
+          <div className="text-sm text-[#1E3A5F]">
+            <strong>Bản nháp chưa lưu:</strong> {existingNewDraft.name} · {existingNewDraft.city} ({day(existingNewDraft.startDate)} – {day(existingNewDraft.endDate)})
+          </div>
+          <Button asChild size="sm" className="bg-[#1E3A5F] hover:bg-[#294E7B]">
+            <Link to="/trips/draft">
+              Tiếp tục chỉnh sửa
+              <ArrowRight size={15} />
+            </Link>
+          </Button>
+        </Card>
+      )}
+
+      <Feedback message={message} kind={message.startsWith('Đã') ? 'success' : 'error'} />
+      <div className="mt-5">
+        {data?.trips.length ? (
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {data.trips.map(item => (
+              <Card className="p-5" key={item.id}>
+                <div className="flex items-start justify-between">
+                  <span className="text-xs font-semibold uppercase text-[#1E3A5F]">
+                    {item.source === 'demo-planner' ? 'Lịch trình AI' : 'Tạo thủ công'}
+                  </span>
+                  <StatusBadge status={item.status} />
+                </div>
+                <h2 className="mt-3 text-xl font-semibold">{item.name}</h2>
+                <p className="mt-2 flex items-center gap-1 text-sm text-slate-500">
+                  <MapPin size={15} />
+                  {item.city}
+                </p>
+                <p className="mt-2 flex items-center gap-1 text-sm text-slate-500">
+                  <CalendarDays size={15} />
+                  {day(item.startDate)} – {day(item.endDate)}
+                </p>
+                <p className="mt-3 text-sm text-slate-600">
+                  {item.adults + item.children} khách · {currency(item.budget)}
+                </p>
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <Button asChild size="sm">
+                    <Link to={`/trips/${item.id}`}>Xem &amp; sửa lịch</Link>
+                  </Button>
+                  <Button asChild variant="secondary" size="sm">
+                    <Link to={`/trips/${item.id}/edit`}>Sửa thông tin</Link>
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Xóa ${item.name}`}
+                    onClick={() => setDeleteId(item.id)}
+                  >
+                    <Trash2 size={16} />
+                  </Button>
+                </div>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            title="Chưa có chuyến đi"
+            description="Tạo lịch trình thủ công hoặc dùng trợ lý AI để khởi tạo nhanh."
+            action={
+              <Button asChild>
+                <Link to="/ai/trip-planner">Tạo bằng AI</Link>
+              </Button>
+            }
+          />
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteId)}
+        onOpenChange={open => { if (!open) setDeleteId(null) }}
+        title="Xóa chuyến đi?"
+        description={
+          trip
+            ? `Xóa ${trip.name} sẽ xóa điểm dừng và hoạt động. Booking đã phát sinh vẫn còn hiệu lực.`
+            : ''
+        }
+        cancelLabel="Giữ lại"
+        confirmLabel="Xóa chuyến đi"
+        onConfirm={async () => {
+          try {
+            await repo.deleteTrip(user?.id ?? '', deleteId ?? '')
+            setDeleteId(null)
+            setMessage('Đã xóa chuyến đi.')
+            await queryClient.invalidateQueries({ queryKey: queryKeys.myItineraries(user?.id) })
+          } catch (deleteError) {
+            setMessage(errorMessage(deleteError))
+          }
+        }}
+      />
+    </div>
+  )
+}
