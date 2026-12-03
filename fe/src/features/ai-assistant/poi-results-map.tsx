@@ -1,8 +1,10 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import mapboxgl, { type Map as MapboxMap, type Marker } from 'mapbox-gl'
-import { ArrowRight, MapPin, Maximize2, Minimize2, Star, X } from 'lucide-react'
+import { ArrowRight, MapPin, Maximize2, Minimize2, X } from 'lucide-react'
 import 'mapbox-gl/dist/mapbox-gl.css'
+import { MapPoiHoverCard } from '@/components/shared/map/map-poi-hover-card'
+import { DEFAULT_VIETNAM_CENTER, useMapboxSupport } from '@/components/shared/map/use-mapbox-support'
 import { hasValidCoordinates } from '@/lib/coordinates'
 import { mapboxLocaleVi } from '@/lib/mapbox-locale'
 import { travelImage } from '@/lib/travel-images'
@@ -22,109 +24,7 @@ interface Props {
   onSelectPoi: (id: string) => void
 }
 
-const DEFAULT_CENTER: [number, number] = [108.2022, 16.0544]
-
-function MapHoverCard({
-  item,
-  index,
-  position,
-  onMouseEnter,
-  onMouseLeave,
-  onClose,
-}: {
-  item: ExplorePoiItem
-  index: number
-  position: { x: number; y: number }
-  onMouseEnter: () => void
-  onMouseLeave: () => void
-  onClose: () => void
-}) {
-  const [imgFailed, setImgFailed] = useState(false)
-  const fallback = travelImage(item.city, item.type)
-  const imageSrc = !imgFailed && item.image ? item.image : fallback
-  const detailPath = item.type === 'hotel' ? `/hotels/${item.id}` : `/explore/${item.id}`
-  const categoryLabel = formatPoiCategory(item.category, item.type)
-
-  return (
-    <div
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      style={{ left: `${position.x}px`, top: `${position.y}px` }}
-      className="absolute z-30 -translate-x-1/2 -translate-y-full pb-3"
-    >
-      <div
-        role="dialog"
-        aria-label={`Thông tin nhanh ${item.name}`}
-        className="w-[264px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
-      >
-        <div className="flex gap-2.5 p-2.5">
-          <div className="relative h-16 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-100">
-            {imageSrc ? (
-              <img
-                src={imageSrc}
-                alt={item.name}
-                referrerPolicy="no-referrer"
-                onError={() => setImgFailed(true)}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-slate-400">
-                <MapPin size={18} />
-              </div>
-            )}
-            <span className="absolute left-1 top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#1E3A5F] px-1 text-[10px] font-bold text-white">
-              {index + 1}
-            </span>
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-1">
-              <p className="line-clamp-2 text-xs font-bold leading-snug text-slate-900">
-                {item.name}
-              </p>
-              <button
-                type="button"
-                aria-label="Đóng thẻ xem nhanh"
-                onClick={onClose}
-                className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              >
-                <X size={13} />
-              </button>
-            </div>
-            <p className="mt-0.5 truncate text-[11px] font-medium text-[#1E3A5F]">
-              {categoryLabel}
-            </p>
-            {typeof item.rating === 'number' && item.rating > 0 && (
-              <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-600">
-                <Star size={11} className="text-amber-500" fill="currentColor" />
-                <span className="font-semibold text-slate-900">{item.rating.toFixed(1)}</span>
-                {typeof item.reviewCount === 'number' && item.reviewCount > 0 && (
-                  <span>({item.reviewCount.toLocaleString('vi-VN')})</span>
-                )}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/80 px-2.5 py-2">
-          <span className="truncate text-[11px] text-slate-500">
-            {item.price !== null
-              ? item.price > 0
-                ? currency(item.price)
-                : 'Miễn phí'
-              : item.city}
-          </span>
-          <Link
-            to={detailPath}
-            className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#1E3A5F] hover:underline"
-          >
-            Xem chi tiết
-            <ArrowRight size={12} />
-          </Link>
-        </div>
-      </div>
-    </div>
-  )
-}
+const DEFAULT_CENTER = DEFAULT_VIETNAM_CENTER
 
 export function PoiResultsMap({
   items,
@@ -138,13 +38,7 @@ export function PoiResultsMap({
   onSelectPoi,
 }: Props) {
   const token = useMapboxToken()
-  const webglSupported = useMemo(() => {
-    try {
-      return mapboxgl.supported()
-    } catch {
-      return false
-    }
-  }, [])
+  const webglSupported = useMapboxSupport()
   const wrapperRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapboxMap | null>(null)
@@ -425,11 +319,32 @@ export function PoiResultsMap({
       </div>
 
       {previewEntry && previewPos && (
-        <MapHoverCard
+        <MapPoiHoverCard
           key={previewEntry.item.id}
-          item={previewEntry.item}
-          index={previewEntry.index}
+          name={previewEntry.item.name}
+          categoryLabel={formatPoiCategory(previewEntry.item.category, previewEntry.item.type)}
+          imageSrc={previewEntry.item.image}
+          fallbackImageSrc={travelImage(previewEntry.item.city, previewEntry.item.type)}
+          badgeText={previewEntry.index + 1}
+          rating={previewEntry.item.rating}
+          reviewCount={previewEntry.item.reviewCount}
           position={previewPos}
+          footerLeft={
+            previewEntry.item.price !== null
+              ? previewEntry.item.price > 0
+                ? currency(previewEntry.item.price)
+                : 'Miễn phí'
+              : previewEntry.item.city
+          }
+          footerRight={
+            <Link
+              to={previewEntry.item.type === 'hotel' ? `/hotels/${previewEntry.item.id}` : `/explore/${previewEntry.item.id}`}
+              className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#1E3A5F] hover:underline"
+            >
+              Xem chi tiết
+              <ArrowRight size={12} />
+            </Link>
+          }
           onMouseEnter={cancelHoverClose}
           onMouseLeave={scheduleHoverClose}
           onClose={() => setMarkerPreviewId(null)}

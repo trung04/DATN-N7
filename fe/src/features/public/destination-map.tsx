@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import mapboxgl, { type Map as MapboxMap, type Marker } from 'mapbox-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
+import { useMapboxSupport } from '@/components/shared/map/use-mapbox-support'
 import { hasValidCoordinates } from '@/lib/coordinates'
-
 import { useMapboxToken } from '@/lib/use-mapbox-token'
 import { mapboxLocaleVi } from '@/lib/mapbox-locale'
 
@@ -25,13 +25,7 @@ export function DestinationMap({
   embedded?: boolean
 }) {
   const token = useMapboxToken()
-  const webglSupported = useMemo(() => {
-    try {
-      return mapboxgl.supported()
-    } catch {
-      return false
-    }
-  }, [])
+  const webglSupported = useMapboxSupport()
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapboxMap | null>(null)
   const markerRef = useRef<Marker | null>(null)

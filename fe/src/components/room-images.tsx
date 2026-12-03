@@ -3,8 +3,9 @@ import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ErrorState, Feedback, LoadingState, Picture } from './common'
 import { Button } from './ui/button'
-import { Dialog, DialogContent } from './ui/dialog'
+import { ConfirmDialog } from './ui/confirm-dialog'
 import { DialogList } from './ui/dialog-sections'
+import { IMAGE_ACCEPT, isValidImageFile } from '@/lib/file-validation'
 import { api, apiAssetUrl } from '@/services/api/client'
 import { errorMessage } from '@/lib/utils'
 
@@ -28,7 +29,7 @@ export function RoomImages({ roomId, locked }: { roomId: string; locked: boolean
   }
   const upload = () => {
     if (!file) return
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || !file.size || file.size > 5 * 1024 * 1024) {
+    if (!isValidImageFile(file)) {
       setError('Chọn ảnh JPEG, PNG hoặc WebP, tối đa 5 MiB.'); return
     }
     void run(async () => {
@@ -57,13 +58,23 @@ export function RoomImages({ roomId, locked }: { roomId: string; locked: boolean
     {locked ? <p className="text-sm text-amber-800">Ảnh tạm khóa khi khách sạn chờ duyệt.</p> : <div className="flex flex-wrap gap-2">
       <label className="inline-flex min-h-9 min-w-0 cursor-pointer items-center rounded-lg border border-slate-300 px-2 text-sm font-semibold text-[#1E3A5F] focus-within:ring-2 has-disabled:opacity-50">
         <span className="max-w-28 truncate" title={file?.name}>{file?.name ?? 'Chọn ảnh phòng'}</span>
-        <input ref={input} className="sr-only" aria-label="Chọn ảnh phòng" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
+        <input ref={input} className="sr-only" aria-label="Chọn ảnh phòng" type="file" accept={IMAGE_ACCEPT} disabled={busy}
           onChange={event => { setFile(event.target.files?.[0]); setError(''); setMessage('') }} />
       </label>
       <Button type="button" size="sm" className="whitespace-nowrap px-2 text-sm! sm:px-3" disabled={!file || busy} onClick={upload}><Upload size={14} className="hidden sm:block" />{busy ? 'Đang xử lý…' : 'Tải ảnh phòng lên'}</Button>
     </div>}
     <div aria-live="polite"><Feedback kind="error" message={error} /><Feedback message={message} /></div>
-    <Dialog open={Boolean(deleteId)} onOpenChange={open => { if (!open && !busy) setDeleteId(null) }}><DialogContent title="Xóa ảnh phòng?" description="Ảnh sẽ được gỡ khỏi phòng này."><Feedback kind="error" message={error} /><div className="flex justify-end gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={() => setDeleteId(null)}>Hủy</Button><Button type="button" variant="danger" disabled={busy || locked} onClick={() => { if (deleteId) void run(() => api.deleteRoomImage(roomId, deleteId), 'Đã xóa ảnh phòng.') }}>Xác nhận xóa</Button></div></DialogContent></Dialog>
+    <ConfirmDialog
+      open={Boolean(deleteId)}
+      onOpenChange={open => { if (!open) setDeleteId(null) }}
+      title="Xóa ảnh phòng?"
+      description="Ảnh sẽ được gỡ khỏi phòng này."
+      error={error}
+      loading={busy}
+      disabled={locked}
+      confirmLabel="Xác nhận xóa"
+      onConfirm={() => { if (deleteId) void run(() => api.deleteRoomImage(roomId, deleteId), 'Đã xóa ảnh phòng.') }}
+    />
   </div>
 }
 
