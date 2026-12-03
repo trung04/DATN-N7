@@ -43,6 +43,7 @@ import { HotelImageEntity } from '../modules/hotels/entities/hotel-image.entity'
 import { NotificationEntity } from '../modules/notifications/entities/notification.entity';
 import { NotificationEmailDeliveryEntity } from '../modules/notifications/entities/notification-email-delivery.entity';
 import { SettlementBatchEntity } from '../modules/bookings/entities/settlement-batch.entity';
+import { AutomaticSettlementScheduleEntity } from '../modules/bookings/entities/automatic-settlement-schedule.entity';
 import { SettlementItemEntity } from '../modules/bookings/entities/settlement-item.entity';
 import { SettlementBatchEventEntity } from '../modules/bookings/entities/settlement-batch-event.entity';
 import { RoomGuestPolicyEntity } from '../modules/rooms/entities/room-guest-policy.entity';
@@ -93,6 +94,7 @@ export default new DataSource({
     BookingSettingsEntity,
     PlatformSettingsEntity,
     SettlementBatchEntity,
+    AutomaticSettlementScheduleEntity,
     SettlementItemEntity,
     SettlementBatchEventEntity,
     HotelEntity,

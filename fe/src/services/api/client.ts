@@ -1,7 +1,7 @@
 import type { CancellationPreview } from '@/types/domain'
 import type { MapPlacePage, MapPlaceQuery, PlaceReviewsResponse, PlaceTaxonomy, PlaceWeeklyOpeningHours, CreatePlaceTaxonomyInput, UpdatePlaceTaxonomyInput, TwoFactorRequired, TwoFactorVerification, TwoFactorSetup, TwoFactorRecoveryCodes, PreferenceOptions } from '@/types/domain'
 import type { HotelDocumentUploadInput } from '@/types/domain'
-import type { BookingSettings, PlatformSettingSection, PlatformSettingValue } from '@/types/domain'
+import type { AutomaticSettlementCadence, AutomaticSettlementPreview, AutomaticSettlementSchedule, AutomaticSettlementScheduleInput, BookingSettings, PlatformSettingSection, PlatformSettingValue } from '@/types/domain'
 import type { BankOption } from '@/types/domain'
 import axios, { AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
 import { DomainError } from '@/lib/errors'
@@ -455,6 +455,9 @@ type BookingsManagementApi = {
   publicMapSettings: () => Promise<{ mapboxToken: string | null }>
   bookingSettings: () => Promise<BookingSettings>
   saveBookingSettings: (commissionRate: number) => Promise<BookingSettings>
+  automaticSettlementSchedule: () => Promise<AutomaticSettlementSchedule>
+  saveAutomaticSettlementSchedule: (input: AutomaticSettlementScheduleInput) => Promise<AutomaticSettlementSchedule>
+  previewAutomaticSettlementSchedule: (input: AutomaticSettlementCadence) => Promise<AutomaticSettlementPreview>
   managedBookings: (query: BookingListQuery) => Promise<Page<ManagedBooking>>
   managedBooking: (bookingId: string) => Promise<ManagedBooking>
   completeManagedBooking: (bookingId: string) => Promise<ManagedBooking>
@@ -988,6 +991,9 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
   savePlatformSettings: (section, revision, values) => request<PlatformSettingSection>({ method: 'PUT', url: '/admin/settings/integrations/' + encodeURIComponent(section), data: { revision, values } }),
   publicMapSettings: () => request<{ mapboxToken: string | null }>({ method: 'GET', url: '/public-settings/map' }),
   saveBookingSettings: commissionRate => request<BookingSettings>({ method: 'PUT', url: '/admin/settings/bookings', data: { commissionRate } }),
+  automaticSettlementSchedule: () => request<AutomaticSettlementSchedule>({ method: 'GET', url: '/admin/settings/automatic-settlements' }),
+  saveAutomaticSettlementSchedule: input => request<AutomaticSettlementSchedule>({ method: 'PUT', url: '/admin/settings/automatic-settlements', data: input }),
+  previewAutomaticSettlementSchedule: input => request<AutomaticSettlementPreview>({ method: 'POST', url: '/admin/settings/automatic-settlements/preview', data: input }),
   resolveRefund: () => { throw new DomainError('API_ONLY', 'Trạng thái hoàn tiền do máy chủ/cổng thanh toán xác nhận.') },
   addReview: (_userId, bookingId, stars, content) => request({ method: 'POST', url: '/bookings/' + bookingId + '/reviews', data: { stars, content } }),
   saveRoom: (userId, room) => request({ method: room.id ? 'PUT' : 'POST', url: '/partners/by-user/' + userId + '/rooms' + (room.id ? '/' + room.id : ''), data: room }),

@@ -11,7 +11,10 @@ const tones: Record<SettlementStatus, string> = {
 
 export function SettlementBadge({ batch }: { batch: SettlementBatch }) {
   const simulated = batch.transferMode === 'LEGACY_SIMULATED'
-  return <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ${simulated ? tones.DRAFT : tones[batch.status]}`}>
-    {settlementStatusLabel(batch.status, simulated)}
+  return <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${simulated ? tones.DRAFT : tones[batch.status]}`}>
+      {settlementStatusLabel(batch.status, simulated)}
+    </span>
+    {batch.automatic && <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-800">Tự động</span>}
   </span>
 }

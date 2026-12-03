@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { AuthorizationDeniedException } from '../../authorization/exceptions/authorization.exceptions';
+import { HotelStatus } from '../../hotels/entities/hotel.entity';
 import type { HotelsService } from '../../hotels/services/hotels.service';
 import { UserRole } from '../../users/entities/user.entity';
 import { BookingEntity, PaymentProvider } from '../entities/booking.entity';
@@ -46,11 +47,13 @@ describe('Production settlements', () => {
     createBatch: jest.fn(),
     transition: jest.fn(),
     findDuePayosPayoutIds: jest.fn(),
+    findDueAutomaticPayouts: jest.fn(),
+    findByHotelPeriod: jest.fn(),
     claimPayosPayoutCheck: jest.fn(),
   };
   const hotels = {
     getSettlementDestination: jest.fn().mockResolvedValue({ hotelId: 'hotel', checkOutTime: '12:00:00' }),
-    findById: jest.fn().mockResolvedValue({ ownerUserId: batch.ownerUserId, checkOutTime: '12:00:00' }),
+    findById: jest.fn().mockResolvedValue({ ownerUserId: batch.ownerUserId, checkOutTime: '12:00:00', status: HotelStatus.ACTIVE }),
   };
   const payos = {
     isPayoutConfigured: jest.fn().mockReturnValue(true),
@@ -225,5 +228,106 @@ describe('Production settlements', () => {
 
     await expect(service.start(batch.id, adminId)).rejects.toThrow('manual settlement');
     expect(repository.transition).not.toHaveBeenCalled();
+  });
+
+  it('approves and queues an automatic batch and leaves existing manual batches alone', async () => {
+    const period = { hotelId: batch.hotelId, periodStart: '2026-11-01', periodEnd: '2026-11-30' };
+    const destination = {
+      hotelId: batch.hotelId, hotelName: 'Khách sạn', ownerUserId: batch.ownerUserId, checkOutTime: '12:00:00',
+      bankName: batch.bankNameSnapshot, bankBin: '970407', bankAccountNumber: batch.bankAccountNumberSnapshot,
+      bankAccountHolder: 'NGUYEN VAN A',
+    };
+    const automatic = { ...batch, automatic: true };
+    hotels.getSettlementDestination.mockResolvedValueOnce(destination).mockResolvedValueOnce(destination);
+    repository.findByHotelPeriod.mockResolvedValueOnce(null).mockResolvedValueOnce(batch);
+    repository.findEligibleBookings.mockResolvedValue([booking]);
+    repository.createBatch.mockResolvedValue({ ...automatic, status: SettlementBatchStatus.DRAFT });
+    repository.transition.mockResolvedValueOnce(automatic)
+      .mockResolvedValueOnce({ ...automatic, status: SettlementBatchStatus.PROCESSING });
+
+    await expect(service.settleAutomatically(period, adminId)).resolves.toMatchObject({ status: SettlementBatchStatus.PROCESSING });
+    await expect(service.settleAutomatically(period)).resolves.toBe(batch);
+
+    expect(repository.createBatch).toHaveBeenCalledTimes(1);
+    expect(repository.createBatch).toHaveBeenCalledWith(expect.objectContaining({ automatic: true, createdBy: null }), expect.any(Array));
+    expect(repository.transition).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      nextStatus: SettlementBatchStatus.APPROVED, actorUserId: adminId, approvedBy: adminId,
+    }));
+    expect(repository.transition).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      nextStatus: SettlementBatchStatus.PROCESSING, actorUserId: adminId,
+      payoutRequestId: expect.stringMatching(/^[0-9a-f]{32}$/),
+    }));
+    expect(payos.submitSettlementPayout).not.toHaveBeenCalled();
+  });
+
+  it('returns the existing payout when a concurrent run has already approved and queued the batch', async () => {
+    const period = { hotelId: batch.hotelId, periodStart: '2026-11-01', periodEnd: '2026-11-30' };
+    const draft = { ...batch, automatic: true, status: SettlementBatchStatus.DRAFT };
+    const processing = { ...draft, status: SettlementBatchStatus.PROCESSING };
+    repository.findByHotelPeriod.mockResolvedValueOnce(draft);
+    repository.transition.mockRejectedValueOnce(new ConflictException());
+    repository.findById.mockResolvedValueOnce(processing);
+
+    await expect(service.settleAutomatically(period, adminId)).resolves.toBe(processing);
+    expect(repository.createBatch).not.toHaveBeenCalled();
+    expect(repository.transition).toHaveBeenCalledTimes(1);
+    expect(payos.submitSettlementPayout).not.toHaveBeenCalled();
+  });
+
+  it('records an invalid bank account and queues a retry using corrected details', async () => {
+    const period = { hotelId: batch.hotelId, periodStart: '2026-11-01', periodEnd: '2026-11-30' };
+    const automatic = { ...batch, automatic: true };
+    const recipient = {
+      ownerUserId: batch.ownerUserId, bankName: batch.bankNameSnapshot, bankBin: '970407',
+      bankAccountNumber: '', bankAccountHolder: 'NGUYEN VAN A',
+    };
+    repository.findByHotelPeriod.mockResolvedValueOnce(automatic);
+    hotels.getSettlementDestination.mockResolvedValueOnce(recipient);
+    await service.settleAutomatically(period);
+    expect(repository.transition).toHaveBeenCalledWith(expect.objectContaining({
+      nextStatus: SettlementBatchStatus.FAILED, transferMode: SettlementTransferMode.PAYOS,
+      actorUserId: null, failureReason: expect.stringContaining('Tài khoản ngân hàng'),
+    }));
+
+    repository.findById.mockResolvedValueOnce({
+      ...automatic, status: SettlementBatchStatus.FAILED, transferMode: SettlementTransferMode.PAYOS, payoutRequestId: 'old-attempt',
+    });
+    hotels.getSettlementDestination.mockResolvedValueOnce({ ...recipient, bankAccountNumber: '1234567890' });
+    repository.transition.mockResolvedValueOnce({ ...automatic, status: SettlementBatchStatus.PROCESSING });
+    await service.requestPayout(batch.id, batch.revision, admin);
+    expect(repository.transition).toHaveBeenLastCalledWith(expect.objectContaining({
+      expectedStatus: SettlementBatchStatus.FAILED, nextStatus: SettlementBatchStatus.PROCESSING,
+      actorUserId: adminId, payoutRequestId: expect.stringMatching(/^[0-9a-f]{32}$/),
+      bankSnapshot: expect.objectContaining({ bankAccountNumberSnapshot: '1234567890' }),
+    }));
+    expect(payos.submitSettlementPayout).not.toHaveBeenCalled();
+  });
+
+  it('ignores stale jobs and reconciles a timed-out automatic payout by its original request ID', async () => {
+    const requestId = 'automatic-attempt';
+    const pending = {
+      ...batch, automatic: true, status: SettlementBatchStatus.PROCESSING, transferMode: SettlementTransferMode.PAYOS,
+      payoutRequestId: requestId, payoutBankBin: '970407', payoutSubmittedAt: null, bankAccountHolderSnapshot: 'NGUYEN VAN A',
+    };
+    repository.findById.mockResolvedValue(pending);
+    await service.processAutomaticPayout(batch.id, 'old-attempt');
+    expect(repository.claimPayosPayoutCheck).not.toHaveBeenCalled();
+
+    hotels.getSettlementDestination.mockResolvedValueOnce({
+      ownerUserId: batch.ownerUserId, bankName: pending.bankNameSnapshot, bankBin: pending.payoutBankBin,
+      bankAccountNumber: pending.bankAccountNumberSnapshot, bankAccountHolder: pending.bankAccountHolderSnapshot,
+    });
+    payos.submitSettlementPayout.mockRejectedValueOnce(new Error('timeout'));
+    await service.processAutomaticPayout(batch.id, requestId);
+    expect(repository.transition).not.toHaveBeenCalled();
+
+    repository.findById.mockResolvedValue({ ...pending, payoutSubmittedAt: new Date() });
+    payos.getSettlementPayout.mockResolvedValueOnce({ status: 'succeeded', reference: 'TX-AUTO' });
+    await service.processAutomaticPayout(batch.id, requestId);
+    expect(payos.submitSettlementPayout).toHaveBeenCalledTimes(1);
+    expect(payos.getSettlementPayout).toHaveBeenCalledWith(expect.objectContaining({ requestId }));
+    expect(repository.transition).toHaveBeenCalledWith(expect.objectContaining({
+      nextStatus: SettlementBatchStatus.PAID, transferReference: 'TX-AUTO',
+    }));
   });
 });

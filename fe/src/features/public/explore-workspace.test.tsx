@@ -53,7 +53,7 @@ const recommendedItems: TravelRecommendation[] = [
 ]
 const firstRecommendation = recommendedItems[0]!
 for (const [index, name] of ['Cầu Rồng', 'Bảo tàng Chăm', 'Bán đảo Sơn Trà'].entries()) {
-  recommendedItems.push({ ...firstRecommendation, id: `poi-${index + 2}`, name, reason: undefined })
+  recommendedItems.push({ ...firstRecommendation, id: `poi-${index + 2}`, name, reason: '' })
 }
 
 const { usePublicPlacesSpy, useExploreRecSpy } = vi.hoisted(() => ({
