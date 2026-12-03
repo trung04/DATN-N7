@@ -72,12 +72,27 @@ export function readPlaceSearch(
     new Set(ids).size !== ids.length
   )
     invalid();
+  const reasonsById: Record<string, string[]> = {};
+  for (const row of rows) {
+    const id = String(row.place_id);
+    if (Array.isArray(row.reasons) && row.reasons.length > 0) {
+      reasonsById[id] = texts(row.reasons, 20, 500);
+    }
+  }
+  const inferredFilters =
+    result.inferred_filters &&
+    typeof result.inferred_filters === 'object' &&
+    !Array.isArray(result.inferred_filters)
+      ? (result.inferred_filters as Record<string, unknown>)
+      : null;
   return {
     ids,
     total,
     usedSemanticRanking: rows.some(
       (row) => typeof row.semantic_score === 'number',
     ),
+    reasonsById,
+    inferredFilters,
   };
 }
 
@@ -167,16 +182,35 @@ function readRecommendationItems(value: unknown): Recommendation[] {
   });
 }
 
+const plannerEnvelopeIntents = new Set([
+  'trip_planning',
+  'replanning',
+  'general_chat',
+  'out_of_scope',
+  'provide_requirements',
+  'new_trip',
+  'save_trip',
+  'view_trip',
+  'cancel_action',
+  'restore_trip',
+]);
+
 export function readChat(
   value: unknown,
   expectedIntent: TravelChatIntent,
   userId: string,
 ): ChatResult {
   const envelope = record(value);
+  const temporarilyUnavailable =
+    envelope.status === 'temporarily_unavailable' &&
+    envelope.degraded === true &&
+    envelope.trip == null;
   const allowedAlternativeIntent =
+    (temporarilyUnavailable && envelope.intent === null) ||
     (expectedIntent === 'recommendation' && envelope.intent === 'general_chat') ||
     (expectedIntent === 'trip_planning' &&
-      (envelope.intent === 'replanning' || envelope.intent === 'general_chat'));
+      typeof envelope.intent === 'string' &&
+      plannerEnvelopeIntents.has(envelope.intent));
   if (
     envelope.intent !== undefined &&
     envelope.intent !== expectedIntent &&
@@ -192,6 +226,7 @@ export function readChat(
     messageSource: source,
     degraded: boolean(envelope.degraded),
   };
+  if (temporarilyUnavailable) throw new TravelAiException('unavailable');
   if (intent === 'recommendation') {
     return {
       ...common,

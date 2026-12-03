@@ -40,18 +40,31 @@ export class PlaceSearchService {
     const offset = (page - 1) * limit;
     if (!search || !/[\p{L}\p{N}]/u.test(search) || offset > 10000) return;
 
-    const category = categoryCode
-      ? (await this.places.findCatalogOptions()).categories.find(
-          (entry) => entry.code === categoryCode,
-        )?.name
+    const standardPlaceTypeMap: Record<
+      string,
+      'Attraction' | 'Restaurant' | 'Hotel'
+    > = {
+      ATTRACTION: 'Attraction',
+      RESTAURANT: 'Restaurant',
+      HOTEL: 'Hotel',
+    };
+    const placeType = categoryCode
+      ? standardPlaceTypeMap[categoryCode]
       : undefined;
-    if (categoryCode && !category) return;
+    const category =
+      categoryCode && !placeType
+        ? (await this.places.findCatalogOptions()).categories.find(
+            (entry) => entry.code === categoryCode,
+          )?.name
+        : undefined;
+    if (categoryCode && !placeType && !category) return;
 
     let result;
     try {
       result = await this.integration.searchPlaces({
         query: search,
         city,
+        placeType,
         category,
         sortBy: input.relevance
           ? 'relevance'
@@ -67,28 +80,42 @@ export class PlaceSearchService {
       this.logger.warn({ code: error.code });
       return;
     }
-    if (!result.total) return;
-
-    const matches = result.ids.every((id) => isUUID(id, '4'))
+    const validIds = result.ids.filter((id) => isUUID(id, '4'));
+    const matches = validIds.length
       ? await this.places.findPage(
           Object.assign(new SearchPlacesRequest(), input, {
             page: 1,
             search: undefined,
           }),
-          result.ids,
+          validIds,
         )
-      : undefined;
-    if (!matches || matches.items.length !== result.ids.length) {
-      this.logger.warn('Place search index differs from the public catalog');
-      return;
+      : { items: [], total: 0 };
+    const dropped = result.ids.length - matches.items.length;
+    if (dropped > 0) {
+      this.logger.warn(
+        `Skipped ${dropped} AI place search hit(s) absent or inactive in the public catalog`,
+      );
     }
+    const adjustedTotal = Math.max(matches.items.length, result.total - dropped);
+    const listResponse = PlaceMapper.toListResponse(
+      matches.items,
+      page,
+      limit,
+      adjustedTotal,
+    );
+    const reasonsById = result.reasonsById ?? {};
     const searchMode =
       result.usedSemanticRanking || result.ids.length === 0
         ? 'semantic'
         : 'keyword';
-    return Object.assign(
-      PlaceMapper.toListResponse(matches.items, page, limit, result.total),
-      { searchMode },
-    );
+    return {
+      data: listResponse.data.map((item) => ({
+        ...item,
+        aiReason: reasonsById[item.id]?.join(' · ') ?? null,
+      })),
+      meta: listResponse.meta,
+      searchMode,
+      inferredFilters: result.inferredFilters ?? null,
+    };
   }
 }
