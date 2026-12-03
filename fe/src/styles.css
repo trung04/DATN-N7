@@ -1,5 +1,16 @@
 @import "tailwindcss";
 
+@theme {
+  --color-brand-navy: #1E3A5F;
+  --color-brand-navy-hover: #274c78;
+  --color-brand-teal: #176b70;
+  --color-brand-teal-dark: #10545b;
+  --color-brand-ink: #172f45;
+  --color-brand-sea: #dcefeb;
+  --color-brand-sand: #f7f5ef;
+  --color-brand-surface: #F5F7F9;
+}
+
 :root { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1F2937; background: #FFFFFF; font-synthesis: none; }
 :root { --ink: #172f45; --brand: #176b70; --brand-dark: #10545b; --sea: #dcefeb; --sand: #f7f5ef; --coral: #df8766; --muted: #657487; }
 html { scroll-behavior: smooth; }
@@ -143,7 +154,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand); box-shad
 .auth-form-card > div:last-child nav a { min-height: 48px; border-radius: 11px; }
 .auth-footer { padding: 0 20px 22px; color: #85919a; font-size: 12px; text-align: center; }
 .auth-footer span { padding-inline: 5px; color: #c3a38f; }
-.rounded-xl.border.border-slate-200.bg-white.shadow-sm { border-color: #e6e9e7; border-radius: 16px; box-shadow: 0 9px 25px -22px rgb(22 50 63 / 28%); }
 .page-header { padding-bottom: 18px; border-bottom: 1px solid #e9eeeb; }
 .page-header h1 { color: var(--ink); font-size: clamp(25px, 2.4vw, 32px); letter-spacing: -.035em; }
 .page-header p { color: var(--muted); line-height: 1.65; }

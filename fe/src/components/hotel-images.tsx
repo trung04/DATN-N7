@@ -4,8 +4,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Trash2, Upload } from 'lucide-react'
 import { Card, Feedback } from '@/components/common'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DialogList } from '@/components/ui/dialog-sections'
+import { IMAGE_ACCEPT, validateImageFile } from '@/lib/file-validation'
 import { api, apiAssetUrl } from '@/services/api/client'
 import { errorMessage } from '@/lib/utils'
 import type { PartnerHotel } from '@/types/domain'
@@ -28,9 +29,9 @@ export function HotelImages({ hotel, compact = false, onBusyChange }: { hotel: P
   const upload = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError(''); setMessage('')
-    if (!file) { setError('Vui lòng chọn ảnh.'); return }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { setError('Chỉ nhận ảnh JPEG, PNG hoặc WebP.'); return }
-    if (!file.size || file.size > 5 * 1024 * 1024) { setError('Ảnh phải có dung lượng từ 1 byte đến 5 MiB.'); return }
+    const validationError = validateImageFile(file)
+    if (validationError) { setError(validationError); return }
+    if (!file) return
     setBusy(true)
     try {
       await api.uploadHotelImage(hotel.id, file)
@@ -60,7 +61,7 @@ export function HotelImages({ hotel, compact = false, onBusyChange }: { hotel: P
   const uploadForm = locked ? <p className="text-sm text-amber-800">Ảnh tạm khóa trong khi hồ sơ chờ duyệt.</p> : <form className={compact ? 'flex flex-wrap items-center gap-2' : 'mt-5 grid gap-3 border-t border-slate-200 pt-5'} onSubmit={upload}>
     <label className="inline-flex min-h-9 min-w-0 w-fit cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-medium text-[#1E3A5F] focus-within:ring-2">
       <span className="max-w-36 truncate">{file?.name ?? 'Chọn ảnh khách sạn'}</span>
-      <input ref={input} aria-label="Chọn ảnh khách sạn" className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => { setFile(event.target.files?.[0] ?? null); setError(''); setMessage('') }} />
+      <input ref={input} aria-label="Chọn ảnh khách sạn" className="sr-only" type="file" accept={IMAGE_ACCEPT} disabled={busy} onChange={event => { setFile(event.target.files?.[0] ?? null); setError(''); setMessage('') }} />
     </label>
     <Button className="w-fit" size={compact ? 'sm' : 'default'} disabled={!file || busy}><Upload size={15} />{busy ? 'Đang xử lý…' : 'Tải ảnh lên'}</Button>
   </form>
@@ -85,9 +86,16 @@ export function HotelImages({ hotel, compact = false, onBusyChange }: { hotel: P
     })}</div>}</PaginatedList> : <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-500">Chưa có ảnh khách sạn.</p>}
     {uploadForm}
     {(error || message) && <div aria-live="polite"><Feedback message={error} kind="error" /><Feedback message={message} /></div>}
-    <Dialog open={Boolean(deleteId)} onOpenChange={open => { if (!open && !busy) setDeleteId(null) }}><DialogContent title="Xóa ảnh khách sạn?" description="Ảnh sẽ được gỡ khỏi khách sạn.">
-      <Feedback message={error} kind="error" />
-      <div className="flex justify-end gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={() => setDeleteId(null)}>Hủy</Button><Button type="button" variant="danger" disabled={busy || locked} onClick={() => { void remove() }}>{busy ? 'Đang xóa…' : 'Xóa ảnh'}</Button></div>
-    </DialogContent></Dialog>
+    <ConfirmDialog
+      open={Boolean(deleteId)}
+      onOpenChange={open => { if (!open) setDeleteId(null) }}
+      title="Xóa ảnh khách sạn?"
+      description="Ảnh sẽ được gỡ khỏi khách sạn."
+      error={error}
+      loading={busy}
+      disabled={locked}
+      confirmLabel={busy ? 'Đang xóa…' : 'Xóa ảnh'}
+      onConfirm={remove}
+    />
   </Card>
 }

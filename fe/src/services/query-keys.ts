@@ -1,0 +1,43 @@
+import type { AdminUserQuery, MapPlaceQuery, PartnerHotelQuery } from '@/types/domain'
+import type { PublicPlaceQuery } from './api/client'
+
+export const queryKeys = {
+  catalog: ['catalog'] as const,
+  publicPlaces: (query: PublicPlaceQuery) => ['public-places', query] as const,
+  publicPlaceOptions: ['public-place-options'] as const,
+  publicPlace: (placeId: string | undefined) => ['public-place', placeId] as const,
+  placeReviews: (placeId: string | undefined) => ['place-reviews', placeId] as const,
+  mapPois: (query: MapPlaceQuery | null) => ['map-pois', query] as const,
+  exploreRecommendations: (
+    userId: string,
+    input: { query?: string; city?: string; preferences?: string[] },
+  ) => ['explore-recommendations', userId, input.query ?? '', input.city ?? '', ...(input.preferences ?? [])] as const,
+  favorites: (userId: string | undefined) => ['favorites', userId] as const,
+  myItineraries: (userId: string | undefined) => ['my-itineraries', userId] as const,
+  myProfile: (userId: string | undefined) => ['my-profile', userId] as const,
+  myPreference: (userId: string | undefined) => ['my-preference', userId] as const,
+  preferenceOptions: ['preference-options'] as const,
+  notifications: (userId: string | undefined) => ['notifications', userId] as const,
+  touristBookings: (userId: string | undefined) => ['tourist-bookings', userId] as const,
+  touristBooking: (userId: string | undefined, bookingId: string | undefined) =>
+    ['tourist-booking', userId, bookingId] as const,
+  partner: {
+    data: (userId: string | undefined) => ['partner', userId] as const,
+    hotelsOverview: (page: number, size: number) => ['partner-hotels', 'overview', page, size] as const,
+    hotelsPendingCount: ['partner-hotels', 'pending-count'] as const,
+    roomsOverview: ['partner-managed-rooms', 'overview'] as const,
+  },
+  admin: {
+    root: ['admin'] as const,
+    overviewUsers: ['admin-overview-users'] as const,
+    overviewOwners: ['admin-overview-owners'] as const,
+    overviewHotels: ['admin-overview-hotels'] as const,
+    hotelsAll: ['admin-hotels'] as const,
+    hotels: (query: PartnerHotelQuery) => ['admin-hotels', query] as const,
+    hotel: (id: string) => ['admin-hotel', id] as const,
+    hotelHistory: (id: string) => ['admin-hotel-history', id] as const,
+    usersAll: ['admin-users'] as const,
+    users: (query: AdminUserQuery) => ['admin-users', query] as const,
+    user: (id: string) => ['admin-user', id] as const,
+  },
+}

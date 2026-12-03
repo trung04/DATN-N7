@@ -1,20 +1,13 @@
 import { useMapboxToken } from '@/lib/use-mapbox-token'
 import { mapboxLocaleVi } from '@/lib/mapbox-locale'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router'
 import mapboxgl, { type GeoJSONSource, type Map as MapboxMap, type Marker } from 'mapbox-gl'
 import {
-  ArrowRight,
   Check,
-  Clock3,
   LocateFixed,
-  MapPin,
   Navigation,
-  Plus,
   Search,
-  Sparkles,
   Square,
-  Star,
   X,
 } from 'lucide-react'
 import 'mapbox-gl/dist/mapbox-gl.css'
@@ -27,14 +20,17 @@ import {
   searchPermanentMapboxAddress,
   type MapboxGeocodingResult,
 } from '@/lib/mapbox-geocoding'
-import { summarizeOpeningHours } from '@/lib/opening-hours'
-import { travelImage } from '@/lib/travel-images'
-import { currency } from '@/lib/utils'
 import { isMock } from '@/services'
 import { api } from '@/services/api/client'
 import { distanceKm, nextLiveStop } from './itinerary-live-progress'
 import { stopOverlapsDay } from './trip-schedule'
-import { itineraryMapCenter, mapPlacesToGeoJson, toggleCategory } from './map-place-geojson'
+import { destinationToMapPoint, itineraryMapCenter, mapPlacesToGeoJson, toggleCategory } from './map-place-geojson'
+import { registerPoiPinIcons } from './map/pin-icons'
+import { PoiDetailsCard } from './map/poi-details-card'
+import { ItineraryPoiHoverCard } from './map/poi-hover-card'
+import { SearchPlaceOption } from './map/search-place-option'
+
+export { PoiDetailsCard }
 
 type Coordinates = [number, number]
 
@@ -43,338 +39,6 @@ function stopCoordinates(stop: Stopover): Coordinates | null {
 }
 
 const emptyMapPlaces = mapPlacesToGeoJson([])
-
-function createPinImageData(fillColor: string, strokeColor: string): { width: number; height: number; data: Uint8ClampedArray } {
-  const size = 40
-  const canvas = document.createElement('canvas')
-  canvas.width = size
-  canvas.height = size
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return { width: size, height: size, data: new Uint8ClampedArray(size * size * 4) }
-
-  const cx = size / 2
-  const cy = 17
-  const r = 11
-
-  // Subtle shadow
-  ctx.beginPath()
-  ctx.ellipse(cx, 35, 7, 3, 0, 0, Math.PI * 2)
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.22)'
-  ctx.fill()
-
-  // Teardrop pin path
-  ctx.beginPath()
-  ctx.arc(cx, cy, r, Math.PI * 0.8, Math.PI * 0.2, false)
-  ctx.lineTo(cx, 35)
-  ctx.closePath()
-  ctx.fillStyle = fillColor
-  ctx.fill()
-  ctx.lineWidth = 3
-  ctx.strokeStyle = strokeColor
-  ctx.stroke()
-
-  // Inner white dot
-  ctx.beginPath()
-  ctx.arc(cx, cy, 4.2, 0, Math.PI * 2)
-  ctx.fillStyle = '#FFFFFF'
-  ctx.fill()
-
-  const imageData = ctx.getImageData(0, 0, size, size)
-  return { width: size, height: size, data: imageData.data }
-}
-
-function registerPoiPinIcons(map: MapboxMap) {
-  if (!map.hasImage('poi-pin-default')) {
-    map.addImage('poi-pin-default', createPinImageData('#0F766E', '#FFFFFF'), { pixelRatio: 2 })
-  }
-  if (!map.hasImage('poi-pin-selected')) {
-    map.addImage('poi-pin-selected', createPinImageData('#D97706', '#FFFFFF'), { pixelRatio: 2 })
-  }
-}
-
-export function PoiDetailsCard({ place, loading, error, onAdd, onClose }: {
-  place?: Destination | null
-  loading?: boolean
-  error?: string
-  onAdd: (place: Destination) => void
-  onClose: () => void
-}) {
-  const [imgFailed, setImgFailed] = useState(false)
-  if (!loading && !error && !place) return null
-  const openingSummary = place ? summarizeOpeningHours(place.openingHours, place.openingHoursWeekly) : null
-  const imageSrc = place && !imgFailed && place.image ? place.image : place ? travelImage(place.city) : undefined
-
-  return (
-    <section
-      aria-label="Chi tiết địa điểm đang chọn"
-      className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-xl backdrop-blur max-sm:fixed max-sm:bottom-3 max-sm:left-3 max-sm:right-3 max-sm:z-30 max-sm:mt-0"
-    >
-      {loading && <div role="status" className="p-4 text-sm text-slate-600">Đang tải chi tiết địa điểm…</div>}
-      {error && <div role="alert" className="p-4 text-sm text-red-700">{error}</div>}
-      {place && (
-        <>
-          <div className="flex gap-3 p-3">
-            {imageSrc ? (
-              <img
-                src={imageSrc}
-                alt={place.name}
-                referrerPolicy="no-referrer"
-                onError={() => setImgFailed(true)}
-                className="h-20 w-24 shrink-0 rounded-lg object-cover"
-              />
-            ) : (
-              <div className="grid h-20 w-24 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-700">
-                <MapPin size={25} />
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate font-bold text-[#172033]">{place.name}</p>
-                  <p className="mt-0.5 truncate text-xs text-slate-500">{place.region || place.city}</p>
-                </div>
-                <button
-                  type="button"
-                  className="shrink-0 rounded-md p-1 text-slate-500 hover:bg-slate-100"
-                  aria-label="Đóng chi tiết địa điểm"
-                  onClick={onClose}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600">
-                {place.rating !== undefined && (
-                  <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
-                    <Star size={13} fill="currentColor" />
-                    {place.rating.toFixed(1)}
-                    {place.reviewCount !== undefined ? ` (${place.reviewCount})` : ''}
-                  </span>
-                )}
-                {place.estimatedVisitDurationMinutes !== undefined && (
-                  <span className="inline-flex items-center gap-1">
-                    <Clock3 size={13} />
-                    Khoảng {place.estimatedVisitDurationMinutes} phút
-                  </span>
-                )}
-                <span className="inline-flex items-center gap-1">
-                  <Sparkles size={13} />
-                  {place.category}
-                </span>
-              </div>
-            </div>
-          </div>
-          {(place.description || openingSummary || place.price > 0) && (
-            <div className="border-t border-slate-100 px-3 py-2.5 text-xs text-slate-600">
-              {place.description && <p className="line-clamp-2 leading-5">{place.description}</p>}
-              <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
-                {openingSummary && <span><strong>Giờ mở cửa:</strong> {openingSummary}</span>}
-                {place.price > 0 && (
-                  <span><strong>Giá tham khảo:</strong> {new Intl.NumberFormat('vi-VN').format(place.price)} ₫</span>
-                )}
-              </div>
-            </div>
-          )}
-          <div className="border-t border-slate-100 p-3">
-            <button
-              type="button"
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1E3A5F] px-3 py-2 text-sm font-semibold text-white hover:bg-[#294e7b]"
-              onClick={() => onAdd(place)}
-            >
-              Thêm vào lịch trình
-            </button>
-          </div>
-        </>
-      )}
-    </section>
-  )
-}
-
-function ItineraryPoiHoverCard({
-  place,
-  city,
-  position,
-  onMouseEnter,
-  onMouseLeave,
-  onAdd,
-  onClose,
-}: {
-  place: MapPlacePoint
-  city: string
-  position: { x: number; y: number }
-  onMouseEnter: () => void
-  onMouseLeave: () => void
-  onAdd: (place: MapPlacePoint) => void
-  onClose: () => void
-}) {
-  const [imgFailed, setImgFailed] = useState(false)
-  const fallback = travelImage(place.city || city)
-  const imageSrc = !imgFailed && place.image ? place.image : fallback
-  const openingSummary = summarizeOpeningHours(place.openingHours)
-  const isBackendPlace = place.source === 'BACKEND'
-
-  return (
-    <div
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      style={{ left: `${position.x}px`, top: `${position.y}px` }}
-      className="absolute z-30 -translate-x-1/2 -translate-y-full pb-3"
-    >
-      <div
-        role="dialog"
-        aria-label={`Thông tin nhanh ${place.name}`}
-        className="w-[276px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
-      >
-        <div className="flex gap-2.5 p-2.5">
-          <div className="relative h-16 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-100">
-            {imageSrc ? (
-              <img
-                src={imageSrc}
-                alt={place.name}
-                referrerPolicy="no-referrer"
-                onError={() => setImgFailed(true)}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-slate-400">
-                <MapPin size={18} />
-              </div>
-            )}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-1">
-              <p className="line-clamp-2 text-xs font-bold leading-snug text-slate-900">
-                {place.name}
-              </p>
-              <button
-                type="button"
-                aria-label="Đóng thẻ xem nhanh"
-                onClick={onClose}
-                className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              >
-                <X size={13} />
-              </button>
-            </div>
-            {place.categoryName && (
-              <p className="mt-0.5 truncate text-[11px] font-medium text-[#1E3A5F]">
-                {place.categoryName}
-              </p>
-            )}
-            {typeof place.rating === 'number' && place.rating > 0 && (
-              <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-600">
-                <Star size={11} className="text-amber-500" fill="currentColor" />
-                <span className="font-semibold text-slate-900">{place.rating.toFixed(1)}</span>
-                {typeof place.reviewCount === 'number' && place.reviewCount > 0 && (
-                  <span>({place.reviewCount.toLocaleString('vi-VN')})</span>
-                )}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {(place.address || openingSummary) && (
-          <div className="space-y-0.5 border-t border-slate-100 px-2.5 py-1.5 text-[11px] text-slate-600">
-            {place.address && (
-              <p className="flex items-center gap-1 truncate">
-                <MapPin size={11} className="shrink-0 text-slate-400" />
-                <span className="truncate">{place.address}</span>
-              </p>
-            )}
-            {openingSummary && (
-              <p className="flex items-center gap-1 truncate text-[#1E3A5F]">
-                <Clock3 size={11} className="shrink-0" />
-                <span className="truncate">{openingSummary}</span>
-              </p>
-            )}
-          </div>
-        )}
-
-        <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/80 px-2.5 py-2">
-          <button
-            type="button"
-            onClick={() => onAdd(place)}
-            className="inline-flex items-center gap-1 rounded-full bg-[#1E3A5F] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#294E7B]"
-          >
-            <Plus size={12} />
-            Thêm vào lịch
-          </button>
-          {isBackendPlace ? (
-            <Link
-              to={`/explore/${place.id}`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[#1E3A5F] hover:underline"
-            >
-              Xem chi tiết
-              <ArrowRight size={11} />
-            </Link>
-          ) : (
-            <span className="truncate text-[11px] text-slate-500">
-              {typeof place.price === 'number'
-                ? place.price > 0
-                  ? currency(place.price)
-                  : 'Miễn phí'
-                : place.city ?? city}
-            </span>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function destinationToMapPoint(place: Destination): MapPlacePoint | null {
-  if (!Number.isFinite(place.lat) || !Number.isFinite(place.lng)) return null
-  return {
-    id: place.id,
-    source: 'BACKEND',
-    name: place.name,
-    categoryCode: null,
-    categoryName: place.category,
-    lat: place.lat!,
-    lng: place.lng!,
-    address: place.region || place.city,
-    city: place.city,
-    description: place.description,
-    rating: place.rating,
-    reviewCount: place.reviewCount,
-    estimatedVisitDurationMinutes: place.estimatedVisitDurationMinutes,
-    image: place.image ?? null,
-    openingHours: place.openingHours ?? undefined,
-    price: place.price,
-  }
-}
-
-function SearchPlaceOption({
-  place,
-  onSelect,
-}: {
-  place: MapPlacePoint
-  onSelect: (place: MapPlacePoint) => void
-}) {
-  return (
-    <button
-      type="button"
-      role="option"
-      aria-selected="false"
-      className="block w-full border-b border-slate-100 px-4 py-2.5 text-left last:border-b-0 hover:bg-slate-50"
-      onMouseDown={event => event.preventDefault()}
-      onClick={() => onSelect(place)}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-sm font-semibold text-slate-800">{place.name}</span>
-        {typeof place.rating === 'number' && place.rating > 0 && (
-          <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-amber-700">
-            <Star size={11} fill="currentColor" />
-            {place.rating.toFixed(1)}
-          </span>
-        )}
-      </div>
-      <span className="mt-0.5 block truncate text-xs text-slate-500">
-        {[place.categoryName, place.address].filter(Boolean).join(' · ') || 'Điểm đến'}
-      </span>
-    </button>
-  )
-}
 
 export function ItineraryMap({
   city,

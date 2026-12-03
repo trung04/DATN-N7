@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/services/api/client'
 import { isMock, repo } from '@/services'
+import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
 import type { Booking, Destination, MapPlaceQuery, Payment, PreferenceOptions, Refund, TravelPreference } from '@/types/domain'
 import type { PublicPlacePage, PublicPlaceQuery } from '@/services/api/client'
@@ -21,10 +22,10 @@ async function mockPublicPlaces(query: PublicPlaceQuery): Promise<PublicPlacePag
   return { data: sorted.slice(start, start + query.limit), meta: { page: query.page, limit: query.limit, total: sorted.length } }
 }
 
-export const useCatalog = () => useQuery({ queryKey: ['catalog'], queryFn: repo.publicData })
+export const useCatalog = () => useQuery({ queryKey: queryKeys.catalog, queryFn: repo.publicData })
 export function usePublicPlaces(query: PublicPlaceQuery) {
   return useQuery({
-    queryKey: ['public-places', query],
+    queryKey: queryKeys.publicPlaces(query),
     queryFn: ({ signal }) => isMock ? mockPublicPlaces(query) : api.publicPlaces(query, signal),
     placeholderData: previous => previous,
   })
@@ -35,7 +36,7 @@ export function useExploreRecommendations(
 ) {
   const userId = useSession(s => s.user?.id ?? 'guest')
   return useQuery({
-    queryKey: ['explore-recommendations', userId, input.query ?? '', input.city ?? '', ...(input.preferences ?? [])],
+    queryKey: queryKeys.exploreRecommendations(userId, input),
     queryFn: ({ signal }) => (isMock ? repo.exploreRecommendations(input) : api.exploreRecommendations(input, signal)),
     enabled,
     staleTime: 2 * 60 * 1000,
@@ -44,7 +45,7 @@ export function useExploreRecommendations(
 }
 export function usePublicPlaceOptions() {
   return useQuery({
-    queryKey: ['public-place-options'],
+    queryKey: queryKeys.publicPlaceOptions,
     queryFn: async ({ signal }) => {
       if (!isMock) return api.publicPlaceOptions(signal)
       const destinations = (await repo.publicData()).destinations
@@ -59,7 +60,7 @@ export function usePublicPlaceOptions() {
 }
 export function usePublicPlace(placeId: string | undefined) {
   return useQuery({
-    queryKey: ['public-place', placeId],
+    queryKey: queryKeys.publicPlace(placeId),
     queryFn: async ({ signal }) => {
       if (!placeId) return null
       if (!isMock) return api.publicPlace(placeId, signal)
@@ -70,7 +71,7 @@ export function usePublicPlace(placeId: string | undefined) {
 }
 export function usePlaceReviews(placeId: string | undefined) {
   return useQuery({
-    queryKey: ['place-reviews', placeId],
+    queryKey: queryKeys.placeReviews(placeId),
     queryFn: async ({ signal }) => {
       if (!placeId || isMock) return { total: 0, items: [] }
       return api.placeReviews(placeId, signal)
@@ -81,7 +82,7 @@ export function usePlaceReviews(placeId: string | undefined) {
 }
 export function useMapPois(query: MapPlaceQuery | null, mapboxToken: string | undefined) {
   return useQuery({
-    queryKey: ['map-pois', query],
+    queryKey: queryKeys.mapPois(query),
     queryFn: ({ signal }) => {
       if (!query || !mapboxToken) throw new Error('Map viewport and Mapbox token are required')
       return loadMapPois(query, mapboxToken, signal, () => api.mapPlaces(query, signal))
@@ -94,7 +95,7 @@ export function useMapPois(query: MapPlaceQuery | null, mapboxToken: string | un
 export function useFavorites() {
   const user = useSession(s => s.user)
   return useQuery({
-    queryKey: ['favorites', user?.id],
+    queryKey: queryKeys.favorites(user?.id),
     queryFn: async () => {
       if (!user) return []
       if (!isMock) return api.myFavorites()
@@ -111,7 +112,7 @@ export function useFavorites() {
 export function useMyItineraries() {
   const user = useSession(s => s.user)
   return useQuery({
-    queryKey: ['my-itineraries', user?.id],
+    queryKey: queryKeys.myItineraries(user?.id),
     queryFn: async () => {
       if (!user) return { trips: [], stops: [], activities: [] }
       if (isMock) {
@@ -126,7 +127,7 @@ export function useMyItineraries() {
 export function useMyProfile() {
   const user = useSession(s => s.user)
   return useQuery({
-    queryKey: ['my-profile', user?.id],
+    queryKey: queryKeys.myProfile(user?.id),
     queryFn: async () => {
       if (!user) return null
       if (isMock) return (await repo.touristData(user.id)).user ?? null
@@ -138,7 +139,7 @@ export function useMyProfile() {
 export function useMyPreference() {
   const user = useSession(s => s.user)
   return useQuery({
-    queryKey: ['my-preference', user?.id],
+    queryKey: queryKeys.myPreference(user?.id),
     queryFn: async (): Promise<{ preference: TravelPreference | null }> => {
       if (!user) return { preference: null }
       if (isMock) return { preference: (await repo.touristData(user.id)).preference ?? null }
@@ -150,7 +151,7 @@ export function useMyPreference() {
 export function usePreferenceOptions() {
   const user = useSession(s => s.user)
   return useQuery({
-    queryKey: ['preference-options'],
+    queryKey: queryKeys.preferenceOptions,
     queryFn: async (): Promise<PreferenceOptions> => {
       if (!isMock) return api.preferenceOptions()
       const destinations = (await repo.publicData()).destinations
@@ -169,14 +170,14 @@ export function usePreferenceOptions() {
 }
 export function usePartnerData() {
   const user = useSession(s => s.user)
-  return useQuery({ queryKey: ['partner', user?.id], queryFn: () => repo.partnerData(user?.id ?? ''), enabled: user?.role === 'partner' })
+  return useQuery({ queryKey: queryKeys.partner.data(user?.id), queryFn: () => repo.partnerData(user?.id ?? ''), enabled: user?.role === 'partner' })
 }
-export const useAdminData = () => useQuery({ queryKey: ['admin'], queryFn: repo.adminData })
+export const useAdminData = () => useQuery({ queryKey: queryKeys.admin.root, queryFn: repo.adminData })
 
 export function useBookings() {
   const user = useSession(s => s.user)
   return useQuery({
-    queryKey: ['tourist-bookings', user?.id],
+    queryKey: queryKeys.touristBookings(user?.id),
     queryFn: async (): Promise<{ bookings: Booking[]; payments: Payment[]; refunds: Refund[] }> => {
       if (!user) return { bookings: [], payments: [], refunds: [] }
       if (!isMock) return api.touristBookings()
@@ -190,7 +191,7 @@ export function useBookings() {
 export function useBooking(bookingId: string | undefined) {
   const user = useSession(s => s.user)
   return useQuery({
-    queryKey: ['tourist-booking', user?.id, bookingId],
+    queryKey: queryKeys.touristBooking(user?.id, bookingId),
     queryFn: async () => {
       if (!user || !bookingId) return null
       if (!isMock) return api.touristBooking(bookingId)

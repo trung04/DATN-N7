@@ -2,18 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { List, Map as MapIcon, MessageSquareText, Sparkles } from 'lucide-react'
+import { AppErrorBoundary } from '@/app/error-boundary'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Toast } from '@/components/ui/toast'
-import { EmptyState, ErrorState, FormField, LoadingState } from '@/components/common'
+import { EmptyState, ErrorState, LoadingState } from '@/components/common'
 import { TravelAssistantChatPanel } from '@/features/ai-assistant/chat-panel'
 import { useUnsavedChangesGuard } from '@/lib/use-unsaved-changes-guard'
 import { addDay, errorMessage, nights, uid } from '@/lib/utils'
 import { repo } from '@/services'
+import { queryKeys } from '@/services/query-keys'
 import { useMyItineraries, usePublicPlace } from '@/hooks/data'
 import { useSession } from '@/stores/session'
 import { useTripDraftStore } from '@/stores/trip-draft'
 import type { Destination, Itinerary, Stopover, TravelActivity } from '@/types/domain'
+import { TripChatEmptyGuide, TripChatFooterNote } from './components/trip-chat-guide'
+import { TripExitGuardDialog } from './components/trip-exit-dialog'
+import { TripMetaDialog } from './components/trip-meta-dialog'
 import { ItineraryMap } from './itinerary-map-adapter'
 import { ItineraryTray, type DeleteTarget } from './itinerary-tray'
 import {
@@ -425,7 +430,7 @@ export function TripDetailPage() {
         ...(mode === 'existing' && expectedUpdatedAt ? { expectedUpdatedAt } : {}),
       })
       markSaved(saved)
-      await queryClient.invalidateQueries({ queryKey: ['my-itineraries', user.id] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.myItineraries(user.id) })
       showToast('Đã lưu lịch trình thành công.', 'success')
       if (isDraftRoute && redirectOnNew) {
         navigate(`/trips/${saved.id}`, {
@@ -603,36 +608,8 @@ export function TripDetailPage() {
             onSend={sendChatMessage}
             onReset={handleResetChat}
             onClose={() => setChatOpen(false)}
-            emptyGuide={
-              <div className="rounded-2xl border border-[#D7E3EE] bg-[#EAF0F6]/70 p-3.5 text-xs leading-5 text-slate-700">
-                <p className="text-sm font-semibold text-[#1E3A5F]">
-                  Mô tả chuyến đi bạn muốn lập
-                </p>
-                <p className="mt-1 text-slate-600">
-                  Để AI xếp lịch sát nhất, bạn nên cho biết:
-                </p>
-                <ul className="mt-1.5 list-disc space-y-1 pl-4 text-slate-700">
-                  <li>
-                    <strong>Điểm đến:</strong> thành phố muốn đi (vd: Đà Nẵng, Huế, Đà Lạt)
-                  </li>
-                  <li>
-                    <strong>Thời gian:</strong> số ngày (1–14 ngày) và ngày khởi hành
-                  </li>
-                  <li>
-                    <strong>Số người &amp; sở thích:</strong> đi mấy người, ưu tiên biển, ẩm thực hay văn hóa
-                  </li>
-                </ul>
-                <p className="mt-2 border-t border-[#D7E3EE] pt-2 text-[11px] text-slate-600">
-                  Sau khi có lịch, bạn có thể nhắn để thêm/bớt/đổi điểm, chỉnh khung giờ từng ngày hoặc gõ{' '}
-                  <strong>Hoàn tác thay đổi vừa rồi</strong>.
-                </p>
-              </div>
-            }
-            footerNote={
-              <p className="text-[11px] text-slate-500">
-                Thay đổi từ AI chỉ áp dụng lên bản nháp hiện tại, không tự lưu cho đến khi bạn bấm <strong>Lưu</strong>.
-              </p>
-            }
+            emptyGuide={<TripChatEmptyGuide />}
+            footerNote={<TripChatFooterNote />}
           />
         </div>
 
@@ -644,21 +621,23 @@ export function TripDetailPage() {
             ' relative min-h-[560px] min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm lg:h-full lg:min-h-0'
           }
         >
-          <ItineraryMap
-            city={trip.city}
-            stops={stops}
-            activeDay={activeDayKey}
-            activeStopId={activeStopId}
-            selectedPlaceId={selectedPlaceId}
-            selectedPlace={selectedPlace.data}
-            selectedPlaceLoading={selectedPlace.isFetching}
-            selectedPlaceError={selectedPlace.error ? errorMessage(selectedPlace.error) : undefined}
-            onMapClick={handleMapClick}
-            onChoosePlaceId={selectPlaceById}
-            onSelectStop={selectStop}
-            onAddSelectedPlace={place => openStopForm(activeDayKey, place)}
-            onCloseSelectedPlace={() => setSelectedPlaceId(undefined)}
-          />
+          <AppErrorBoundary compact title="Không thể hiển thị bản đồ lịch trình">
+            <ItineraryMap
+              city={trip.city}
+              stops={stops}
+              activeDay={activeDayKey}
+              activeStopId={activeStopId}
+              selectedPlaceId={selectedPlaceId}
+              selectedPlace={selectedPlace.data}
+              selectedPlaceLoading={selectedPlace.isFetching}
+              selectedPlaceError={selectedPlace.error ? errorMessage(selectedPlace.error) : undefined}
+              onMapClick={handleMapClick}
+              onChoosePlaceId={selectPlaceById}
+              onSelectStop={selectStop}
+              onAddSelectedPlace={place => openStopForm(activeDayKey, place)}
+              onCloseSelectedPlace={() => setSelectedPlaceId(undefined)}
+            />
+          </AppErrorBoundary>
         </section>
 
         {/* Cột phải: Khay lịch trình (luôn ở bên phải để không nhảy layout) */}
@@ -718,169 +697,46 @@ export function TripDetailPage() {
         </button>
       )}
 
-      {/* Dialog xóa điểm dừng / hoạt động trên bản nháp */}
-      <Dialog
+      <ConfirmDialog
         open={Boolean(deleteTarget)}
-        onOpenChange={open => !open && setDeleteTarget(null)}
-      >
-        <DialogContent
-          title="Xác nhận xóa khỏi bản nháp"
-          description={`Bạn có chắc muốn xóa ${deleteTarget?.kind === 'stop' ? 'điểm dừng' : 'hoạt động'} này khỏi bản nháp?`}
-        >
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
-              Hủy
-            </Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                if (!deleteTarget) return
-                if (deleteTarget.kind === 'stop') {
-                  deleteStopFromDraft(deleteTarget.id)
-                  setActiveStopId(undefined)
-                } else {
-                  deleteActivityFromDraft(deleteTarget.id)
-                }
-                setDeleteTarget(null)
-                showToast('Đã xóa khỏi bản nháp.', 'success')
-              }}
-            >
-              Xóa
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Dialog sửa nhanh thông tin chuyến đi ngay trên bản nháp */}
-      <Dialog open={Boolean(metaForm)} onOpenChange={open => !open && setMetaForm(null)}>
-        <DialogContent
-          title="Sửa thông tin chuyến đi"
-          description="Thay đổi chỉ áp dụng cho bản nháp cho đến khi bạn bấm Lưu."
-        >
-          {metaForm && (
-            <form
-              className="grid gap-3"
-              onSubmit={event => {
-                event.preventDefault()
-                handleSaveMeta()
-              }}
-            >
-              <FormField label="Tên chuyến đi">
-                <input
-                  required
-                  value={metaForm.name}
-                  onChange={e => setMetaForm({ ...metaForm, name: e.target.value })}
-                />
-              </FormField>
-              <div className="grid grid-cols-2 gap-3">
-                <FormField label="Bắt đầu">
-                  <input
-                    type="date"
-                    required
-                    value={metaForm.startDate}
-                    onChange={e => setMetaForm({ ...metaForm, startDate: e.target.value })}
-                  />
-                </FormField>
-                <FormField label="Kết thúc">
-                  <input
-                    type="date"
-                    required
-                    min={metaForm.startDate}
-                    value={metaForm.endDate}
-                    onChange={e => setMetaForm({ ...metaForm, endDate: e.target.value })}
-                  />
-                </FormField>
-                <FormField label="Người lớn">
-                  <input
-                    type="number"
-                    min="1"
-                    max="100"
-                    value={metaForm.adults}
-                    onChange={e => setMetaForm({ ...metaForm, adults: Number(e.target.value) })}
-                  />
-                </FormField>
-                <FormField label="Trẻ em">
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    value={metaForm.children}
-                    onChange={e => setMetaForm({ ...metaForm, children: Number(e.target.value) })}
-                  />
-                </FormField>
-              </div>
-              <FormField label="Ngân sách (VND)">
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={metaForm.budget}
-                  onChange={e => setMetaForm({ ...metaForm, budget: Number(e.target.value) })}
-                />
-              </FormField>
-              <FormField label="Ghi chú">
-                <textarea
-                  value={metaForm.note}
-                  onChange={e => setMetaForm({ ...metaForm, note: e.target.value })}
-                />
-              </FormField>
-              <div className="mt-2 flex justify-end gap-2">
-                <Button type="button" variant="secondary" onClick={() => setMetaForm(null)}>
-                  Hủy
-                </Button>
-                <Button type="submit">Áp dụng vào bản nháp</Button>
-              </div>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Alert Dialog chặn rời trang khi còn thay đổi chưa lưu */}
-      <Dialog
-        open={exitBlocker.state === 'blocked'}
-        onOpenChange={open => {
-          if (!open) exitBlocker.reset()
+        onOpenChange={open => { if (!open) setDeleteTarget(null) }}
+        title="Xác nhận xóa khỏi bản nháp"
+        description={`Bạn có chắc muốn xóa ${deleteTarget?.kind === 'stop' ? 'điểm dừng' : 'hoạt động'} này khỏi bản nháp?`}
+        confirmLabel="Xóa"
+        onConfirm={() => {
+          if (!deleteTarget) return
+          if (deleteTarget.kind === 'stop') {
+            deleteStopFromDraft(deleteTarget.id)
+            setActiveStopId(undefined)
+          } else {
+            deleteActivityFromDraft(deleteTarget.id)
+          }
+          setDeleteTarget(null)
+          showToast('Đã xóa khỏi bản nháp.', 'success')
         }}
-      >
-        <DialogContent
-          title="Bạn có thay đổi chưa lưu"
-          description="Lịch trình hiện đang ở chế độ bản nháp. Bạn muốn lưu lại hay hủy bỏ các thay đổi trước khi rời khỏi trang?"
-        >
-          <div className="mt-2 flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={savingPlan}
-              onClick={() => exitBlocker.reset()}
-            >
-              Ở lại chỉnh sửa
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              disabled={savingPlan}
-              onClick={() => {
-                clearDraft()
-                exitBlocker.proceed()
-              }}
-            >
-              Hủy thay đổi & thoát
-            </Button>
-            <Button
-              type="button"
-              disabled={savingPlan}
-              className="bg-[#1E3A5F] hover:bg-[#294E7B]"
-              onClick={async () => {
-                const saved = await handleSavePlan(false)
-                if (saved) exitBlocker.proceed()
-                else exitBlocker.reset()
-              }}
-            >
-              {savingPlan ? 'Đang lưu...' : 'Lưu & thoát'}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      />
+
+      <TripMetaDialog
+        value={metaForm}
+        onChange={setMetaForm}
+        onSave={handleSaveMeta}
+        onClose={() => setMetaForm(null)}
+      />
+
+      <TripExitGuardDialog
+        open={exitBlocker.state === 'blocked'}
+        saving={savingPlan}
+        onStay={() => exitBlocker.reset()}
+        onDiscardAndExit={() => {
+          clearDraft()
+          exitBlocker.proceed()
+        }}
+        onSaveAndExit={async () => {
+          const saved = await handleSavePlan(false)
+          if (saved) exitBlocker.proceed()
+          else exitBlocker.reset()
+        }}
+      />
     </div>
   )
 }

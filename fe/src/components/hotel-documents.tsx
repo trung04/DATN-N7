@@ -1,12 +1,15 @@
 import { DateField } from '@/components/ui/date-input'
 import { PaginatedList } from '@/components/paginated-list'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Pencil, Trash2, Upload, X } from 'lucide-react'
 import { Card, Feedback, FormField } from '@/components/common'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { DialogList } from '@/components/ui/dialog-sections'
+import { LocalFilePreview } from '@/components/shared/local-file-preview'
+import { IMAGE_ACCEPT, validateImageFiles } from '@/lib/file-validation'
 import { HotelDocumentImages } from './hotel-document-images'
 import { api, apiAssetUrl } from '@/services/api/client'
 import { day, errorMessage } from '@/lib/utils'
@@ -14,16 +17,6 @@ import type { HotelDocumentType, HotelDocumentUploadInput, PartnerHotel, Partner
 
 const labels: Record<HotelDocumentType, string> = { BUSINESS_LICENSE: 'Giấy phép kinh doanh', HOTEL_LICENSE: 'Giấy phép hoạt động khách sạn', OWNERSHIP_DOCUMENT: 'Giấy tờ sở hữu', TAX_DOCUMENT: 'Chứng từ thuế', OTHER: 'Khác' }
 const initial: HotelDocumentUploadInput = { documentType: 'BUSINESS_LICENSE', documentNumber: '', issuedAt: '', expiresAt: '' }
-
-function FilePreview({ file, index, compact }: { file: File; index: number; compact: boolean }) {
-  const image = useRef<HTMLImageElement>(null)
-  useEffect(() => {
-    const url = URL.createObjectURL(file)
-    if (image.current) image.current.src = url
-    return () => URL.revokeObjectURL(url)
-  }, [file])
-  return <img ref={image} alt={`Ảnh mới ${index + 1}: ${file.name}`} className={`w-full bg-slate-50 object-contain ${compact ? 'h-12' : 'aspect-[4/3]'}`} />
-}
 
 export function HotelDocuments({ hotel, compact = false, onBusyChange }: { hotel: PartnerHotel; compact?: boolean; onBusyChange?: (busy: boolean) => void }) {
   const queryClient = useQueryClient()
@@ -51,8 +44,13 @@ export function HotelDocuments({ hotel, compact = false, onBusyChange }: { hotel
   }
   const selectFiles = (selected: File[]) => {
     setError(''); setMessage('')
-    if (selected.length > 3 || selected.some(file => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || !file.size || file.size > 5 * 1024 * 1024)) {
-      setError('Chọn tối đa 3 ảnh JPEG, PNG hoặc WebP, mỗi ảnh tối đa 5 MiB.'); setFiles([]); if (input.current) input.current.value = ''; return
+    const validationError = validateImageFiles(selected, {
+      maxFiles: 3,
+      maxFilesMessage: 'Chọn tối đa 3 ảnh JPEG, PNG hoặc WebP, mỗi ảnh tối đa 5 MiB.',
+      invalidFileMessage: 'Chọn tối đa 3 ảnh JPEG, PNG hoặc WebP, mỗi ảnh tối đa 5 MiB.',
+    })
+    if (validationError) {
+      setError(validationError); setFiles([]); if (input.current) input.current.value = ''; return
     }
     setFiles(selected)
   }
@@ -89,12 +87,12 @@ export function HotelDocuments({ hotel, compact = false, onBusyChange }: { hotel
       <div className="col-span-full min-w-0">
           <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-slate-300 px-3 text-sm font-medium text-[#1E3A5F] focus-within:ring-2">
             Chọn ảnh giấy tờ
-            <input ref={input} aria-label="Ảnh giấy tờ" className="sr-only" type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={event => selectFiles(Array.from(event.target.files ?? []))} />
+            <input ref={input} aria-label="Ảnh giấy tờ" className="sr-only" type="file" multiple accept={IMAGE_ACCEPT} onChange={event => selectFiles(Array.from(event.target.files ?? []))} />
           </label>
           <p className="mt-1 text-xs text-slate-600">{editing ? 'Chọn ảnh mới để thay bộ ảnh hiện tại.' : '1–3 ảnh JPEG, PNG hoặc WebP, tối đa 5 MiB mỗi ảnh.'}</p>
       </div>
     </fieldset>
-    {files.length > 0 && <div className={`grid gap-2 ${compact ? 'grid-cols-3' : 'grid-cols-1 sm:grid-cols-3'}`}>{files.map((file, index) => <figure key={`${file.name}-${index}`} className="min-w-0 overflow-hidden rounded-lg border border-slate-200"><FilePreview file={file} index={index} compact={compact} /><figcaption className="flex items-center justify-between gap-1 p-1"><span className="truncate text-xs" title={file.name}>{file.name}</span><button type="button" className="shrink-0 rounded p-1 text-slate-700 hover:bg-slate-100" disabled={busy} aria-label={`Bỏ ảnh ${index + 1}`} onClick={() => { setFiles(current => current.filter((_, i) => i !== index)); if (input.current) input.current.value = '' }}><X size={15} /></button></figcaption></figure>)}</div>}
+    {files.length > 0 && <div className={`grid gap-2 ${compact ? 'grid-cols-3' : 'grid-cols-1 sm:grid-cols-3'}`}>{files.map((file, index) => <figure key={`${file.name}-${index}`} className="min-w-0 overflow-hidden rounded-lg border border-slate-200"><LocalFilePreview file={file} alt={`Ảnh mới ${index + 1}: ${file.name}`} className={`w-full bg-slate-50 object-contain ${compact ? 'h-12' : 'aspect-[4/3]'}`} /><figcaption className="flex items-center justify-between gap-1 p-1"><span className="truncate text-xs" title={file.name}>{file.name}</span><button type="button" className="shrink-0 rounded p-1 text-slate-700 hover:bg-slate-100" disabled={busy} aria-label={`Bỏ ảnh ${index + 1}`} onClick={() => { setFiles(current => current.filter((_, i) => i !== index)); if (input.current) input.current.value = '' }}><X size={15} /></button></figcaption></figure>)}</div>}
     {compact && <Feedback message={error} kind="error" />}
     <div className="flex flex-wrap gap-2"><Button disabled={busy}><Upload size={16} />{busy ? 'Đang lưu…' : editing ? 'Lưu giấy tờ' : 'Tải ảnh và thêm giấy tờ'}</Button>{editing && !compact && <Button type="button" disabled={busy} variant="secondary" onClick={() => { reset(); setError('') }}>Hủy sửa</Button>}</div>
   </form>
@@ -125,8 +123,17 @@ export function HotelDocuments({ hotel, compact = false, onBusyChange }: { hotel
     </article>)}</div>}</PaginatedList> : <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-500">Chưa có giấy tờ được khai báo.</p>}
     {editable ? editor : <p className="mt-4 text-sm text-slate-500">Chỉ có thể sửa giấy tờ khi hồ sơ là bản nháp hoặc bị từ chối.</p>}
     </>}
-    <Dialog open={Boolean(deleting)} onOpenChange={open => { if (!open && !busy) setDeleting(null) }}><DialogContent title="Xóa giấy tờ?" description={deleting ? `${labels[deleting.documentType]} · ${deleting.documentNumber}` : undefined}>
-      <p className="text-sm text-slate-600">Giấy tờ và các ảnh đính kèm sẽ được xóa.</p><Feedback message={error} kind="error" /><div className="mt-4 flex justify-end gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={() => setDeleting(null)}>Hủy</Button><Button type="button" variant="danger" disabled={busy} onClick={() => void remove()}>Xác nhận xóa</Button></div>
-    </DialogContent></Dialog>
+    <ConfirmDialog
+      open={Boolean(deleting)}
+      onOpenChange={open => { if (!open) setDeleting(null) }}
+      title="Xóa giấy tờ?"
+      description={deleting ? `${labels[deleting.documentType]} · ${deleting.documentNumber}` : undefined}
+      error={error}
+      loading={busy}
+      confirmLabel="Xác nhận xóa"
+      onConfirm={remove}
+    >
+      <p className="text-sm text-slate-600">Giấy tờ và các ảnh đính kèm sẽ được xóa.</p>
+    </ConfirmDialog>
   </Card>
 }

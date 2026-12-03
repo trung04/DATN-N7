@@ -3,11 +3,11 @@ import type { MapPlacePage, MapPlaceQuery, PlaceReviewsResponse, PlaceTaxonomy, 
 import type { HotelDocumentUploadInput } from '@/types/domain'
 import type { AutomaticSettlementCadence, AutomaticSettlementPreview, AutomaticSettlementSchedule, AutomaticSettlementScheduleInput, BookingSettings, PlatformSettingSection, PlatformSettingValue } from '@/types/domain'
 import type { BankOption } from '@/types/domain'
-import axios, { AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
 import { DomainError } from '@/lib/errors'
-import { localizedErrorMessage } from '@/lib/error-messages'
 import { hasValidCoordinates } from '@/lib/coordinates'
 import { fetchAllPages } from '@/lib/pagination'
+import { aiRequestTimeoutMs, apiAssetUrl, apiBaseURL as baseURL, request } from './http'
+export { apiAssetUrl }
 import type { HotelLocationResult } from '@/lib/hotel-location-search'
 import type { RoomImage, AdminHotelReviewCommand, AdminHotelReviewHistory, AdminPlace, AdminUser, AdminUserPage, AdminUserQuery, AmenityOption, Booking, BookingInput, BookingListQuery, CancellationPolicy, CancellationPolicyInput, CancellationPolicySchedule, CancellationPolicySnapshot, CreateAdminUserInput, Destination, Hotel, HotelOwnerPage, HotelOwnerProfile, Itinerary, ManagedBooking, ManagedRoom, ManagedRoomInput, ManagedRoomPage, Notification, PartnerHotel, PartnerHotelDocumentInput, PartnerHotelInput, PartnerHotelPage, PartnerHotelQuery, Payment, PlaceAdminListItem, PlaceAdminRequest, PlaceCatalogOptions, PlannerResult, Refund, ReportQuery, ReportSummary, ReportTimeseries, Review, ReviewManagementQuery, ReviewModerationAction, ReviewModerationHistory, ReviewSummary, Role, RoomType, RoomGuestPolicy, RoomGuestPolicyInput, SaveItineraryPlanInput, SettlementBatch, SettlementStatus, Stopover, TravelActivity, TravelChatResponse, TravelPreference, TravelRecommendation, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
 import type { MockRepository } from '../mock/logic'
@@ -200,48 +200,6 @@ export function mapBackendUser(user: BackendUser): User {
     ...(user.dateOfBirth !== undefined ? { dateOfBirth: user.dateOfBirth } : {}),
     ...(user.gender !== undefined ? { gender: user.gender } : {}),
     ...(user.bio !== undefined ? { bio: user.bio } : {}),
-  }
-}
-
-const baseURL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
-const aiRequestTimeoutMs = 120000
-export function apiAssetUrl(path: string): string {
-  return new URL(path, new URL(baseURL, window.location.origin)).href
-}
-const client = axios.create({ baseURL, withCredentials: true, timeout: 15000, headers: { 'Content-Type': 'application/json' } })
-const sessionClient = axios.create({ baseURL, withCredentials: true, timeout: 15000, headers: { 'Content-Type': 'application/json' } })
-
-type RetriableRequest = InternalAxiosRequestConfig & { _sessionRetry?: boolean }
-let refreshRequest: Promise<void> | null = null
-
-client.interceptors.response.use(undefined, async (error: AxiosError) => {
-  const config = error.config as RetriableRequest | undefined
-  const path = config?.url ?? ''
-  const canRefresh = error.response?.status === 401 && config && !config._sessionRetry
-    && !['/auth/login', '/auth/refresh', '/auth/logout'].some(route => path.endsWith(route))
-  if (!canRefresh) throw error
-
-  config._sessionRetry = true
-  refreshRequest ??= sessionClient.post<void>('/auth/refresh').then(() => undefined).finally(() => { refreshRequest = null })
-  try {
-    await refreshRequest
-    return await client.request(config)
-  } catch {
-    if (typeof window !== 'undefined') window.dispatchEvent(new Event('smarttravel:unauthorized'))
-    throw error
-  }
-})
-
-async function request<T>(config: AxiosRequestConfig): Promise<T> {
-  if (!baseURL) throw new DomainError('CONFIG', 'Chưa cấu hình VITE_API_BASE_URL cho chế độ API.')
-  try { return (await client.request<T>(config)).data }
-  catch (error) {
-    if (error instanceof AxiosError) {
-      const response = error.response?.data as { detail?: unknown; message?: unknown; code?: string } | undefined
-      const status = error.response?.status ?? 0
-      throw new DomainError(response?.code ?? 'HTTP_ERROR', localizedErrorMessage(response?.detail ?? response?.message, response?.code, status), status)
-    }
-    throw error
   }
 }
 
