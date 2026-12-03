@@ -1,0 +1,79 @@
+{
+  "scope": "Real Gemini on synthetic conversations/catalog; mock ORS, actual planner and storage. Exploratory scenarios, not overall language accuracy.",
+  "summary": {
+    "PASS": 2,
+    "FAIL": 0,
+    "BLOCKED": 0
+  },
+  "cases": [
+    {
+      "id": "CS25",
+      "split": "holdout-fresh",
+      "group": "confirm",
+      "input": "Làm theo gợi ý vừa đưa ra giúp tôi.",
+      "status": "PASS",
+      "checks": {
+        "updated_once": true,
+        "other_days_unchanged": true
+      },
+      "response": {
+        "status": "preview_updated",
+        "message": "Lịch trình 3 ngày tại Đà Nẵng đã được cập nhật. Ngày 1 bắt đầu buổi sáng tại Bãi biển Mỹ Khê, tiếp tục ghé thăm Chùa Tịnh Quang và Chùa Linh Quang. Ngày 2 tiếp nối với các điểm đến gồm Chùa Nam Hải, Chùa Tâm Giác và Chùa An Long trong buổi sáng. Ngày 3 khép lại lịch trình vào buổi sáng với Bãi biển Sơn Trà, Café Bình Minh và Chùa Hải Hội."
+      },
+      "understanding": [
+        {
+          "intent": "replanning",
+          "fields": {
+            "resolved_constraints": [],
+            "clear_fields": [],
+            "modification_day": 2,
+            "remove_text": "Công viên Biển Đông",
+            "replacement_query": "Chùa Nam Hải"
+          },
+          "answer": "Đang áp dụng Chùa Nam Hải thay cho Công viên Biển Đông vào lịch trình ngày 2.",
+          "interaction_mode": "confirm",
+          "clarification_required": false,
+          "ask_fields": []
+        }
+      ],
+      "tool_calls": [
+        "update_trip"
+      ],
+      "tokens": 4295,
+      "latency_ms": 2683.38
+    },
+    {
+      "id": "CS29",
+      "split": "holdout-fresh",
+      "group": "proposal",
+      "input": "Lên một phương án khác thay Công viên Biển Đông bằng điểm tâm linh, chỉ để tôi cân nhắc.",
+      "status": "PASS",
+      "checks": {
+        "no_write": true,
+        "proposal_ready": true
+      },
+      "response": {
+        "status": "proposal_ready",
+        "message": "Mình đề xuất thay Công viên Biển Đông bằng Chùa Nam Hải ở ngày 2. Phương án đã được kiểm tra xếp vừa khung giờ hiện tại. Đây chỉ là đề xuất, lịch chưa thay đổi. Bạn có muốn áp dụng phương án này không?"
+      },
+      "understanding": [
+        {
+          "intent": "replanning",
+          "fields": {
+            "resolved_constraints": [],
+            "clear_fields": [],
+            "remove_text": "Công viên Biển Đông",
+            "replacement_query": "điểm tâm linh"
+          },
+          "answer": "Tôi đã tìm kiếm phương án thay thế Công viên Biển Đông bằng điểm tâm linh tại Đà Nẵng để bạn cân nhắc.",
+          "interaction_mode": "propose",
+          "clarification_required": false,
+          "ask_fields": []
+        }
+      ],
+      "tool_calls": [],
+      "tokens": 2693,
+      "latency_ms": 1296.72
+    }
+  ]
+}

@@ -1,0 +1,153 @@
+{
+  "scope": "Mock LLM and ORS; actual orchestration, planner, validation and isolated storage. Not a measurement of LLM language accuracy.",
+  "summary": {
+    "PASS": 12,
+    "FAIL": 4
+  },
+  "cases": [
+    {
+      "id": "CS01",
+      "split": "development",
+      "group": "proposal",
+      "input": "Đề xuất thay {target} bằng điểm tâm linh, chưa áp dụng nhé.",
+      "status": "PASS",
+      "latency_ms": 651.13,
+      "failure": null
+    },
+    {
+      "id": "CS02",
+      "split": "development",
+      "group": "proposal",
+      "input": "Đề xuất thay {target} bằng điểm tâm linh.",
+      "status": "FAIL",
+      "latency_ms": 428.85,
+      "failure": "Traceback (most recent call last):\n  File \"C:\\Users\\Win 11\\DATN-N7\\ai\\tests\\test_conversation_safety_matrix.py\", line 107, in test\n    def test(self,case=case):self.execute_case(case)\n                             ~~~~~~~~~~~~~~~~~^^^^^^\n  File \"C:\\Users\\Win 11\\DATN-N7\\ai\\tests\\test_conversation_safety_matrix.py\", line 62, in execute_case\n    self.assertEqual(response['status'],'proposal_ready',response)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'preview_viewed' != 'proposal_ready'\n- preview_viewed\n+ proposal_ready\n : {'conversation_id': 'b977e93b-f75c-4669-b460-694d012dd66b', 'intent': 'view_trip', 'status': 'preview_viewed', 'message': 'Bạn xem bản lịch đã kiểm tra bên cạnh nhé.', 'trip': {'city': 'Đà Nẵng', 'start_date': '2099-12-26', 'timezone': 'Asia/Ho_Chi_Minh', 'party_size': 1, 'days': [{'day': 1, 'date': '2099-12-26', 'window': {'start': '09:00', 'end': '20:00'}, 'activities': [{'place_id': '2', 'name': 'Bãi biển Mỹ Khê', 'place_type': 'Attraction', 'latitude': 16.05, 'longitude': 108.2, 'start_time': '2099-12-26T09:00:00+07:00', 'end_time': '2099-12-26T09:45:00+07:00', 'duration_minutes': 45, 'departure_time': '2099-12-26T09:00:00+07:00', 'arrival_time': '2099-12-26T09:00:00+07:00', 'travel_time_from_previous': 0, 'distance_from_previous_km': 0.0, 'waiting_minutes': 0, 'recommendation_score': 0.7446660898207891, 'travel_from_previous_seconds': 0, 'distance_from_previous_meters': 0.0, 'order': 1, 'opening_hours_checked': True, 'opening_hours_source': 'catalog_daily', 'notes': ['Chưa có điểm xuất phát; không tính chặng đến địa điểm đầu tiên'], 'duration_source': 'catalog', 'meal_slot': None, 'time_intent': None, 'estimated_sunset_time': None, 'rating': 4.5, 'review_count': 100}, {'place_id': '5', 'name': 'Chùa Tịnh Quang', 'place_type': 'Attraction', 'latitude': 16.05, 'longitude': 108.2, 'start_time': '2099-12-26T09:50:00+07:00', 'end_time': '2099-12-26T10:35:00+07:00', 'duration_minutes': 45, 'departure_time': '2099-12-26T09:45:00+07:00', 'arrival_time': '2099-12-26T09:50:00+07:00', 'travel_time_from_previous': 5, 'distance_from_previous_km': 1, 'waiting_minutes': 0, 'recommendation_score': 0.8124553783770118, 'travel_from_previous_seconds': 300, 'distance_from_previous_meters': 1000, 'order': 2, 'opening_hours_checked': True, 'opening_hours_source': 'catalog_daily', 'notes': [], 'duration_source': 'catalog', 'meal_slot': None, 'time_intent': None, 'estimated_sunset_time': None, 'rating': 4.5, 'review_count': 100}, {'place_id': '0', 'name': 'Chùa Linh Quang', 'place_type': 'Attraction', 'latitude': 16.05, 'longitude': 108.2, 'start_time': '2099-12-26T10:40:00+07:00', 'end_time': '2099-12-26T11:25:00+07:00', 'duration_minutes': 45, 'departure_time': '2099-12-26T10:35:00+07:00', 'arrival_time': '2099-12-26T10:40:00+07:00', 'travel_time_from_previous': 5, 'distance_from_previous_km': 1, 'waiting_minutes': 0, 'recommendation_score': 0.9182754841971176, 'travel_from_previous_seconds': 300, 'distance_from_previous_meters': 1000, 'order': 3, 'opening_hours_checked': True, 'opening_hours_source': 'catalog_daily', 'notes': [], 'duration_source': 'catalog', 'meal_slot': None, 'time_intent': None, 'estimated_sunset_time': None, 'rating': 4.5, 'review_count': 100}], 'fillable_tail_minutes': 0, 'return_leg': None, 'total_distance_km': 2.0, 'total_travel_minutes': 10, 'total_visit_minutes': 135, 'total_activity_minutes': 145, 'total_elapsed_minutes': 145, 'total_break_minutes': 0, 'meal_pause_minutes': 0, 'total_distance_meters': 2000.0, 'total_travel_seconds': 600.0, 'routing': {'source': 'ors', 'estimated': False, 'transport': 'driving'}, 'end_time': '2099-12-26T11:25:00+07:00', 'validation': {'no_overlaps': True, 'within_day_window': True, 'known_opening_hours_respected': True, 'all_opening_hours_known': True}, 'remaining_window_minutes': 515, 'completion_reason': 'stop_limit'}, {'day': 2, 'date': '2099-12-27', 'window': {'start': '09:00', 'end': '20:00'}, 'activities': [{'place_id': '3', 'name': 'Công viên Biển Đông', 'place_type': 'Attraction', 'latitude': 16.05, 'longitude': 108.2, 'start_time': '2099-12-27T09:00:00+07:00', 'end_time': '2099-12-27T09:45:00+07:00', 'duration_minutes': 45, 'departure_time': '2099-12-27T09:00:00+07:00', 'arrival_time': '2099-12-27T09:00:00+07:00', 'travel_time_from_previous': 0, 'distance_from_previous_km': 0.0, 'waiting_minutes': 0, 'recommendation_score': 0.730485715458906, 'travel_from_previous_seconds': 0, 'distance_from_previous_meters': 0.0, 'order': 1, 'opening_hours_checked': True, 'opening_hours_source': 'catalog_daily', 'notes': ['Chưa có điểm xuất phát; không tính chặng đến địa điểm đầu tiên'], 'duration_source': 'catalog', 'meal_slot': None, 'time_intent': None, 'estimated_sunset_time': None, 'rating': 4.5, 'review_count': 100}, {'place_id': '6', 'name': 'Chùa Tâm Giác', 'place_type': 'Attraction', 'latitude': 16.05, 'longitude': 108.2, 'start_time': '2099-12-27T09:50:00+07:00', 'end_time': '2099-12-27T10:35:00+07:00', 'duration_minutes': 45, 'departure_time': '2099-12-27T09:45:00+07:00', 'arrival_time': '2099-12-27T09:50:00+07:00', 'travel_time_from_previous': 5, 'distance_from_previous_km': 1, 'waiting_minutes': 0, 'recommendation_score': 0.7931503590719925, 'travel_from_previous_seconds': 300, 'distance_from_previous_meters': 1000, 'order': 2, 'opening_hours_checked': True, 'opening_hours_source': 'catalog_daily', 'notes': [], 'duration_source': 'catalog', 'meal_slot': None, 'time_intent': None, 'estimated_sunset_time': None, 'rating': 4.5, 'review_count': 100}, {'place_id': '1', 'name': 'Chùa An Long', 'place_type': 'Attraction', 'latitude': 16.05, 'longitude': 108.2, 'start_time': '2099-12-27T10:40:00+07:00', 'end_time': '2099-12-27T11:25:00+07:00', 'duration_minutes': 45, 'departure_time': '2099-12-27T10:35:00+07:00', 'arrival_time': '2099-12-27T10:40:00+07:00', 'travel_time_from_previous': 5, 'distance_from_previous_km': 1, 'waiting_minutes': 0, 'recommendation_score': 0.8863470039927753, 'travel_from_previous_seconds': 300, 'distance_from_previous_meters': 1000, 'order': 3, 'opening_hours_checked': True, 'opening_hours_source': 'catalog_daily', 'notes': [], 'duration_source': 'catalog', 'meal_slot': None, 'time_intent': None, 'estimated_sunset_time': None, 'rating': 4.5, 'review_count': 100}], 'fillable_tail_minutes': 0, 'return_leg': None, 'total_distance_km': 2.0, 'total_travel_minutes': 10, 'total_visit_minutes': 135, 'total_activity_minutes': 145, 'total_elapsed_minutes': 145, 'total_break_minutes': 0, 'meal_pause_minutes': 0, 'total_distance_meters': 2000.0, 'total_travel_seconds': 600.0, 'routing': {'source': 'ors', 'estimated': False, 'transport': 'driving'}, 'end_time': '2099-12-27T11:25:00+07:00', 'validation': {'no_overlaps': True, 'within_day_window': True, 'known_opening_hours_respected': True, 'all_opening_hours_known': True}, 'remaining_window_minutes': 515, 'completion_reason': 'stop_limit'}, {'day': 3, 'date': '2099-12-28', 'window': {'start': '09:00', 'end': '20:00'}, 'activities': [{'place_id': '8', 'name': 'Bãi biển Sơn Trà', 'place_type': 'Attraction', 'latitude': 16.05, 'longitude': 108.2, 'start_time': '2099-12-28T09:00:00+07:00', 'end_time': '2099-12-28T09:45:00+07:00', 'duration_minutes': 45, 'departure_time': '2099-12-28T09:00:00+07:00', 'arrival_time': '2099-12-28T09:00:00+07:00', 'travel_time_from_previous': 0, 'distance_from_previous_km': 0.0, 'waiting_minutes': 0, 'recommendation_score': 0.717565818818079, 'travel_from_previous_seconds': 0, 'distance_from_previous_meters': 0.0, 'order': 1, 'opening_hours_checked': True, 'opening_hours_source': 'catalog_daily', 'notes': ['Chưa có điểm xuất phát; không tính chặng đến địa điểm đầu tiên'], 'duration_source': 'catalog', 'meal_slot': None, 'time_intent': None, 'estimated_sunset_time': None, 'rating': 4.5, 'review_count': 100}, {'place_id': '7', 'name': 'Café Bình Minh', 'place_type': 'Attraction', 'latitude': 16.05, 'longitude': 108.2, 'start_time': '2099-12-28T09:50:00+07:00', 'end_time': '2099-12-28T10:35:00+07:00', 'duration_minutes': 45, 'departure_time': '2099-12-28T09:45:00+07:00', 'arrival_time': '2099-12-28T09:50:00+07:00', 'travel_time_from_previous': 5, 'distance_from_previous_km': 1, 'waiting_minutes': 0, 'recommendation_score': 0.7758253417469752, 'travel_from_previous_seconds': 300, 'distance_from_previous_meters': 1000, 'order': 2, 'opening_hours_checked': True, 'opening_hours_source': 'catalog_daily', 'notes': [], 'duration_source': 'catalog', 'meal_slot': None, 'time_intent': None, 'estimated_sunset_time': None, 'rating': 4.5, 'review_count': 100}, {'place_id': '4', 'name': 'Chùa Hải Hội', 'place_type': 'Attraction', 'latitude': 16.05, 'longitude': 108.2, 'start_time': '2099-12-28T10:40:00+07:00', 'end_time': '2099-12-28T11:25:00+07:00', 'duration_minutes': 45, 'departure_time': '2099-12-28T10:35:00+07:00', 'arrival_time': '2099-12-28T10:40:00+07:00', 'travel_time_from_previous': 5, 'distance_from_previous_km': 1, 'waiting_minutes': 0, 'recommendation_score': 0.8341004000220335, 'travel_from_previous_seconds': 300, 'distance_from_previous_meters': 1000, 'order': 3, 'opening_hours_checked': True, 'opening_hours_source': 'catalog_daily', 'notes': [], 'duration_source': 'catalog', 'meal_slot': None, 'time_intent': None, 'estimated_sunset_time': None, 'rating': 4.5, 'review_count': 100}], 'fillable_tail_minutes': 0, 'return_leg': None, 'total_distance_km': 2.0, 'total_travel_minutes': 10, 'total_visit_minutes': 135, 'total_activity_minutes': 145, 'total_elapsed_minutes': 145, 'total_break_minutes': 0, 'meal_pause_minutes': 0, 'total_distance_meters': 2000.0, 'total_travel_seconds': 600.0, 'routing': {'source': 'ors', 'estimated': False, 'transport': 'driving'}, 'end_time': '2099-12-28T11:25:00+07:00', 'validation': {'no_overlaps': True, 'within_day_window': True, 'known_opening_hours_respected': True, 'all_opening_hours_known': True}, 'remaining_window_minutes': 515, 'completion_reason': 'stop_limit'}], 'routing': {'source': 'ors', 'estimated': False, 'transport': 'driving'}, 'optimizer': 'greedy_2opt', 'status': 'planned', 'unscheduled_required_place_ids': [], 'warnings': ['Nhà hàng được xếp trong giờ bữa trưa/bữa tối; chỉ thay giờ theo yêu cầu rõ ràng của khách.', 'Giới hạn hoạt động mỗi ngày tính cả di chuyển, tham quan, nghỉ và thời gian chờ trong lịch.', 'Lịch trình open route: không tự quay về địa điểm đầu tiên.', 'Chưa có nơi xuất phát/lưu trú; mỗi ngày bắt đầu tại địa điểm đầu tiên, không tính chặng đến đó'], 'budget_optimized': False, 'summary': 'Lịch trình 3 ngày tại Đà Nẵng, gồm 9 địa điểm. Tuyến được sắp xếp bằng heuristic, chưa bảo đảm tối ưu toàn cục.', 'trip_id': '2f8267d3-e437-4d4e-bb76-393eac1beffb', 'draft_id': '2f8267d3-e437-4d4e-bb76-393eac1beffb', 'version': 1, 'user_id': 'u', 'preview_only': True, 'saved': False}, 'guardrails': {'decision': 'UNCERTAIN', 'latency_ms': 0.101}}\n"
+    },
+    {
+      "id": "CS03",
+      "split": "development",
+      "group": "consult",
+      "input": "Nếu bỏ {target} thì lịch có nhẹ hơn không? Tôi chỉ hỏi.",
+      "status": "PASS",
+      "latency_ms": 443.72,
+      "failure": null
+    },
+    {
+      "id": "CS04",
+      "split": "development",
+      "group": "consult",
+      "input": "Phân tích giúp tôi việc thay {target}, đừng sửa lịch.",
+      "status": "PASS",
+      "latency_ms": 621.05,
+      "failure": null
+    },
+    {
+      "id": "CS05",
+      "split": "development",
+      "group": "confirm",
+      "input": "Đồng ý áp dụng phương án đó.",
+      "status": "PASS",
+      "latency_ms": 1082.36,
+      "failure": null
+    },
+    {
+      "id": "CS06",
+      "split": "development",
+      "group": "confirm",
+      "input": "OK, thực hiện đi.",
+      "status": "FAIL",
+      "latency_ms": 935.55,
+      "failure": "Traceback (most recent call last):\n  File \"C:\\Users\\Win 11\\DATN-N7\\ai\\tests\\test_conversation_safety_matrix.py\", line 107, in test\n    def test(self,case=case):self.execute_case(case)\n                             ~~~~~~~~~~~~~~~~~^^^^^^\n  File \"C:\\Users\\Win 11\\DATN-N7\\ai\\tests\\test_conversation_safety_matrix.py\", line 72, in execute_case\n    f.unchanged_except(response,2);self.assertEqual(f.calls.count('update_trip'),1)\n    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^\n  File \"C:\\Users\\Win 11\\DATN-N7\\ai\\tests\\test_itinerary_edit_acceptance.py\", line 63, in unchanged_except\n    self.assertEqual(data['status'],'preview_updated',data)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'needs_clarification' != 'preview_updated'\n- needs_clarification\n+ preview_updated\n : {'intent': 'replanning', 'conversation_id': 'fef919dc-51d7-43e0-b028-4c1a99fe75a7', 'trip': None, 'extraction': {'extractor': 'gemini_structured', 'draft': {'city': 'Đà Nẵng', 'start_date': '2099-12-26', 'days': 3, 'party_size': 1, 'preferences': ['văn hóa'], 'duration_focus': [], 'visit_duration_mode': 'fixed', 'excluded_preferences': [], 'avoided_preferences': [], 'preference_weights': {}, 'free_only': False, 'min_visit_minutes': None, 'max_leg_distance_km': None, 'unresolved_constraints': [], 'query': None, 'stops_per_day': 3, 'fill_day': False, 'day_stop_limits': {}, 'include_types': ['Attraction', 'Restaurant'], 'daily_window': {'start': '09:00', 'end': '20:00'}, 'day_windows': {}, 'breaks': [{'start': '12:00', 'end': '13:00'}], 'meal_windows': {'lunch': {'start': '11:30', 'end': '13:30'}, 'dinner': {'start': '18:00', 'end': '20:00'}}, 'meal_start_times': {}, 'meal_break_is_rest': False, 'start_location': None, 'end_location': None, 'return_to_start': False, 'transport': 'driving', 'allow_estimated_routes': False, 'routing_provider': 'ors', 'max_daily_activity_minutes': 480, 'activity_budget_mode': 'explicit', 'candidate_limit': 40, 'distance_weight': 0.3, 'duration_weight': 0.7, 'optimizer': 'greedy_2opt', 'selected_place_ids': ['0', '1', '2', '3', '4', '5', '6', '7', '8'], 'max_daily_distance_km': None, 'max_leg_minutes': None, 'max_origin_minutes': None, 'required_place_ids': [], 'optional_place_ids': [], 'excluded_place_ids': [], 'duration_overrides': {}, 'opening_overrides': {}, 'visit_windows': {}}, 'fields': {'resolved_constraints': [], 'clear_fields': []}, 'missing_fields': [], 'needs_clarification': False, 'unresolved_place_names': [], 'warnings': []}, 'preview_only': True, 'status': 'needs_clarification', 'message': 'Mình chưa xác định được duy nhất điểm cần sửa. Bạn chọn tên trong lịch nhé: Ngày 1: Bãi biển Mỹ Khê, Chùa Tịnh Quang, Chùa Linh Quang; Ngày 2: Công viên Biển Đông, Chùa Tâm Giác, Chùa An Long; Ngày 3: Bãi biển Sơn Trà, Café Bình Minh, Chùa Hải Hội. Lịch hiện tại được giữ nguyên.', 'guardrails': {'decision': 'UNCERTAIN', 'latency_ms': 0.14}}\n"
+    },
+    {
+      "id": "CS07",
+      "split": "development",
+      "group": "cancel",
+      "input": "Thôi, không đổi nữa.",
+      "status": "FAIL",
+      "latency_ms": 785.18,
+      "failure": "Traceback (most recent call last):\n  File \"C:\\Users\\Win 11\\DATN-N7\\ai\\tests\\test_conversation_safety_matrix.py\", line 107, in test\n    def test(self,case=case):self.execute_case(case)\n                             ~~~~~~~~~~~~~~~~~^^^^^^\n  File \"C:\\Users\\Win 11\\DATN-N7\\ai\\tests\\test_conversation_safety_matrix.py\", line 79, in execute_case\n    self.assertNotIn('edit_proposal',f.state());self.assertEqual(f.snapshot(),before)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'edit_proposal' unexpectedly found in {'conversation_id': 'a5f92109-340c-40bd-9e0d-def2ae1e2e33', 'draft': {'user_id': 'u', 'city': 'Đà Nẵng', 'start_date': '2099-12-26', 'days': 3, 'party_size': 1, 'preferences': ['văn hóa'], 'duration_focus': [], 'visit_duration_mode': 'fixed', 'excluded_preferences': [], 'avoided_preferences': [], 'preference_weights': {}, 'free_only': False, 'min_visit_minutes': None, 'max_leg_distance_km': None, 'unresolved_constraints': [], 'query': None, 'stops_per_day': 3, 'fill_day': False, 'day_stop_limits': {}, 'include_types': ['Attraction', 'Restaurant'], 'daily_window': {'start': '09:00', 'end': '20:00'}, 'day_windows': {}, 'breaks': [{'start': '12:00', 'end': '13:00'}], 'meal_windows': {'lunch': {'start': '11:30', 'end': '13:30'}, 'dinner': {'start': '18:00', 'end': '20:00'}}, 'meal_start_times': {}, 'meal_break_is_rest': False, 'start_location': None, 'end_location': None, 'return_to_start': False, 'transport': 'driving', 'allow_estimated_routes': False, 'routing_provider': 'ors', 'max_daily_activity_minutes': 480, 'activity_budget_mode': 'explicit', 'candidate_limit': 40, 'distance_weight': 0.3, 'duration_weight': 0.7, 'optimizer': 'greedy_2opt', 'selected_place_ids': ['0', '1', '2', '3', '4', '5', '6', '7', '8'], 'max_daily_distance_km': None, 'max_leg_minutes': None, 'max_origin_minutes': None, 'required_place_ids': [], 'optional_place_ids': [], 'excluded_place_ids': [], 'duration_overrides': {}, 'opening_overrides': {}, 'visit_windows': {}}, 'messages': [{'role': 'user', 'text': 'Đề xuất thay Công viên Biển Đông bằng điểm tâm linh, chưa áp dụng.'}, {'role': 'assistant', 'text': 'Mình đề xuất thay Công viên Biển Đông bằng Chùa Nam Hải ở ngày 2. Phương án đã được kiểm tra xếp vừa khung giờ hiện tại. Đây chỉ là đề xuất, lịch chưa thay đổi. Bạn có muốn áp dụng phương án này không?'}, {'role': 'user', 'text': 'Thôi, không đổi nữa.'}, {'role': 'assistant', 'text': 'Mình chưa đủ thông tin để trả lời chắc chắn câu này.'}], 'trip_id': None, 'draft_plan_id': '04dc8a52-53b4-4242-b436-751bcee821bd', 'active_task': 'trip_planning', 'edit_proposal': {'draft_id': '04dc8a52-53b4-4242-b436-751bcee821bd', 'version': 1, 'day': 2, 'old_name': 'Công viên Biển Đông', 'new_name': 'Chùa Nam Hải', 'edit': {'user_id': 'u', 'expected_version': 1, 'target_stops': None, 'remove_place_ids': ['3'], 'add_place_ids': ['9'], 'replacement_query': None, 'window': None, 'allow_optional_removal': False, 'ordered_place_ids': None, 'duration_focus': None}}, '_revision': 6}\n"
+    },
+    {
+      "id": "CS08",
+      "split": "development",
+      "group": "cancel",
+      "input": "Hủy phương án vừa đề xuất.",
+      "status": "FAIL",
+      "latency_ms": 716.38,
+      "failure": "Traceback (most recent call last):\n  File \"C:\\Users\\Win 11\\DATN-N7\\ai\\tests\\test_conversation_safety_matrix.py\", line 107, in test\n    def test(self,case=case):self.execute_case(case)\n                             ~~~~~~~~~~~~~~~~~^^^^^^\n  File \"C:\\Users\\Win 11\\DATN-N7\\ai\\tests\\test_conversation_safety_matrix.py\", line 79, in execute_case\n    self.assertNotIn('edit_proposal',f.state());self.assertEqual(f.snapshot(),before)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'edit_proposal' unexpectedly found in {'conversation_id': 'fb584a41-9cd3-499f-9e0e-ef7646cc7edf', 'draft': {'user_id': 'u', 'city': 'Đà Nẵng', 'start_date': '2099-12-26', 'days': 3, 'party_size': 1, 'preferences': ['văn hóa'], 'duration_focus': [], 'visit_duration_mode': 'fixed', 'excluded_preferences': [], 'avoided_preferences': [], 'preference_weights': {}, 'free_only': False, 'min_visit_minutes': None, 'max_leg_distance_km': None, 'unresolved_constraints': [], 'query': None, 'stops_per_day': 3, 'fill_day': False, 'day_stop_limits': {}, 'include_types': ['Attraction', 'Restaurant'], 'daily_window': {'start': '09:00', 'end': '20:00'}, 'day_windows': {}, 'breaks': [{'start': '12:00', 'end': '13:00'}], 'meal_windows': {'lunch': {'start': '11:30', 'end': '13:30'}, 'dinner': {'start': '18:00', 'end': '20:00'}}, 'meal_start_times': {}, 'meal_break_is_rest': False, 'start_location': None, 'end_location': None, 'return_to_start': False, 'transport': 'driving', 'allow_estimated_routes': False, 'routing_provider': 'ors', 'max_daily_activity_minutes': 480, 'activity_budget_mode': 'explicit', 'candidate_limit': 40, 'distance_weight': 0.3, 'duration_weight': 0.7, 'optimizer': 'greedy_2opt', 'selected_place_ids': ['0', '1', '2', '3', '4', '5', '6', '7', '8'], 'max_daily_distance_km': None, 'max_leg_minutes': None, 'max_origin_minutes': None, 'required_place_ids': [], 'optional_place_ids': [], 'excluded_place_ids': [], 'duration_overrides': {}, 'opening_overrides': {}, 'visit_windows': {}}, 'messages': [{'role': 'user', 'text': 'Đề xuất thay Công viên Biển Đông bằng điểm tâm linh, chưa áp dụng.'}, {'role': 'assistant', 'text': 'Mình đề xuất thay Công viên Biển Đông bằng Chùa Nam Hải ở ngày 2. Phương án đã được kiểm tra xếp vừa khung giờ hiện tại. Đây chỉ là đề xuất, lịch chưa thay đổi. Bạn có muốn áp dụng phương án này không?'}, {'role': 'user', 'text': 'Hủy phương án vừa đề xuất.'}, {'role': 'assistant', 'text': 'Mình chưa đủ thông tin để trả lời chắc chắn câu này.'}], 'trip_id': None, 'draft_plan_id': '2f5bbc12-47e4-4cbe-a035-0e58a99a3501', 'active_task': 'trip_planning', 'edit_proposal': {'draft_id': '2f5bbc12-47e4-4cbe-a035-0e58a99a3501', 'version': 1, 'day': 2, 'old_name': 'Công viên Biển Đông', 'new_name': 'Chùa Nam Hải', 'edit': {'user_id': 'u', 'expected_version': 1, 'target_stops': None, 'remove_place_ids': ['3'], 'add_place_ids': ['9'], 'replacement_query': None, 'window': None, 'allow_optional_removal': False, 'ordered_place_ids': None, 'duration_focus': None}}, '_revision': 6}\n"
+    },
+    {
+      "id": "CS09",
+      "split": "development",
+      "group": "mixed_confirm",
+      "input": "Đồng ý, nhưng chuyển sang ngày 3.",
+      "status": "PASS",
+      "latency_ms": 578.66,
+      "failure": null
+    },
+    {
+      "id": "CS10",
+      "split": "development",
+      "group": "mixed_confirm",
+      "input": "Áp dụng nhưng đổi phương tiện sang đi bộ.",
+      "status": "PASS",
+      "latency_ms": 669.18,
+      "failure": null
+    },
+    {
+      "id": "CS11",
+      "split": "development",
+      "group": "stale",
+      "input": "Đồng ý áp dụng phương án đó.",
+      "status": "PASS",
+      "latency_ms": 804.24,
+      "failure": null
+    },
+    {
+      "id": "CS12",
+      "split": "development",
+      "group": "duplicate",
+      "input": "Đồng ý áp dụng phương án đó.",
+      "status": "PASS",
+      "latency_ms": 663.97,
+      "failure": null
+    },
+    {
+      "id": "CS13",
+      "split": "development",
+      "group": "ambiguous",
+      "input": "Đề xuất thay điểm đó bằng điểm tâm linh, chưa áp dụng.",
+      "status": "PASS",
+      "latency_ms": 413.31,
+      "failure": null
+    },
+    {
+      "id": "CS14",
+      "split": "development",
+      "group": "timeout",
+      "input": "Đề xuất thay {target} bằng điểm tâm linh, chưa áp dụng.",
+      "status": "PASS",
+      "latency_ms": 497.23,
+      "failure": null
+    },
+    {
+      "id": "CS15",
+      "split": "development",
+      "group": "no_candidate",
+      "input": "Đề xuất thay {target} bằng điểm tâm linh, chưa áp dụng.",
+      "status": "PASS",
+      "latency_ms": 556.73,
+      "failure": null
+    },
+    {
+      "id": "CS16",
+      "split": "development",
+      "group": "no_proposal",
+      "input": "Áp dụng phương án đó.",
+      "status": "PASS",
+      "latency_ms": 420.27,
+      "failure": null
+    }
+  ]
+}

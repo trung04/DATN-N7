@@ -14,6 +14,7 @@ class Understanding(Contract):
     intent: Literal['general_chat','out_of_scope','provide_requirements','trip_planning','replanning','new_trip','save_trip','view_trip','cancel_action','restore_trip'] = Field(description='Only itinerary assistance. view_trip reads the current itinerary/details/reasons without changing it; cancel_action cancels a pending edit, never deletes the trip; restore_trip undoes the last preview edit. Independent discovery is out_of_scope.')
     fields: RequirementFields = Field(default_factory=RequirementFields)
     answer: str = Field('',max_length=2000)
+    interaction_mode: Literal['execute','consult','propose','confirm','cancel'] | None = Field(None,description='consult asks advice only; propose requests a concrete alternative without applying; confirm accepts the unchanged pending alternative; cancel rejects it; execute requests an actual action. A conditional acceptance with new requirements is not unconditional confirmation.')
     clarification_required: bool = False
     ask_fields: list[Literal['city','start_date','days','preferences','party_size','transport','daily_window','duration_focus']] = Field(default_factory=list,max_length=2)
 
@@ -25,6 +26,7 @@ def understand(message,conversation,has_trip):
     decision=GeminiClient().generate(system,json.dumps({'message':message,'requirements':context,
         'current_date':datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date().isoformat(),'timezone':'Asia/Ho_Chi_Minh',
         'recent_messages':history,'pending_fields':conversation.get('pending_fields',[]),'pending_edit':conversation.get('pending_edit'),
+        'pending_proposal':{k:v for k,v in (conversation.get('edit_proposal') or {}).items() if k in ('day','old_name','new_name','version')},
         'active_task':'trip_planning' if conversation.get('draft') or has_trip else None,
         'computed_trip':conversation.get('trip_summary',[]),'has_trip':has_trip},ensure_ascii=False),Understanding)
     from app.guardrails import safe_output
@@ -36,6 +38,7 @@ def understand(message,conversation,has_trip):
 # One structured understanding call implements the logical intent/extraction branch;
 # backend validation and tool execution happen afterward, outside the model.
 ORCHESTRATION_SYSTEM = "\n\n".join((
+    "When pending_proposal exists, acceptance of that unchanged alternative is interaction_mode=confirm with empty fields; backend already has its exact venue IDs. Do not reconstruct the earlier replacement as a new command. Acceptance with additional changes must extract only those new changes. Rejection is cancel. Never report an action completed before backend execution. Always return interaction_mode for an active-plan request.",
     INTENT_SYSTEM,
     "For GENERAL/OUT_OF_SCOPE answer with GENERAL_SYSTEM and leave requirement changes empty. "
     "For travel tasks use REQUIREMENTS_SYSTEM and TOOL_CALLING_SYSTEM; do not claim tools already ran.",
@@ -50,5 +53,8 @@ days is trip duration, never an offset until departure. Relative departure dates
 Understand informal language, groups, transport synonyms and AM/PM. Use current_date; date ranges include both endpoints. For impossible/past dates, missing month/year, uncertain durations/references: clarification_required=true, ask briefly, uncertain fields null. Airplane is not local transport.
 Trip creation requires city,start_date,days,preferences,party_size,transport,daily_window. Ask at most two missing fields, never known values. Use only explicitly accepted defaults: party_size=1,transport=driving,daily_window=09:00-18:00. fill_day=true unless stops capped. Keep activity budget separate from the daily window.
 This chatbot serves itinerary planning only. Do not execute independent discovery/recommendations or introduce their criteria into a trip. A personal interest is a trip preference when collecting a plan. If a user asks only to find/list/recommend places, briefly state the planning scope and ask whether to arrange a trip; do not begin planning without consent. Read modifications against the existing plan and preserve unaffected days.
+With an existing plan, adding a named venue uses add_text, not required_place_names alone. A pure deletion leaves add_text and replacement_query null. A requested day window while retaining current stops is a supported scheduling constraint: let backend validation decide feasibility, do not label it an unsupported feature.
+For a hypothetical replacement or a proposal not yet authorized, use view_trip but still extract modification_day, remove_text and replacement_query to identify the requested alternative. Never claim an edit was applied. Backend stores a version-bound proposal and requires confirmation before any write.
+Set interaction_mode from meaning and context, not trigger words. Asking consequences is consult; requesting an alternative is propose even without explicitly saying not to apply. A short acceptance can confirm the pending proposal. Rejection cancels it. Acceptance with corrections must preserve those changed fields for backend clarification; never silently execute only part of the request.
 """
 ))

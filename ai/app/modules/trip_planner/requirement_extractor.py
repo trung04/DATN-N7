@@ -62,8 +62,13 @@ class RequirementFields(Contract):
     transport: Literal["driving","walking","cycling"] | None = None
     modification_day: int | None = Field(None,ge=1,le=14)
     remove_text: str | None = Field(None,max_length=300)
-    add_text: str | None = Field(None,max_length=300)
-    replacement_query: str | None = Field(None,max_length=2000)
+    add_text: str | None = Field(None,max_length=300,description='Named venue explicitly requested to ADD to an existing itinerary, not required_place_names used to create a trip. Keep the venue even when the user has not specified a day yet.')
+    replacement_query: str | None = Field(None,max_length=2000,description='Only a replacement explicitly requested now; null for pure deletion or addition. Never carry a replacement from an earlier turn.')
+
+    @field_validator('remove_text','add_text','replacement_query',mode='before')
+    @classmethod
+    def empty_edit_is_unspecified(cls,value):
+        return None if isinstance(value,str) and not value.strip() else value
 
 
 class RequirementExtractor:
@@ -74,7 +79,7 @@ class RequirementExtractor:
         from app.llm.client import GeminiClient
         return GeminiClient().extract(message,context,RequirementFields)
 
-    def extract(self,message,context=None,use_llm=False,fields_override=None):
+    def extract(self,message,context=None,use_llm=False,fields_override=None,strict_fields_override=False):
         text=folded(message)
         warnings=[]
         fields={}
@@ -123,13 +128,15 @@ class RequirementExtractor:
             fields['remove_text']=match[1].strip()
             fields['replacement_query']=match[2].strip()
         if fields_override is not None:
+            if strict_fields_override:
+                fields={};found=[];warnings=[]
             for key in ('modification_day','remove_text','add_text','replacement_query'):fields.pop(key,None)
             fields.update(fields_override)
         elif use_llm:
             understood=self.llm(message,context or {})
             for key in ('modification_day','remove_text','add_text','replacement_query'):fields.pop(key,None)
             fields.update(understood)
-        fields,calendar_evidence=reconcile_temporal(message,fields,context or {})
+        fields,calendar_evidence=reconcile_temporal(message,fields,context or {},strict_fields_override)
         # Preserve an explicit time priority even if the model omits it. Match only
         # stated preference labels inside a positive, bounded more-time clause.
         focus=[]
@@ -158,7 +165,7 @@ class RequirementExtractor:
             if not existing.get('daily_window') and not re.search(r'\d\s*(?:h|gio|:)',message,re.I):fields['daily_window']={'start':'09:00','end':'18:00'}
         if fields.get('preferences') is not None and re.search(r'\b(?:them trai nghiem|them so thich|thich them)\b',text):
             fields['preferences']=list(dict.fromkeys([*(context or {}).get('preferences',[]),*fields['preferences']]))
-        if not re.search(r'\b(bo|thay|doi|xoa|them)\b',text):
+        if not strict_fields_override and not re.search(r'\b(bo|thay|doi|xoa|them)\b',text):
             for name in ('modification_day','remove_text','replacement_query','add_text'):fields.pop(name,None)
         if (match:=re.search(r'(?:moi ngay|mot ngay|ngay)\s+(?:khoang|toi da)?\s*(\d{1,2})\s*(?:tieng|gio)\s*(?:hoat dong|tham quan)',text)):
             fields['max_daily_activity_minutes']=int(match[1])*60
@@ -203,6 +210,12 @@ class RequirementExtractor:
                 hour=int(clock[2]);minute=int(clock[3] or 0)
                 if clock[1]=='toi' and hour<12:hour+=12
                 fields.setdefault('meal_start_times',{})['lunch' if clock[1]=='trua' else 'dinner']=f'{hour:02d}:{minute:02d}'
+        if strict_fields_override and fields_override is not None:
+            # In the experiment, a number in a hypothetical clause is not a confirmed update.
+            # Keep backend evidence checks above, but never reintroduce regex-only fields.
+            allowed_overrides=set(fields_override)
+            if 'daily_window' in allowed_overrides:allowed_overrides.add('unresolved_constraints')
+            fields={k:v for k,v in fields.items() if k in allowed_overrides}
         # Typed validation catches impossible day counts/party sizes from both parsers.
         fields=RequirementFields.model_validate(fields).model_dump(mode="json",exclude_none=True)
         cleared=set(fields.get('clear_fields',[]))

@@ -27,10 +27,10 @@ def temporal_evidence(message,today=None):
     return {'start_date':departure,'days':int(durations[0][1]) if durations else None,'relative_offset':bool(relative)}
 
 
-def reconcile_temporal(message,fields,context):
+def reconcile_temporal(message,fields,context,strict=False):
     fields=dict(fields);text=folded(message);evidence=temporal_evidence(message)
-    if evidence['start_date']:fields['start_date']=evidence['start_date']
-    if evidence['days'] is not None:fields['days']=evidence['days']
+    if evidence['start_date'] and (not strict or 'start_date' in fields):fields['start_date']=evidence['start_date']
+    if evidence['days'] is not None and (not strict or 'days' in fields):fields['days']=evidence['days']
     else:
         from .time_parser import parse_daily_window
         other_temporal_reply=bool(evidence['start_date'] or parse_daily_window(message))

@@ -1,0 +1,18 @@
+{
+  "scope": "feature/ai handoff without new demo UI",
+  "tests": 470,
+  "passed": 470,
+  "failed": 0,
+  "runtime_seconds": 157.178,
+  "mocked": [
+    "Gemini responses in unit tests",
+    "ORS/backend provider calls in unit tests"
+  ],
+  "real": [
+    "AI orchestration",
+    "validators",
+    "isolated SQLite persistence",
+    "API schemas"
+  ],
+  "frontend_backend_application_changes": false
+}

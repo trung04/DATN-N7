@@ -5,8 +5,9 @@ from .repositories.place_repository import PlaceRepository
 from .repositories.recommendation_repository import RecommendationRepository
 from .repositories.user_repository import UserRepository
 from .repositories.interaction_repository import InteractionRepository
+from .repositories.evaluation_repository import EvaluationRepository
 
-class Store(PlaceRepository, RecommendationRepository, UserRepository, InteractionRepository):
+class Store(PlaceRepository, RecommendationRepository, UserRepository, InteractionRepository, EvaluationRepository):
     def __init__(self, path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.path = str(path)
@@ -27,6 +28,12 @@ class Store(PlaceRepository, RecommendationRepository, UserRepository, Interacti
                     occurred_at TEXT NOT NULL, data TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS recommendation_interactions_user_time
                     ON recommendation_interactions(user_id,occurred_at,id);
+                CREATE TABLE IF NOT EXISTS search_evaluations (
+                    id TEXT PRIMARY KEY, created_at TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS place_vectors (
+                    place_id TEXT NOT NULL, model TEXT NOT NULL, vector TEXT NOT NULL,
+                    PRIMARY KEY (place_id, model));
+                CREATE INDEX IF NOT EXISTS place_vectors_model ON place_vectors(model);
             """)
 
     @contextmanager

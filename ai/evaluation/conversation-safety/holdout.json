@@ -1,0 +1,81 @@
+{
+  "scope": "Mock LLM and ORS; actual orchestration, planner, validation and isolated storage. Not a measurement of LLM language accuracy.",
+  "summary": {
+    "PASS": 7,
+    "FAIL": 1
+  },
+  "cases": [
+    {
+      "id": "CS17",
+      "split": "holdout",
+      "group": "confirm",
+      "input": "Ừ, chọn phương án này và thực hiện giúp mình.",
+      "status": "PASS",
+      "latency_ms": 604.11,
+      "failure": null
+    },
+    {
+      "id": "CS18",
+      "split": "holdout",
+      "group": "cancel",
+      "input": "Giữ lịch cũ nhé, tôi không muốn thay nữa.",
+      "status": "PASS",
+      "latency_ms": 570.02,
+      "failure": null
+    },
+    {
+      "id": "CS19",
+      "split": "holdout",
+      "group": "mixed_confirm",
+      "input": "Chốt, nhưng ngày 2 chỉ đi từ 10h đến 16h.",
+      "status": "PASS",
+      "latency_ms": 538.65,
+      "failure": null
+    },
+    {
+      "id": "CS20",
+      "split": "holdout",
+      "group": "proposal",
+      "input": "Bạn thử tìm phương án thay {target} bằng một điểm tâm linh giúp mình, chỉ tham khảo thôi.",
+      "status": "PASS",
+      "latency_ms": 460.81,
+      "failure": null
+    },
+    {
+      "id": "CS21",
+      "split": "holdout",
+      "group": "consult",
+      "input": "Tôi muốn biết mặt lợi và bất lợi nếu bỏ {target}, chưa quyết định.",
+      "status": "PASS",
+      "latency_ms": 374.12,
+      "failure": null
+    },
+    {
+      "id": "CS22",
+      "split": "holdout",
+      "group": "stale",
+      "input": "Chốt phương án đã đề xuất nhé.",
+      "status": "FAIL",
+      "latency_ms": 630.7,
+      "failure": "Traceback (most recent call last):\n  File \"C:\\Users\\Win 11\\DATN-N7\\ai\\tests\\test_conversation_safety_matrix.py\", line 107, in test\n    def test(self,case=case):self.execute_case(case)\n                             ~~~~~~~~~~~~~~~~~^^^^^^\n  File \"C:\\Users\\Win 11\\DATN-N7\\ai\\tests\\test_conversation_safety_matrix.py\", line 89, in execute_case\n    self.assertEqual(response['status'],'needs_clarification');self.assertEqual(f.snapshot(),after)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'preview_viewed' != 'needs_clarification'\n- preview_viewed\n+ needs_clarification\n\n"
+    },
+    {
+      "id": "CS23",
+      "split": "holdout",
+      "group": "timeout",
+      "input": "Thử phương án thay {target} bằng điểm tâm linh, đừng áp dụng vội.",
+      "status": "PASS",
+      "latency_ms": 490.03,
+      "failure": null
+    },
+    {
+      "id": "CS24",
+      "split": "holdout",
+      "group": "no_candidate",
+      "input": "Có phương án nào thay {target} bằng điểm tâm linh không? Chỉ tham khảo.",
+      "status": "PASS",
+      "latency_ms": 542.13,
+      "failure": null
+    }
+  ]
+}

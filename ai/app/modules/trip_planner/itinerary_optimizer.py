@@ -4,7 +4,7 @@ from .itinerary_formatter import format_plan
 import copy
 import json
 
-from app.core.exceptions import Conflict
+from app.core.exceptions import Conflict,EditInfeasible
 from .schedule_validator import schedule_route
 from .schemas import TripRequest
 from .route_matrix import RouteMatrix
@@ -188,6 +188,9 @@ class PlanningEngine:
         if edit.window:
             req.day_windows[day_number]=edit.window
         candidate_request=req.model_copy(deep=True)
+        if edit.replacement_query:
+            # Replacing explicitly authorizes one new candidate outside the old selection.
+            candidate_request.selected_place_ids=[]
         if candidate_request.selected_place_ids:
             candidate_request.selected_place_ids=[pid for pid in candidate_request.selected_place_ids if pid not in other_ids]
         candidates = self.candidates(candidate_request,required=required,excluded=other_ids|set(edit.remove_place_ids),query=edit.replacement_query)
@@ -198,12 +201,27 @@ class PlanningEngine:
                 raise ValueError('Reordered IDs must contain each original place exactly once')
             lookup={c['place']['place_id']:i for i,c in enumerate(candidates)}
             changed=self.schedule([lookup[pid] for pid in edit.ordered_place_ids],day_number,req,candidates,matrix,anchor)
-            if changed is None:raise Conflict('Requested order violates schedule constraints; original schedule retained')
+            if changed is None:raise EditInfeasible('Thứ tự yêu cầu không thỏa giờ tham quan; giữ nguyên lịch cũ')
         else:
             changed=self.plan_day(day_number,req,candidates,matrix,anchor,set(),target=target)
         selected={a["place_id"] for a in changed["activities"]}
+        if not required<=selected and edit.window and edit.allow_optional_removal and edit.ordered_place_ids is None:
+            # Try preserving every stop first. A shorter window may then drop only
+            # previously suggested stops, never an explicit must-visit or new addition.
+            mandatory=(set(req.required_place_ids)&original_ids)|set(edit.add_place_ids)
+            # The routing matrix indexes the original candidate list.
+            for c in candidates:c['required']=c['place']['place_id'] in mandatory
+            used={i for i,c in enumerate(candidates) if c['place']['place_id'] not in required}
+            changed=self.plan_day(day_number,req,candidates,matrix,anchor,used,target=target)
+            selected={a['place_id'] for a in changed['activities']}
+            if not selected or not mandatory<=selected:
+                raise EditInfeasible('Khung giờ mới không đủ cho các điểm bắt buộc; lịch cũ được giữ nguyên')
+            required=mandatory
         if not required<=selected:
-            raise Conflict("Không xếp vừa các địa điểm giữ lại/thêm mới trong ràng buộc ngày; lịch cũ được giữ nguyên")
+            raise EditInfeasible("Không xếp vừa các địa điểm giữ lại/thêm mới trong ràng buộc ngày; lịch cũ được giữ nguyên")
+        if edit.replacement_query and not selected-required:
+            raise EditInfeasible('Không có điểm thay thế phù hợp xếp vừa khung giờ; giữ nguyên lịch cũ')
+        if req.selected_place_ids:req.selected_place_ids=sorted(set(req.selected_place_ids)|selected)
         result["days"][day_number-1]=changed
         for day in result["days"]:
             day.setdefault("routing",copy.deepcopy(result["routing"]))
@@ -217,4 +235,7 @@ class PlanningEngine:
         result["summary"]=f"Đã cập nhật riêng ngày {day_number}; các ngày khác giữ nguyên. Tổng {len(all_selected)} địa điểm."
         result["warnings"]=list(dict.fromkeys(result["warnings"]+matrix["warnings"]))
         result["last_edit"]={"day":day_number,"routing_source":matrix["source"],"estimated":matrix["estimated"]}
+        dropped=original_ids-selected-set(edit.remove_place_ids)
+        if dropped:
+            result['last_edit']['omitted_optional_places']=[a['name'] for a in original['activities'] if a['place_id'] in dropped]
         return req,result

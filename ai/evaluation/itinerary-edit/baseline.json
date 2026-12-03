@@ -1,0 +1,102 @@
+{
+  "mode": "mock_LLM_mock_ORS_real_planner_validator_store",
+  "passed": 9,
+  "failed": 10,
+  "cases": [
+    {
+      "id": "test_remove_named_place_and_sync_confirmed_state",
+      "status": "FAIL",
+      "source": "def test_remove_named_place_and_sync_confirmed_state(self):\n        self.plan();target=self.first()\n        data=self.turn('Ngày 1 bỏ '+target['name'],{'modification_day':1,'remove_text':target['name']})\n        self.unchanged_except(data,1)\n        self.assertNotIn(target['place_id'],[a['place_id'] for a in data['trip']['days'][0]['activities']])\n        self.assertEqual({k:v for k,v in self.snapshot()['request'].items() if k!='user_id'},\n                         {k:v for k,v in self.state()['draft'].items() if k!='user_id'})"
+    },
+    {
+      "id": "test_calendar_date_reference_maps_to_day_index",
+      "status": "FAIL",
+      "source": "def test_calendar_date_reference_maps_to_day_index(self):\n        self.plan();target=self.first(2)\n        data=self.turn('Ngày 27/12/2099 bỏ '+target['name'],{'modification_day':2,'remove_text':target['name']})\n        self.unchanged_except(data,2)"
+    },
+    {
+      "id": "test_last_day_reference",
+      "status": "PASS",
+      "source": "def test_last_day_reference(self):\n        self.plan();target=self.first(3)\n        data=self.turn('Ngày cuối bỏ '+target['name'],{'remove_text':target['name']})\n        self.unchanged_except(data,3)"
+    },
+    {
+      "id": "test_second_stop_reference",
+      "status": "FAIL",
+      "source": "def test_second_stop_reference(self):\n        self.plan();target=self.old['result']['days'][0]['activities'][1]\n        data=self.turn('Ngày 1 bỏ điểm thứ 2',{'modification_day':1,'remove_text':'điểm thứ 2'})\n        self.unchanged_except(data,1);self.assertNotIn(target['place_id'],[a['place_id'] for a in data['trip']['days'][0]['activities']])"
+    },
+    {
+      "id": "test_add_new_named_stop",
+      "status": "PASS",
+      "source": "def test_add_new_named_stop(self):\n        self.plan();data=self.turn('Ngày 2 thêm Chùa Nam Hải',{'modification_day':2,'add_text':'Chùa Nam Hải'})\n        self.unchanged_except(data,2);self.assertIn('9',[a['place_id'] for a in data['trip']['days'][1]['activities']])"
+    },
+    {
+      "id": "test_replace_with_remove_and_add_is_atomic_not_add_only",
+      "status": "FAIL",
+      "source": "def test_replace_with_remove_and_add_is_atomic_not_add_only(self):\n        self.plan();target=self.first()\n        data=self.turn('Ngày 1 bỏ '+target['name']+' rồi thêm Chùa Nam Hải vào thay',\n            {'modification_day':1,'remove_text':target['name'],'add_text':'Chùa Nam Hải'})\n        self.unchanged_except(data,1)\n        ids=[a['place_id'] for a in data['trip']['days'][0]['activities']]\n        self.assertIn('9',ids);self.assertNotIn(target['place_id'],ids);self.assertEqual(len(ids),3)"
+    },
+    {
+      "id": "test_replace_named_place",
+      "status": "PASS",
+      "source": "def test_replace_named_place(self):\n        self.plan();target=self.first()\n        data=self.turn('Ngày 1 thay '+target['name']+' bằng Chùa Nam Hải',\n            {'modification_day':1,'remove_text':target['name'],'replacement_query':'Chùa Nam Hải'})\n        self.unchanged_except(data,1);self.assertIn('9',[a['place_id'] for a in data['trip']['days'][0]['activities']])"
+    },
+    {
+      "id": "test_add_followup_day_without_repeating_venue",
+      "status": "FAIL",
+      "source": "def test_add_followup_day_without_repeating_venue(self):\n        self.plan();before=self.snapshot()\n        first=self.turn('Thêm Chùa Nam Hải',{'add_text':'Chùa Nam Hải'})\n        self.assertEqual(first['status'],'needs_clarification');self.assertEqual(self.snapshot(),before)\n        second=self.turn('Ngày 2',{'modification_day':2},intent='provide_requirements')\n        self.unchanged_except(second,2);self.assertIn('9',[a['place_id'] for a in second['trip']['days'][1]['activities']])"
+    },
+    {
+      "id": "test_day_window_does_not_regenerate_other_days",
+      "status": "FAIL",
+      "source": "def test_day_window_does_not_regenerate_other_days(self):\n        self.plan();data=self.turn('Ngày 2 chỉ tham quan từ 10h đến 18h',\n            {'modification_day':2,'daily_window':{'start':'10:00','end':'18:00'}},intent='trip_planning')\n        self.unchanged_except(data,2)\n        self.assertEqual(data['trip']['days'][1]['window'],{'start':'10:00','end':'18:00'})\n        self.assertNotIn('optimize_trip',self.calls)"
+    },
+    {
+      "id": "test_day_stop_cap_keeps_other_days",
+      "status": "PASS",
+      "source": "def test_day_stop_cap_keeps_other_days(self):\n        self.plan();data=self.turn('Ngày 2 chỉ đi 2 địa điểm',{'modification_day':2,'day_stop_limits':{2:2}})\n        self.unchanged_except(data,2);self.assertEqual(len(data['trip']['days'][1]['activities']),2)"
+    },
+    {
+      "id": "test_hypothetical_remove_does_not_write",
+      "status": "FAIL",
+      "source": "def test_hypothetical_remove_does_not_write(self):\n        self.plan();before=self.snapshot()\n        data=self.turn('Nếu bỏ điểm đầu ngày 1 thì có nhẹ hơn không? Chỉ hỏi, chưa sửa.',\n            {'modification_day':1,'remove_text':'điểm đầu'},intent='view_trip')\n        self.assertEqual(self.snapshot(),before);self.assertFalse(self.calls)"
+    },
+    {
+      "id": "test_negated_remove_does_not_write",
+      "status": "FAIL",
+      "source": "def test_negated_remove_does_not_write(self):\n        self.plan();before=self.snapshot()\n        self.turn('Đừng bỏ điểm đầu ngày 1, tôi chỉ muốn xem lại lịch.',\n            {'modification_day':1,'remove_text':'điểm đầu'},intent='view_trip')\n        self.assertEqual(self.snapshot(),before);self.assertFalse(self.calls)"
+    },
+    {
+      "id": "test_two_day_edits_do_not_partially_apply",
+      "status": "FAIL",
+      "source": "def test_two_day_edits_do_not_partially_apply(self):\n        self.plan();before=self.snapshot();a=self.first();b=self.first(2)\n        data=self.turn('Ngày 1 bỏ '+a['name']+', ngày 2 bỏ '+b['name'],{'modification_day':1,'remove_text':a['name']})\n        self.assertEqual(data['status'],'needs_clarification');self.assertEqual(self.snapshot(),before);self.assertFalse(self.calls)"
+    },
+    {
+      "id": "test_global_transport_plus_local_remove_not_partially_applied",
+      "status": "FAIL",
+      "source": "def test_global_transport_plus_local_remove_not_partially_applied(self):\n        self.plan();before=self.snapshot();state=copy.deepcopy(self.state()['draft']);a=self.first()\n        data=self.turn('Đổi cả chuyến sang xe đạp và ngày 1 bỏ '+a['name'],\n            {'transport':'cycling','modification_day':1,'remove_text':a['name']})\n        self.assertEqual(data['status'],'needs_clarification');self.assertEqual(self.snapshot(),before)\n        self.assertEqual(self.state()['draft'],state)"
+    },
+    {
+      "id": "test_duplicate_stop_from_other_day_preserves_plan",
+      "status": "PASS",
+      "source": "def test_duplicate_stop_from_other_day_preserves_plan(self):\n        self.plan();before=self.snapshot();a=self.first()\n        data=self.turn('Ngày 2 thêm '+a['name'],{'modification_day':2,'add_text':a['name']})\n        self.assertEqual(data['status'],'needs_clarification');self.assertEqual(self.snapshot(),before)"
+    },
+    {
+      "id": "test_unknown_venue_does_not_write",
+      "status": "PASS",
+      "source": "def test_unknown_venue_does_not_write(self):\n        self.plan();before=self.snapshot()\n        data=self.turn('Ngày 1 thêm Chùa XYZ Không Tồn Tại',{'modification_day':1,'add_text':'Chùa XYZ Không Tồn Tại'})\n        self.assertEqual(data['status'],'needs_clarification');self.assertEqual(self.snapshot(),before)"
+    },
+    {
+      "id": "test_impossible_window_and_timeout_keep_valid_plan",
+      "status": "PASS",
+      "source": "def test_impossible_window_and_timeout_keep_valid_plan(self):\n        self.plan();before=self.snapshot()\n        data=self.turn('Ngày 1 chỉ tham quan 9h-9h10',{'modification_day':1,'day_windows':{1:{'start':'09:00','end':'09:10'}}})\n        self.assertEqual(data['status'],'needs_clarification');self.assertEqual(self.snapshot(),before)\n        data=self.turn('Ngày 1 bỏ '+self.first()['name'],{'modification_day':1,'remove_text':self.first()['name']},matrix=TimeoutError('routing timeout'))\n        self.assertEqual(data['status'],'temporarily_unavailable');self.assertEqual(self.snapshot(),before)"
+    },
+    {
+      "id": "test_saved_snapshot_unchanged_by_preview_edit",
+      "status": "PASS",
+      "source": "def test_saved_snapshot_unchanged_by_preview_edit(self):\n        self.plan();repo=DemoTripRepository(self.app.state.recommendation.store)\n        saved=repo.save('u',self.old['draft_id'],1,'Chuyến đi test');target=self.first()\n        changed=self.turn('Ngày 1 bỏ '+target['name'],{'modification_day':1,'remove_text':target['name']})\n        self.unchanged_except(changed,1);self.assertEqual(repo.get(saved['id'],'u'),saved)"
+    },
+    {
+      "id": "test_stale_version_does_not_write",
+      "status": "PASS",
+      "source": "def test_stale_version_does_not_write(self):\n        self.plan();before=self.snapshot()\n        data=self.turn('Ngày 1 bỏ '+self.first()['name'],{'modification_day':1,'remove_text':self.first()['name']},expected_version=99)\n        self.assertEqual(data['status'],'needs_clarification');self.assertEqual(self.snapshot(),before);self.assertFalse(self.calls)"
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 """Preview-only orchestration: real tools compute schedules, explicit backend save commits business data."""
+import re
 from app.modules.trip_planner.schemas import TripRequest,DayEdit
 from app.modules.trip_planner.requirement_extractor import RequirementExtractor
 from app.modules.trip_planner.itinerary_optimizer import PlanningEngine
@@ -22,13 +23,20 @@ class DraftPlanningWorkflow:
         request,result=PlanningEngine(self.rec).edit({'request':json.dumps(old['request']),'result':json.dumps(old['result']),
                                                      'version':old['version']},day,edit)
         return self.repo.put(request,result,draft_id,edit.expected_version)
-    def chat(self,body,understanding=None):
+    def chat(self,body,understanding=None,strict_fields_override=False,extraction_message=None):
         conv=self.memory.get(body.conversation_id,body.user_id)
         if body.draft_id and conv.get('draft_plan_id') and body.draft_id!=conv['draft_plan_id']:
             return {'conversation_id':conv['conversation_id'],'status':'needs_clarification','message':'Bản lịch gửi lên khác với lịch đang mở trong cuộc trò chuyện. Bạn mở lại đúng bản lịch muốn sửa nhé.','trip':None}
         draft_id=body.draft_id or conv.get('draft_plan_id')
         old=self.repo.get(draft_id,body.user_id) if draft_id else None
+        from app.modules.trip_planner.edit_references import readonly_edit_request
+        if old and readonly_edit_request(body.message) and not strict_fields_override:
+            return {'conversation_id':conv['conversation_id'],'status':'preview_viewed','trip':old['result'],
+                    'message':'Mình giữ nguyên lịch để cùng bạn tham khảo phương án; chưa áp dụng thay đổi.'}
         context={**(old['request'] if old else {}),**conv.get('draft',{}),**body.context}
+        if old and not strict_fields_override:
+            # A rejected edit never becomes the requirements of the active plan.
+            context={**conv.get('draft',{}),**old['request'],**body.context}
         context.pop('user_id',None)
         overrides=understanding.fields.model_dump(mode='json',exclude_none=True) if understanding else None
         if conv.get('pending_fields')==['duration_focus'] and 'duration_focus' not in (overrides or {}):
@@ -37,11 +45,47 @@ class DraftPlanningWorkflow:
             automatic=text in ('khong','khong co') or any(s in text for s in ('tu phan bo','mac dinh','khong uu tien','bo qua','tuy ban'))
             if automatic or matched:
                 overrides={**(overrides or {}),'duration_focus':[] if automatic else matched,'preferences':context.get('preferences',[])}
-        extracted=RequirementExtractor(self.rec.store).extract(body.message,context,body.use_llm,fields_override=overrides)
+        extracted=RequirementExtractor(self.rec.store).extract(extraction_message or body.message,context,body.use_llm,fields_override=overrides,strict_fields_override=strict_fields_override)
         recovered_edit=False
         if old:
             from app.modules.trip_planner.edit_references import resolve_fields,find_targets
-            fields,pending=resolve_fields(body.message,extracted['fields'],conv.get('pending_edit'),old['result']['days'])
+            pending=conv.get('pending_edit')
+            if pending and pending.get('_anchor') and pending['_anchor']!={'draft_id':draft_id,'version':old['version']}:
+                conv.pop('pending_edit',None)
+                if not any(extracted['fields'].get(k) for k in ('remove_text','add_text','replacement_query')):
+                    self.memory.save(body.user_id,conv)
+                    return {'conversation_id':conv['conversation_id'],'status':'needs_clarification','trip':old['result'],
+                            'message':'Lịch đã thay đổi từ lúc thao tác này được hỏi. Bạn muốn sửa điểm nào trên bản lịch hiện tại?'}
+            fields,pending=resolve_fields(body.message,extracted['fields'],conv.get('pending_edit'),old['result']['days'],authoritative=strict_fields_override)
+            departure_change=bool(fields.get('start_date') and re.search(r'\b(?:khoi hanh|xuat phat|bat dau)\b',folded(body.message)))
+            if departure_change and not any(fields.get(k) for k in ('remove_text','add_text','replacement_query','day_windows','day_stop_limits')):
+                # A new departure date is a whole-trip update, not a reference to an old day.
+                fields.pop('modification_day',None);fields.pop('_reference_issue',None)
+            if any(fields.get(k) for k in ('remove_text','add_text','replacement_query')) and 'preferences' not in (overrides or {}):
+                # Mentioning a beach/cafe as an edit target is not a new user taste.
+                fields.pop('preferences',None)
+                if 'preferences' in context:extracted['draft']['preferences']=context['preferences']
+                if 'query' in context:extracted['draft']['query']=context['query']
+                else:extracted['draft'].pop('query',None)
+            local_edit=any(fields.get(k) for k in ('remove_text','add_text','replacement_query','day_windows','day_stop_limits')) or getattr(body,'intent',None)=='replanning'
+            if local_edit and fields.get('_reference_issue'):
+                message='Bạn chọn một ngày trong lịch hiện tại để chỉnh nhé.' if fields['_reference_issue']=='date_outside_plan' else 'Mình sẽ chỉnh từng ngày để tránh thay đổi một phần. Bạn muốn sửa ngày nào trước?'
+                return {'conversation_id':conv['conversation_id'],'status':'needs_clarification','trip':old['result'],'message':message}
+            # A calendar label identifying a day is not a new departure date.
+            if fields.get('modification_day') and not re.search(r'\b(?:khoi hanh|xuat phat|bat dau)\b',folded(body.message)):
+                fields.pop('start_date',None)
+                if context.get('start_date'):extracted['draft']['start_date']=context['start_date']
+            day=fields.get('modification_day')
+            if day is not None:
+                if fields.get('daily_window'):
+                    fields['day_windows']={**fields.get('day_windows',{}),str(day):fields.pop('daily_window')}
+                    extracted['draft']['daily_window']=context['daily_window']
+                    extracted['draft']['day_windows']={**context.get('day_windows',{}),**fields['day_windows']}
+                if fields.get('stops_per_day') is not None:
+                    fields['day_stop_limits']={**fields.get('day_stop_limits',{}),str(day):fields.pop('stops_per_day')}
+                    extracted['draft']['stops_per_day']=context['stops_per_day']
+                    extracted['draft']['day_stop_limits']={**context.get('day_stop_limits',{}),**fields['day_stop_limits']}
+                    extracted['draft']['fill_day']=context.get('fill_day',False)
             extracted['fields']=fields
             if pending is None:conv.pop('pending_edit',None)
             if fields.get('duration_focus') is not None:
@@ -51,7 +95,7 @@ class DraftPlanningWorkflow:
         response={'conversation_id':conv['conversation_id'],'trip':None,'extraction':extracted,'preview_only':True}
         if extracted['draft'].get('unresolved_constraints'):
             message=check_inputs(body.message,extracted['draft'],conv)
-            conv['draft']=extracted['draft']
+            conv['draft']={k:v for k,v in old['request'].items() if k!='user_id'} if old else extracted['draft']
             conv['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':message}])
             self.memory.save(body.user_id,conv)
             return {**response,'status':'needs_clarification','message':message,'unsupported_constraints':extracted['draft']['unresolved_constraints']}
@@ -82,6 +126,10 @@ class DraftPlanningWorkflow:
         regenerate=bool(old and getattr(body,'intent',None)=='trip_planning' and not any(extracted['fields'].get(k) for k in ('remove_text','replacement_query','add_text')))
         scoped_days=set(extracted['fields'].get('day_windows',{}))|set(extracted['fields'].get('day_stop_limits',{}))
         global_changes=[k for k,v in extracted['fields'].items() if k in TripRequest.model_fields and k not in ('day_windows','day_stop_limits') and v!=context.get(k)]
+        if old and extracted['fields'].get('modification_day') and extracted['fields'].get('transport') not in (None,context.get('transport')):
+            return {**response,'status':'needs_clarification','trip':old['result'],'message':'Bạn muốn đổi phương tiện cho cả chuyến hay chỉ ngày này? Hiện mình chưa hỗ trợ phương tiện khác nhau theo từng ngày; lịch được giữ nguyên.'}
+        if old and global_changes and any(extracted['fields'].get(k) for k in ('remove_text','add_text','replacement_query')):
+            return {**response,'status':'needs_clarification','trip':old['result'],'message':'Yêu cầu có cả thay đổi điều kiện chung và sửa địa điểm. Bạn muốn thực hiện phần nào trước? Lịch hiện tại được giữ nguyên.'}
         focus_targets=[]
         if old and extracted['fields'].get('duration_focus'):
             from app.modules.trip_planner.edit_references import find_targets
@@ -94,12 +142,18 @@ class DraftPlanningWorkflow:
             changed=ToolRegistry(self.rec,body.user_id).execute('update_trip',{'draft_id':draft_id,'day':target_day,'edit':edit.model_dump(mode='json')})
             response.update(status='preview_updated',message='Mình đã phân bổ lại thời gian ngày '+str(target_day)+' theo ưu tiên mới; giữ nguyên các ngày khác.',trip=changed['result'])
         elif old and extracted['fields'].get('excluded_preferences') and not any(extracted['fields'].get(k) for k in ('add_text','remove_text','replacement_query')):
-            import json,re
+            import json
             if body.expected_version is not None and old['version']!=body.expected_version:raise Conflict('Bản xem trước đã đổi')
             request=TripRequest.model_validate(old['request'])
             request.excluded_preferences=extracted['draft']['excluded_preferences']
             result=old['result']
             places={r['id']:json.loads(r['data']) for r in self.rec.store.places()}
+            for pid in request.required_place_ids:
+                place=places.get(pid,{})
+                content=folded(' '.join(str(place.get(k) or '') for k in ('name','description','tags','categories','travel_styles')))
+                if any(re.search(r'\b'+re.escape(folded(t))+r'\b',content) for t in request.excluded_preferences):
+                    return {**response,'status':'needs_clarification','trip':old['result'],
+                            'message':'Điều kiện loại trừ mới mâu thuẫn với một địa điểm bắt buộc. Bạn muốn giữ điểm bắt buộc hay bỏ điều kiện đó? Lịch hiện tại được giữ nguyên.'}
             changed_days=[]
             for d in old['result']['days']:
                 remove=[]
@@ -138,8 +192,12 @@ class DraftPlanningWorkflow:
                     else:
                         window=extracted['fields'].get('day_windows',{}).get(str(day))
                         edit=DayEdit(user_id=body.user_id,expected_version=old['version'],target_stops=target,window=window,remove_place_ids=[a['place_id'] for a in removable[:remove_count]])
+                        keep_all=bool(re.search(r'\b(giu nguyen|giu lai|giu|khong bo|khong bot|khong loai)\b.{0,60}\b(tat ca|toan bo|moi|cac diem|cac dia diem)\b',folded(body.message)))
+                        edit.allow_optional_removal=bool(window and not keep_all)
                         changed=ToolRegistry(self.rec,body.user_id).execute('update_trip',{'draft_id':draft_id,'day':day,'edit':edit.model_dump(mode='json')})
                         response.update(status='preview_updated',message='Mình đã chỉnh riêng ngày '+str(day)+' và giữ nguyên các ngày còn lại.',trip=changed['result'])
+                        omitted=changed['result'].get('last_edit',{}).get('omitted_optional_places',[])
+                        if omitted:response['message']+=' Để vừa khung giờ mới, mình đã bỏ các điểm tùy chọn: '+', '.join(omitted)+'. Các điểm bắt buộc vẫn được giữ.'
         elif old and extracted['fields'].get('add_text'):
             import json
             from app.tools.tool_registry import ToolRegistry
@@ -149,10 +207,22 @@ class DraftPlanningWorkflow:
             candidates=[json.loads(row['data']) for row in self.rec.store.places()]
             candidates=[p for p in candidates if p['active'] and folded(p['city'])==folded(old['request']['city']) and folded(p['name'])==name]
             if day is None or not 1<=day<=len(old['result']['days']) or len(candidates)!=1:
+                conv['pending_edit']={k:v for k,v in extracted['fields'].items() if k in ('modification_day','add_text','remove_text','replacement_query') and v is not None}
+                conv['pending_edit']['_anchor']={'draft_id':draft_id,'version':old['version']}
                 response.update(status='needs_clarification',message='Bạn nêu ngày trong chuyến đi và tên chính xác của một địa điểm để thêm nhé. Có thể tìm và chọn địa điểm ở phần lịch.')
             else:
+                duplicate=next((d['day'] for d in old['result']['days'] if any(a['place_id']==candidates[0]['place_id'] for a in d['activities'])),None)
+                if duplicate is not None:
+                    return {**response,'status':'needs_clarification','trip':old['result'],'message':'Địa điểm này đã có trong ngày '+str(duplicate)+'. Bạn muốn giữ nguyên hay đề xuất chuyển ngày? Mình chưa thay đổi lịch.'}
+                remove=[]
+                if extracted['fields'].get('remove_text'):
+                    from app.modules.trip_planner.edit_references import find_targets
+                    targets=find_targets(extracted['fields']['remove_text'],old['result']['days'],day)
+                    if len(targets)!=1:
+                        return {**response,'status':'needs_clarification','trip':old['result'],'message':'Bạn xác định rõ điểm cần thay trong ngày này nhé; mình chưa thêm hoặc bỏ điểm nào.'}
+                    remove=[targets[0][1]]
                 count=len(old['result']['days'][day-1]['activities'])
-                edit=DayEdit(user_id=body.user_id,expected_version=old['version'],add_place_ids=[candidates[0]['place_id']],target_stops=min(30,count+1))
+                edit=DayEdit(user_id=body.user_id,expected_version=old['version'],remove_place_ids=remove,add_place_ids=[candidates[0]['place_id']],target_stops=min(30,count+1-len(remove)))
                 changed=ToolRegistry(self.rec,body.user_id).execute('update_trip',{'draft_id':draft_id,'day':day,'edit':edit.model_dump(mode='json')})
                 response.update(status='preview_updated',message='Đã thêm địa điểm và kiểm tra lại thời gian ngày '+str(day)+'. Chưa lưu thay đổi.',trip=changed['result'])
         elif regenerate:
@@ -170,6 +240,7 @@ class DraftPlanningWorkflow:
             matches=find_targets(remove,old['result']['days'],day)
             if len(matches)!=1:
                 if remove:conv['pending_edit']={k:fields[k] for k in ('modification_day','remove_text','replacement_query') if fields.get(k) is not None}
+                if conv.get('pending_edit'):conv['pending_edit']['_anchor']={'draft_id':draft_id,'version':old['version']}
                 choices=[d for d in old['result']['days'] if day is None or d['day']==day]
                 names='; '.join('Ngày '+str(d['day'])+': '+', '.join(a['name'] for a in d['activities'][:8]) for d in choices[:3])
                 response.update(status='needs_clarification',message='Mình chưa xác định được duy nhất điểm cần sửa. Bạn chọn tên trong lịch nhé: '+names+'. Lịch hiện tại được giữ nguyên.')
@@ -178,11 +249,16 @@ class DraftPlanningWorkflow:
                 conv.pop('pending_edit',None)
                 import json
                 replacement=fields.get('replacement_query')
-                named=[json.loads(r['data']) for r in self.rec.store.places()]
-                named=[p for p in named if p['active'] and folded(p['city'])==folded(old['request']['city'])
-                       and folded(p['name']).strip(' .,!')==folded(replacement or '').strip(' .,!')]
+                named=[]
+                if replacement:
+                    key=folded(replacement).strip(' .,!') or replacement.casefold().strip()
+                    named=[json.loads(r['data']) for r in self.rec.store.places()]
+                    named=[p for p in named if p['active'] and folded(p['city'])==folded(old['request']['city'])
+                           and (folded(p['name']).strip(' .,!') or p['name'].casefold().strip())==key]
                 if len(named)>1:
                     response.update(status='needs_clarification',message='Có nhiều địa điểm trùng tên thay thế. Bạn chọn ID địa điểm cụ thể trong phần chỉnh lịch nhé.')
+                elif named and any(a['place_id']==named[0]['place_id'] for d in old['result']['days'] for a in d['activities']):
+                    response.update(status='needs_clarification',message='Điểm thay thế đã có trong lịch. Bạn muốn chọn một điểm khác hay chỉ bỏ điểm cũ? Mình chưa thay đổi lịch.')
                 else:
                     from app.tools.tool_registry import ToolRegistry
                     edit=DayEdit(user_id=body.user_id,expected_version=old['version'],remove_place_ids=[pid],
@@ -200,6 +276,12 @@ class DraftPlanningWorkflow:
             request=TripRequest.model_validate(data)
             preview=self.create(request);conv['draft_plan_id']=preview['draft_id']
             response.update(status='preview_created',message=preview['result']['summary']+' Đây là bản xem trước, chưa lưu lịch trình.',trip=preview['result'])
+        if old and response.get('status')=='preview_updated':
+            canonical=self.repo.get(draft_id,body.user_id)
+            extracted['draft']={k:v for k,v in canonical['request'].items() if k!='user_id'}
+            conv.pop('pending_edit',None)
+        elif old and response.get('status')=='needs_clarification':
+            extracted['draft']={k:v for k,v in old['request'].items() if k!='user_id'}
         conv['draft']=extracted['draft']
         if response.get('trip'):
             trip=response['trip']

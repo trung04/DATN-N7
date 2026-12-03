@@ -1,0 +1,112 @@
+{
+  "scope": "Real Gemini, mocked ORS, synthetic catalog; validator/storage real. Four exploratory cases, not a general LLM accuracy claim.",
+  "summary": {
+    "PASS": 4,
+    "FAIL": 0,
+    "BLOCKED": 0
+  },
+  "cases": [
+    {
+      "id": "calendar_day",
+      "input_sequence": [
+        "Ngày 27/12/2099 bỏ Công viên Biển Đông"
+      ],
+      "status": "PASS",
+      "checks": {
+        "updated": true,
+        "unaffected_days": true,
+        "removed": true
+      },
+      "responses": [
+        {
+          "status": "preview_updated",
+          "message": "Đã cập nhật lịch trình ngày 27/12/2099 bằng cách loại bỏ Công viên Biển Đông, giữ nguyên các địa điểm còn lại.",
+          "intent": "replanning"
+        }
+      ],
+      "tools": [
+        "update_trip"
+      ],
+      "llm_attempts": 2,
+      "tokens": 3818,
+      "latency_ms": 2458.93
+    },
+    {
+      "id": "hypothetical",
+      "input_sequence": [
+        "Nếu bỏ điểm đầu ngày 1 thì có nhẹ hơn không? Tôi chỉ hỏi, chưa sửa."
+      ],
+      "status": "PASS",
+      "checks": {
+        "no_mutation": true
+      },
+      "responses": [
+        {
+          "status": "preview_viewed",
+          "message": "Nếu bỏ điểm Bãi biển Mỹ Khê đầu ngày 1, lịch trình sẽ giảm bớt một địa điểm và rút ngắn thời gian tham quan buổi sáng.",
+          "intent": "view_trip"
+        }
+      ],
+      "tools": [],
+      "llm_attempts": 2,
+      "tokens": 3945,
+      "latency_ms": 2580.03
+    },
+    {
+      "id": "pending_add_day",
+      "input_sequence": [
+        "Thêm Chùa Nam Hải vào lịch.",
+        "Ngày 2"
+      ],
+      "status": "PASS",
+      "checks": {
+        "updated": true,
+        "unaffected_days": true,
+        "added": true
+      },
+      "responses": [
+        {
+          "status": "needs_clarification",
+          "message": "Bạn nêu ngày trong chuyến đi và tên chính xác của một địa điểm để thêm nhé. Có thể tìm và chọn địa điểm ở phần lịch.",
+          "intent": "replanning"
+        },
+        {
+          "status": "preview_updated",
+          "message": "Ngày 2 bắt đầu tại Công viên Biển Đông, sau đó bạn sẽ lần lượt ghé thăm Chùa Nam Hải và Chùa Tâm Giác vào buổi sáng. Buổi chiều tiếp tục chuyến tham quan tại Chùa An Long.",
+          "intent": "replanning"
+        }
+      ],
+      "tools": [
+        "update_trip"
+      ],
+      "llm_attempts": 3,
+      "tokens": 6478,
+      "latency_ms": 3747.09
+    },
+    {
+      "id": "scoped_window",
+      "input_sequence": [
+        "Ngày 2 chỉ tham quan từ 10h đến 18h, giữ nguyên các ngày khác."
+      ],
+      "status": "PASS",
+      "checks": {
+        "updated": true,
+        "unaffected_days": true,
+        "window": true
+      },
+      "responses": [
+        {
+          "status": "preview_updated",
+          "message": "Đã cập nhật lịch trình Ngày 2 theo khung giờ từ 10h đến 18h, giữ nguyên các ngày còn lại.",
+          "intent": "replanning"
+        }
+      ],
+      "tools": [
+        "update_trip"
+      ],
+      "llm_attempts": 2,
+      "tokens": 3884,
+      "latency_ms": 2210.58
+    }
+  ]
+}

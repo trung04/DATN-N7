@@ -1,0 +1,43 @@
+{
+  "scope": "Real Gemini, mocked ORS, synthetic catalog; validator/storage real. Exploratory cases, not a general LLM accuracy claim.",
+  "summary": {
+    "PASS": 1,
+    "FAIL": 0,
+    "BLOCKED": 0
+  },
+  "cases": [
+    {
+      "id": "proposal_confirmation",
+      "input_sequence": [
+        "Đề xuất thay Công viên Biển Đông bằng một điểm tâm linh, chưa áp dụng nhé.",
+        "Đồng ý áp dụng phương án đó."
+      ],
+      "status": "PASS",
+      "checks": {
+        "updated": true,
+        "unaffected_days": true,
+        "proposal_readonly": true,
+        "proposal_ready": true,
+        "exact_replacement": true
+      },
+      "responses": [
+        {
+          "status": "proposal_ready",
+          "message": "Mình đề xuất thay Công viên Biển Đông bằng Chùa Nam Hải ở ngày 2. Phương án đã được kiểm tra xếp vừa khung giờ hiện tại. Đây chỉ là đề xuất, lịch chưa thay đổi. Bạn có muốn áp dụng phương án này không?",
+          "intent": "view_trip"
+        },
+        {
+          "status": "preview_updated",
+          "message": "Đã cập nhật phương án lịch trình 3 ngày tại Đà Nẵng theo yêu cầu. Ngày 1 bắt đầu buổi sáng tại Bãi biển Mỹ Khê, sau đó tiếp tục tham quan Chùa Tịnh Quang và Chùa Linh Quang. Ngày 2 diễn ra buổi sáng với các điểm đến lần lượt gồm Chùa Nam Hải, Chùa Tâm Giác và Chùa An Long. Ngày 3 bao gồm các hoạt động buổi sáng tại Bãi biển Sơn Trà, dừng chân tại Café Bình Minh và kết thúc tại Chùa Hải Hội.",
+          "intent": "replanning"
+        }
+      ],
+      "tools": [
+        "update_trip"
+      ],
+      "llm_attempts": 3,
+      "tokens": 6597,
+      "latency_ms": 3857.87
+    }
+  ]
+}

@@ -1,0 +1,238 @@
+{
+  "scope": "Real Gemini on synthetic conversations/catalog; mock ORS, actual planner and storage. Exploratory scenarios, not overall language accuracy.",
+  "summary": {
+    "PASS": 7,
+    "FAIL": 0,
+    "BLOCKED": 0
+  },
+  "cases": [
+    {
+      "id": "CS02",
+      "split": "development",
+      "group": "proposal",
+      "input": "Đề xuất thay Công viên Biển Đông bằng điểm tâm linh.",
+      "status": "PASS",
+      "checks": {
+        "no_write": true,
+        "proposal_ready": true
+      },
+      "response": {
+        "status": "proposal_ready",
+        "message": "Mình đề xuất thay Công viên Biển Đông bằng Chùa Nam Hải ở ngày 2. Phương án đã được kiểm tra xếp vừa khung giờ hiện tại. Đây chỉ là đề xuất, lịch chưa thay đổi. Bạn có muốn áp dụng phương án này không?"
+      },
+      "understanding": [
+        {
+          "intent": "replanning",
+          "fields": {
+            "resolved_constraints": [],
+            "clear_fields": [],
+            "remove_text": "Công viên Biển Đông",
+            "replacement_query": "điểm tâm linh"
+          },
+          "answer": "Tôi đã đề xuất thay thế Công viên Biển Đông bằng một điểm tâm linh. Bạn có muốn áp dụng thay đổi này không?",
+          "interaction_mode": "propose",
+          "clarification_required": false,
+          "ask_fields": []
+        }
+      ],
+      "tool_calls": [],
+      "tokens": 2662,
+      "latency_ms": 1728.23
+    },
+    {
+      "id": "CS04",
+      "split": "development",
+      "group": "consult",
+      "input": "Phân tích giúp tôi việc thay Công viên Biển Đông, đừng sửa lịch.",
+      "status": "PASS",
+      "checks": {
+        "no_write": true
+      },
+      "response": {
+        "status": "preview_viewed",
+        "message": "Công viên Biển Đông nằm trong Ngày 2 lúc 09:00, đây là địa điểm thiên nhiên/công cộng chưa phù hợp rõ rệt với sở thích văn hóa của bạn. Theo yêu cầu giữ nguyên lịch trình, bạn có thể thay thế địa điểm này bằng một không gian văn hóa khác như bảo tàng hoặc di tích lịch sử tại Đà Nẵng để phù hợp hơn."
+      },
+      "understanding": [
+        {
+          "intent": "replanning",
+          "fields": {
+            "resolved_constraints": [],
+            "clear_fields": [],
+            "remove_text": "Công viên Biển Đông"
+          },
+          "answer": "Tôi sẽ phân tích việc thay thế Công viên Biển Đông trong lịch trình của bạn.",
+          "interaction_mode": "consult",
+          "clarification_required": false,
+          "ask_fields": []
+        }
+      ],
+      "tool_calls": [],
+      "tokens": 4253,
+      "latency_ms": 2523.97
+    },
+    {
+      "id": "CS06",
+      "split": "development",
+      "group": "confirm",
+      "input": "OK, thực hiện đi.",
+      "status": "PASS",
+      "checks": {
+        "updated_once": true,
+        "other_days_unchanged": true
+      },
+      "response": {
+        "status": "preview_updated",
+        "message": "Lịch trình 3 ngày tại Đà Nẵng đã được cập nhật thành công theo sở thích văn hóa. Ngày 1 bắt đầu buổi sáng tại Bãi biển Mỹ Khê, sau đó tiếp tục tham quan Chùa Tịnh Quang và Chùa Linh Quang. Ngày 2 bạn sẽ ghé thăm Chùa Nam Hải, Chùa Tâm Giác và Chùa An Long trong buổi sáng. Ngày 3 khép lại hành trình với Bãi biển Sơn Trà, dừng chân tại Café Bình Minh và kết thúc tại Chùa Hải Hội."
+      },
+      "understanding": [
+        {
+          "intent": "replanning",
+          "fields": {
+            "resolved_constraints": [],
+            "clear_fields": []
+          },
+          "answer": "Đang áp dụng phương án thay thế vào lịch trình của bạn.",
+          "interaction_mode": "confirm",
+          "clarification_required": false,
+          "ask_fields": []
+        }
+      ],
+      "tool_calls": [
+        "update_trip"
+      ],
+      "tokens": 4254,
+      "latency_ms": 2121.95
+    },
+    {
+      "id": "CS07",
+      "split": "development",
+      "group": "cancel",
+      "input": "Thôi, không đổi nữa.",
+      "status": "PASS",
+      "checks": {
+        "no_write": true,
+        "proposal_removed": true
+      },
+      "response": {
+        "status": "cancelled",
+        "message": "Mình đã hủy phương án đang chờ; lịch hiện tại được giữ nguyên."
+      },
+      "understanding": [
+        {
+          "intent": "cancel_action",
+          "fields": {
+            "resolved_constraints": [],
+            "clear_fields": []
+          },
+          "answer": "Đã hủy đề xuất thay đổi. Lịch trình của bạn được giữ nguyên.",
+          "interaction_mode": "cancel",
+          "clarification_required": false,
+          "ask_fields": []
+        }
+      ],
+      "tool_calls": [],
+      "tokens": 2762,
+      "latency_ms": 1473.83
+    },
+    {
+      "id": "CS09",
+      "split": "development",
+      "group": "mixed_confirm",
+      "input": "Đồng ý, nhưng chuyển sang ngày 3.",
+      "status": "PASS",
+      "checks": {
+        "no_write": true,
+        "clarified": true
+      },
+      "response": {
+        "status": "needs_clarification",
+        "message": "Bạn cho mình biết rõ ngày, điểm muốn thay và loại điểm thay thế nhé. Mình chưa sửa lịch."
+      },
+      "understanding": [
+        {
+          "intent": "replanning",
+          "fields": {
+            "resolved_constraints": [],
+            "clear_fields": [],
+            "modification_day": 3,
+            "remove_text": "Công viên Biển Đông",
+            "replacement_query": "điểm tâm linh"
+          },
+          "answer": "Vâng, tôi đã chuyển lịch thay thế sang ngày 3 cho bạn.",
+          "interaction_mode": "propose",
+          "clarification_required": false,
+          "ask_fields": []
+        }
+      ],
+      "tool_calls": [],
+      "tokens": 2805,
+      "latency_ms": 1467.42
+    },
+    {
+      "id": "CS17",
+      "split": "holdout",
+      "group": "confirm",
+      "input": "Ừ, chọn phương án này và thực hiện giúp mình.",
+      "status": "PASS",
+      "checks": {
+        "updated_once": true,
+        "other_days_unchanged": true
+      },
+      "response": {
+        "status": "preview_updated",
+        "message": "Đã cập nhật lịch trình 3 ngày tại Đà Nẵng theo yêu cầu của bạn. Ngày 1 bắt đầu buổi sáng tại Bãi biển Mỹ Khê, sau đó tiếp tục tham quan Chùa Tịnh Quang và Chùa Linh Quang. Ngày 2 bạn sẽ ghé thăm lần lượt Chùa Nam Hải, Chùa Tâm Giác và Chùa An Long trong buổi sáng. Ngày 3 bao gồm các điểm đến Bãi biển Sơn Trà, Café Bình Minh và kết thúc tại Chùa Hải Hội."
+      },
+      "understanding": [
+        {
+          "intent": "replanning",
+          "fields": {
+            "resolved_constraints": [],
+            "clear_fields": []
+          },
+          "answer": "Đã áp dụng phương án thay thế vào lịch trình của bạn.",
+          "interaction_mode": "confirm",
+          "clarification_required": false,
+          "ask_fields": []
+        }
+      ],
+      "tool_calls": [
+        "update_trip"
+      ],
+      "tokens": 4247,
+      "latency_ms": 2145.29
+    },
+    {
+      "id": "CS20",
+      "split": "holdout",
+      "group": "proposal",
+      "input": "Bạn thử tìm phương án thay Công viên Biển Đông bằng một điểm tâm linh giúp mình, chỉ tham khảo thôi.",
+      "status": "PASS",
+      "checks": {
+        "no_write": true,
+        "proposal_ready": true
+      },
+      "response": {
+        "status": "proposal_ready",
+        "message": "Mình đề xuất thay Công viên Biển Đông bằng Chùa Nam Hải ở ngày 2. Phương án đã được kiểm tra xếp vừa khung giờ hiện tại. Đây chỉ là đề xuất, lịch chưa thay đổi. Bạn có muốn áp dụng phương án này không?"
+      },
+      "understanding": [
+        {
+          "intent": "replanning",
+          "fields": {
+            "resolved_constraints": [],
+            "clear_fields": [],
+            "remove_text": "Công viên Biển Đông",
+            "replacement_query": "điểm tâm linh"
+          },
+          "answer": "Dạ, để tôi tìm phương án thay thế Công viên Biển Đông bằng một điểm tâm linh cho bạn tham khảo nhé.",
+          "interaction_mode": "propose",
+          "clarification_required": false,
+          "ask_fields": []
+        }
+      ],
+      "tool_calls": [],
+      "tokens": 2702,
+      "latency_ms": 1348.05
+    }
+  ]
+}

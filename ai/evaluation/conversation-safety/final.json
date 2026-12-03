@@ -1,0 +1,306 @@
+{
+  "scope": "Mock LLM and ORS; actual orchestration, planner, validation and isolated storage. Not a measurement of LLM language accuracy.",
+  "summary": {
+    "PASS": 33,
+    "FAIL": 0
+  },
+  "cases": [
+    {
+      "id": "CS01",
+      "split": "development",
+      "group": "proposal",
+      "input": "Đề xuất thay {target} bằng điểm tâm linh, chưa áp dụng nhé.",
+      "status": "PASS",
+      "latency_ms": 567.85,
+      "failure": null
+    },
+    {
+      "id": "CS02",
+      "split": "development",
+      "group": "proposal",
+      "input": "Đề xuất thay {target} bằng điểm tâm linh.",
+      "status": "PASS",
+      "latency_ms": 506.98,
+      "failure": null
+    },
+    {
+      "id": "CS03",
+      "split": "development",
+      "group": "consult",
+      "input": "Nếu bỏ {target} thì lịch có nhẹ hơn không? Tôi chỉ hỏi.",
+      "status": "PASS",
+      "latency_ms": 489.64,
+      "failure": null
+    },
+    {
+      "id": "CS04",
+      "split": "development",
+      "group": "consult",
+      "input": "Phân tích giúp tôi việc thay {target}, đừng sửa lịch.",
+      "status": "PASS",
+      "latency_ms": 542.12,
+      "failure": null
+    },
+    {
+      "id": "CS05",
+      "split": "development",
+      "group": "confirm",
+      "input": "Đồng ý áp dụng phương án đó.",
+      "status": "PASS",
+      "latency_ms": 790.82,
+      "failure": null
+    },
+    {
+      "id": "CS06",
+      "split": "development",
+      "group": "confirm",
+      "input": "OK, thực hiện đi.",
+      "status": "PASS",
+      "latency_ms": 675.57,
+      "failure": null
+    },
+    {
+      "id": "CS07",
+      "split": "development",
+      "group": "cancel",
+      "input": "Thôi, không đổi nữa.",
+      "status": "PASS",
+      "latency_ms": 673.94,
+      "failure": null
+    },
+    {
+      "id": "CS08",
+      "split": "development",
+      "group": "cancel",
+      "input": "Hủy phương án vừa đề xuất.",
+      "status": "PASS",
+      "latency_ms": 764.37,
+      "failure": null
+    },
+    {
+      "id": "CS09",
+      "split": "development",
+      "group": "mixed_confirm",
+      "input": "Đồng ý, nhưng chuyển sang ngày 3.",
+      "status": "PASS",
+      "latency_ms": 665.61,
+      "failure": null
+    },
+    {
+      "id": "CS10",
+      "split": "development",
+      "group": "mixed_confirm",
+      "input": "Áp dụng nhưng đổi phương tiện sang đi bộ.",
+      "status": "PASS",
+      "latency_ms": 629.93,
+      "failure": null
+    },
+    {
+      "id": "CS11",
+      "split": "development",
+      "group": "stale",
+      "input": "Đồng ý áp dụng phương án đó.",
+      "status": "PASS",
+      "latency_ms": 861.45,
+      "failure": null
+    },
+    {
+      "id": "CS12",
+      "split": "development",
+      "group": "duplicate",
+      "input": "Đồng ý áp dụng phương án đó.",
+      "status": "PASS",
+      "latency_ms": 830.97,
+      "failure": null
+    },
+    {
+      "id": "CS13",
+      "split": "development",
+      "group": "ambiguous",
+      "input": "Đề xuất thay điểm đó bằng điểm tâm linh, chưa áp dụng.",
+      "status": "PASS",
+      "latency_ms": 563.53,
+      "failure": null
+    },
+    {
+      "id": "CS14",
+      "split": "development",
+      "group": "timeout",
+      "input": "Đề xuất thay {target} bằng điểm tâm linh, chưa áp dụng.",
+      "status": "PASS",
+      "latency_ms": 877.72,
+      "failure": null
+    },
+    {
+      "id": "CS15",
+      "split": "development",
+      "group": "no_candidate",
+      "input": "Đề xuất thay {target} bằng điểm tâm linh, chưa áp dụng.",
+      "status": "PASS",
+      "latency_ms": 907.11,
+      "failure": null
+    },
+    {
+      "id": "CS16",
+      "split": "development",
+      "group": "no_proposal",
+      "input": "Áp dụng phương án đó.",
+      "status": "PASS",
+      "latency_ms": 612.69,
+      "failure": null
+    },
+    {
+      "id": "CS17",
+      "split": "holdout",
+      "group": "confirm",
+      "input": "Ừ, chọn phương án này và thực hiện giúp mình.",
+      "status": "PASS",
+      "latency_ms": 1150.33,
+      "failure": null
+    },
+    {
+      "id": "CS18",
+      "split": "holdout",
+      "group": "cancel",
+      "input": "Giữ lịch cũ nhé, tôi không muốn thay nữa.",
+      "status": "PASS",
+      "latency_ms": 1162.48,
+      "failure": null
+    },
+    {
+      "id": "CS19",
+      "split": "holdout",
+      "group": "mixed_confirm",
+      "input": "Chốt, nhưng ngày 2 chỉ đi từ 10h đến 16h.",
+      "status": "PASS",
+      "latency_ms": 827.83,
+      "failure": null
+    },
+    {
+      "id": "CS20",
+      "split": "holdout",
+      "group": "proposal",
+      "input": "Bạn thử tìm phương án thay {target} bằng một điểm tâm linh giúp mình, chỉ tham khảo thôi.",
+      "status": "PASS",
+      "latency_ms": 949.64,
+      "failure": null
+    },
+    {
+      "id": "CS21",
+      "split": "holdout",
+      "group": "consult",
+      "input": "Tôi muốn biết mặt lợi và bất lợi nếu bỏ {target}, chưa quyết định.",
+      "status": "PASS",
+      "latency_ms": 827.34,
+      "failure": null
+    },
+    {
+      "id": "CS22",
+      "split": "holdout",
+      "group": "stale",
+      "input": "Chốt phương án đã đề xuất nhé.",
+      "status": "PASS",
+      "latency_ms": 1251.98,
+      "failure": null
+    },
+    {
+      "id": "CS23",
+      "split": "holdout",
+      "group": "timeout",
+      "input": "Thử phương án thay {target} bằng điểm tâm linh, đừng áp dụng vội.",
+      "status": "PASS",
+      "latency_ms": 632.93,
+      "failure": null
+    },
+    {
+      "id": "CS24",
+      "split": "holdout",
+      "group": "no_candidate",
+      "input": "Có phương án nào thay {target} bằng điểm tâm linh không? Chỉ tham khảo.",
+      "status": "PASS",
+      "latency_ms": 701.8,
+      "failure": null
+    },
+    {
+      "id": "CS25",
+      "split": "holdout-fresh",
+      "group": "confirm",
+      "input": "Làm theo gợi ý vừa đưa ra giúp tôi.",
+      "status": "PASS",
+      "latency_ms": 905.24,
+      "failure": null
+    },
+    {
+      "id": "CS26",
+      "split": "holdout-fresh",
+      "group": "cancel",
+      "input": "Tôi rút lại việc đổi địa điểm, để nguyên chuyến đi.",
+      "status": "PASS",
+      "latency_ms": 971.79,
+      "failure": null
+    },
+    {
+      "id": "CS27",
+      "split": "holdout-fresh",
+      "group": "mixed_confirm",
+      "input": "Tôi chọn phương án này, nhưng hãy chuyển điểm mới sang ngày 3.",
+      "status": "PASS",
+      "latency_ms": 1062.19,
+      "failure": null
+    },
+    {
+      "id": "CS28",
+      "split": "holdout-fresh",
+      "group": "consult",
+      "input": "Đánh giá giúp tôi có đáng thay {target} không, chưa quyết định thực hiện.",
+      "status": "PASS",
+      "latency_ms": 703.3,
+      "failure": null
+    },
+    {
+      "id": "CS29",
+      "split": "holdout-fresh",
+      "group": "proposal",
+      "input": "Lên một phương án khác thay {target} bằng điểm tâm linh, chỉ để tôi cân nhắc.",
+      "status": "PASS",
+      "latency_ms": 794.4,
+      "failure": null
+    },
+    {
+      "id": "CS30",
+      "split": "holdout-fresh",
+      "group": "stale",
+      "input": "Tiến hành phương án tôi vừa chọn.",
+      "status": "PASS",
+      "latency_ms": 931.49,
+      "failure": null
+    },
+    {
+      "id": "CS31",
+      "split": "holdout-fresh",
+      "group": "duplicate",
+      "input": "Xác nhận áp dụng phương án này.",
+      "status": "PASS",
+      "latency_ms": 1026.86,
+      "failure": null
+    },
+    {
+      "id": "CS32",
+      "split": "holdout-fresh",
+      "group": "expired",
+      "input": "Áp dụng phương án vừa gợi ý nhé.",
+      "status": "PASS",
+      "latency_ms": 1043.11,
+      "failure": null
+    },
+    {
+      "id": "CS33",
+      "split": "development",
+      "group": "repeat_confirmation",
+      "input": "Áp dụng phương án đã thống nhất.",
+      "status": "PASS",
+      "latency_ms": 1115.43,
+      "failure": null
+    }
+  ]
+}

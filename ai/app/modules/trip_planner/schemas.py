@@ -131,6 +131,7 @@ class DayEdit(Contract):
     add_place_ids: list[Identifier] = Field(default_factory=list, max_length=30)
     replacement_query: str | None = Field(None, min_length=1, max_length=2000)
     window: TimeWindow | None = None
+    allow_optional_removal: bool = False
     ordered_place_ids: list[Identifier] | None = Field(None,max_length=30)
     duration_focus: list[Text] | None = Field(None,max_length=10)
 

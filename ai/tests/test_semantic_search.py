@@ -13,6 +13,16 @@ class PlaceSearchTests(unittest.TestCase):
     tearDown = fixtures.APITests.tearDown
     seed = fixtures.APITests.seed
 
+    def test_backend_sorting_before_pagination_and_missing_rating_last(self):
+        self.seed(place('a', name='Alpha', rating=3),
+                  place('b', name='Beta', rating=5),
+                  place('c', name='Gamma', rating=None))
+        for order, expected in [('asc', ['a', 'b', 'c']), ('desc', ['b', 'a', 'c'])]:
+            result = self.search('travel', infer_filters=False, sort_by='rating', sort_order=order)
+            self.assertEqual([r['place_id'] for r in result['results']], expected)
+        result = self.search('travel', infer_filters=False, sort_by='name', sort_order='desc', offset=1, limit=1)
+        self.assertEqual([r['place_id'] for r in result['results']], ['b'])
+
     def search(self, query, **kwargs):
         result = self.client.post("/api/v1/search/places", json={"query": query, **kwargs})
         self.assertEqual(result.status_code, 200, result.text)

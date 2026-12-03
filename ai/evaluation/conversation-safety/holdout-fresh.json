@@ -1,0 +1,81 @@
+{
+  "scope": "Mock LLM and ORS; actual orchestration, planner, validation and isolated storage. Not a measurement of LLM language accuracy.",
+  "summary": {
+    "PASS": 8,
+    "FAIL": 0
+  },
+  "cases": [
+    {
+      "id": "CS25",
+      "split": "holdout-fresh",
+      "group": "confirm",
+      "input": "Làm theo gợi ý vừa đưa ra giúp tôi.",
+      "status": "PASS",
+      "latency_ms": 603.67,
+      "failure": null
+    },
+    {
+      "id": "CS26",
+      "split": "holdout-fresh",
+      "group": "cancel",
+      "input": "Tôi rút lại việc đổi địa điểm, để nguyên chuyến đi.",
+      "status": "PASS",
+      "latency_ms": 548.97,
+      "failure": null
+    },
+    {
+      "id": "CS27",
+      "split": "holdout-fresh",
+      "group": "mixed_confirm",
+      "input": "Tôi chọn phương án này, nhưng hãy chuyển điểm mới sang ngày 3.",
+      "status": "PASS",
+      "latency_ms": 608.87,
+      "failure": null
+    },
+    {
+      "id": "CS28",
+      "split": "holdout-fresh",
+      "group": "consult",
+      "input": "Đánh giá giúp tôi có đáng thay {target} không, chưa quyết định thực hiện.",
+      "status": "PASS",
+      "latency_ms": 527.63,
+      "failure": null
+    },
+    {
+      "id": "CS29",
+      "split": "holdout-fresh",
+      "group": "proposal",
+      "input": "Lên một phương án khác thay {target} bằng điểm tâm linh, chỉ để tôi cân nhắc.",
+      "status": "PASS",
+      "latency_ms": 457.23,
+      "failure": null
+    },
+    {
+      "id": "CS30",
+      "split": "holdout-fresh",
+      "group": "stale",
+      "input": "Tiến hành phương án tôi vừa chọn.",
+      "status": "PASS",
+      "latency_ms": 758.04,
+      "failure": null
+    },
+    {
+      "id": "CS31",
+      "split": "holdout-fresh",
+      "group": "duplicate",
+      "input": "Xác nhận áp dụng phương án này.",
+      "status": "PASS",
+      "latency_ms": 619.49,
+      "failure": null
+    },
+    {
+      "id": "CS32",
+      "split": "holdout-fresh",
+      "group": "expired",
+      "input": "Áp dụng phương án vừa gợi ý nhé.",
+      "status": "PASS",
+      "latency_ms": 584.19,
+      "failure": null
+    }
+  ]
+}

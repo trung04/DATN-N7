@@ -13,6 +13,16 @@ router=APIRouter()
 router.include_router(semantic_router)
 router.include_router(recommendation_router)
 router.include_router(trip_router)
+from app.api.integration import router as integration_router
+from app.modules.trip_planner.demo_router import router as demo_trip_router
+from app.modules.semantic_search.indexing import router as indexing_router
+from app.modules.search_evaluation.router import router as evaluation_router
+from app.modules.module_evaluation.router import router as module_evaluation_router
+router.include_router(integration_router)
+router.include_router(demo_trip_router)
+router.include_router(indexing_router)
+router.include_router(evaluation_router)
+router.include_router(module_evaluation_router)
 logger=logging.getLogger(__name__)
 
 @router.get("/",include_in_schema=False)
@@ -52,3 +62,9 @@ def collection_info(request: Request):
 @router.post("/api/v1/chat",dependencies=[Depends(authorize)],tags=["Travel assistant"])
 def chat(body: UnifiedChatRequest,request: Request):
     return ChatWorkflow(request.app.state.recommendation).run(body)
+
+from app.workflows.planner_v2_workflow import PlannerV2Workflow,PlannerV2Request
+
+@router.post('/api/v2/planner/chat',dependencies=[Depends(authorize)],tags=['Experimental itinerary assistant'])
+def planner_v2_chat(body:PlannerV2Request,request:Request):
+    return PlannerV2Workflow(request.app.state.recommendation).run(body)

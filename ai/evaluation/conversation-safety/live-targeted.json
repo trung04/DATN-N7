@@ -1,0 +1,76 @@
+{
+  "scope": "Real Gemini on synthetic conversations/catalog; mock ORS, actual planner and storage. Exploratory scenarios, not overall language accuracy.",
+  "summary": {
+    "PASS": 2,
+    "FAIL": 0,
+    "BLOCKED": 0
+  },
+  "cases": [
+    {
+      "id": "CS06",
+      "split": "development",
+      "group": "confirm",
+      "input": "OK, thực hiện đi.",
+      "status": "PASS",
+      "checks": {
+        "updated_once": true,
+        "other_days_unchanged": true
+      },
+      "response": {
+        "status": "preview_updated",
+        "message": "Lịch trình 3 ngày tại Đà Nẵng đã được cập nhật thành công. Ngày 1 bắt đầu buổi sáng tại Bãi biển Mỹ Khê, tiếp tục tham quan Chùa Tịnh Quang và Chùa Linh Quang. Ngày 2 bạn sẽ ghé thăm lần lượt Chùa Nam Hải, Chùa Tâm Giác và Chùa An Long. Ngày 3 bao gồm các điểm đến Bãi biển Sơn Trà, dừng chân tại Café Bình Minh và kết thúc tại Chùa Hải Hội."
+      },
+      "understanding": [
+        {
+          "intent": "replanning",
+          "fields": {
+            "resolved_constraints": [],
+            "clear_fields": []
+          },
+          "answer": "Đang áp dụng phương án thay thế...",
+          "interaction_mode": "confirm",
+          "clarification_required": false,
+          "ask_fields": []
+        }
+      ],
+      "tool_calls": [
+        "update_trip"
+      ],
+      "tokens": 4227,
+      "latency_ms": 2513.77
+    },
+    {
+      "id": "CS17",
+      "split": "holdout",
+      "group": "confirm",
+      "input": "Ừ, chọn phương án này và thực hiện giúp mình.",
+      "status": "PASS",
+      "checks": {
+        "updated_once": true,
+        "other_days_unchanged": true
+      },
+      "response": {
+        "status": "preview_updated",
+        "message": "Đã cập nhật lịch trình 3 ngày tại Đà Nẵng theo phương án bạn đã chọn. Ngày 1 bắt đầu buổi sáng tại Bãi biển Mỹ Khê, tiếp tục ghé Chùa Tịnh Quang và Chùa Linh Quang. Ngày 2 bạn sẽ tham quan lần lượt Chùa Nam Hải, Chùa Tâm Giác và Chùa An Long vào buổi sáng. Ngày 3 bao gồm buổi sáng tại Bãi biển Sơn Trà, dừng chân tại Café Bình Minh và kết thúc tại Chùa Hải Hội."
+      },
+      "understanding": [
+        {
+          "intent": "replanning",
+          "fields": {
+            "resolved_constraints": [],
+            "clear_fields": []
+          },
+          "answer": "Đang thực hiện áp dụng phương án thay thế cho chuyến đi của bạn.",
+          "interaction_mode": "confirm",
+          "clarification_required": false,
+          "ask_fields": []
+        }
+      ],
+      "tool_calls": [
+        "update_trip"
+      ],
+      "tokens": 4260,
+      "latency_ms": 2195.91
+    }
+  ]
+}
