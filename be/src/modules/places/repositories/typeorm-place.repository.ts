@@ -23,6 +23,7 @@ import type {
 interface PlaceCatalogRow {
   id: string;
   categories: Array<{ code: string; name: string }>;
+  topics: Array<{ code: string; name: string }>;
   tags: string[];
   images: Array<{
     imageUrl: string;
@@ -30,7 +31,8 @@ interface PlaceCatalogRow {
     altText: string | null;
     attributionText: string | null;
   }>;
-  price: { minPrice: number; maxPrice: number; currency: string; pricingUnit: string; description: string | null } | null;
+  price: PlacePriceData | null;
+  referencePrices: PlacePriceData[];
 }
 
 @Injectable()
@@ -497,20 +499,33 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
       );
     }
 
-    if (catalog.referencePrice !== undefined) {
+    if (catalog.referencePrices !== undefined) {
       await manager.query(
         `UPDATE reference_prices SET deleted_at = now(), updated_at = now()
          WHERE place_id = $1 AND deleted_at IS NULL`,
         [placeId],
       );
-      if (catalog.referencePrice) {
-        const price = catalog.referencePrice;
+      for (const price of catalog.referencePrices) {
         await manager.query(
-          `INSERT INTO reference_prices (place_id, cost_type, min_price, max_price,
-             currency, pricing_unit, description, price_source, created_at, updated_at)
-           VALUES ($1, 'ADMISSION', $2, $3, $4, $5, $6, 'ADMIN', now(), now())`,
-          [placeId, price.minPrice, price.maxPrice, price.currency,
-            price.pricingUnit, price.description ?? null],
+          `INSERT INTO reference_prices (
+             place_id, cost_type, min_price, max_price, currency, pricing_unit,
+             description, price_source, confidence_score, valid_from, valid_until,
+             created_at, updated_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), now())`,
+          [
+            placeId,
+            price.costType,
+            price.minPrice,
+            price.maxPrice,
+            price.currency,
+            price.pricingUnit,
+            price.description ?? null,
+            price.priceSource ?? 'ADMIN',
+            price.confidenceScore ?? null,
+            price.validFrom ?? null,
+            price.validUntil ?? null,
+          ],
         );
       }
     }
@@ -546,6 +561,17 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
               AND c.deleted_at IS NULL
           ), '[]'::jsonb) AS categories,
           COALESCE((
+            SELECT jsonb_agg(
+              jsonb_build_object('code', t.code, 'name', t.name)
+              ORDER BY pt.created_at, t.code
+            )
+            FROM place_topics pt
+            JOIN topics t ON t.id = pt.topic_id
+            WHERE pt.place_id = p.id
+              AND pt.deleted_at IS NULL
+              AND t.deleted_at IS NULL
+          ), '[]'::jsonb) AS topics,
+          COALESCE((
             SELECT jsonb_agg(t.name ORDER BY pt.created_at, t.code)
             FROM place_topics pt
             JOIN topics t ON t.id = pt.topic_id
@@ -574,11 +600,16 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
           ), '[]'::jsonb) AS images,
           (
             SELECT jsonb_build_object(
+              'costType', rp.cost_type,
               'minPrice', rp.min_price,
               'maxPrice', rp.max_price,
               'currency', rp.currency,
               'pricingUnit', rp.pricing_unit,
-              'description', rp.description
+              'description', rp.description,
+              'priceSource', rp.price_source,
+              'confidenceScore', rp.confidence_score,
+              'validFrom', to_char(rp.valid_from, 'YYYY-MM-DD'),
+              'validUntil', to_char(rp.valid_until, 'YYYY-MM-DD')
             )
             FROM reference_prices rp
             WHERE rp.place_id = p.id
@@ -590,7 +621,31 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
               rp.valid_from DESC NULLS LAST,
               rp.id
             LIMIT 1
-          ) AS price
+          ) AS price,
+          COALESCE((
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'costType', rp.cost_type,
+                'minPrice', rp.min_price,
+                'maxPrice', rp.max_price,
+                'currency', rp.currency,
+                'pricingUnit', rp.pricing_unit,
+                'description', rp.description,
+                'priceSource', rp.price_source,
+                'confidenceScore', rp.confidence_score,
+                'validFrom', to_char(rp.valid_from, 'YYYY-MM-DD'),
+                'validUntil', to_char(rp.valid_until, 'YYYY-MM-DD')
+              )
+              ORDER BY
+                CASE WHEN rp.cost_type = 'ADMISSION' THEN 0 ELSE 1 END,
+                rp.valid_from DESC NULLS LAST,
+                rp.created_at ASC,
+                rp.id ASC
+            )
+            FROM reference_prices rp
+            WHERE rp.place_id = p.id
+              AND rp.deleted_at IS NULL
+          ), '[]'::jsonb) AS "referencePrices"
         FROM places p
         WHERE p.id = ANY($1::uuid[])
       `,
@@ -618,8 +673,10 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
     return {
       ...this.toSummary(place, catalog),
       categories: catalog?.categories ?? [],
+      topics: catalog?.topics ?? [],
       tags: catalog?.tags ?? [],
       images: catalog?.images ?? [],
+      referencePrices: catalog?.referencePrices ?? [],
     };
   }
 }

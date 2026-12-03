@@ -133,4 +133,11 @@ export class UpdatePlaceRequest {
   @ValidateNested()
   @Type(() => PlaceReferencePriceRequest)
   referencePrice?: PlaceReferencePriceRequest | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => PlaceReferencePriceRequest)
+  referencePrices?: PlaceReferencePriceRequest[];
 }

@@ -76,11 +76,16 @@ export interface PlaceImageData {
 }
 
 export interface PlacePriceData {
+  costType?: string;
   minPrice: number;
   maxPrice: number;
   currency: string;
   pricingUnit: string;
   description: string | null;
+  priceSource?: string | null;
+  confidenceScore?: number | null;
+  validFrom?: string | null;
+  validUntil?: string | null;
 }
 
 export interface PlaceSummaryData {
@@ -92,14 +97,29 @@ export interface PlaceSummaryData {
 
 export interface PlaceDetailsData extends PlaceSummaryData {
   categories: PlaceCategoryData[];
+  topics?: PlaceCategoryData[];
   tags: string[];
   images: PlaceImageData[];
+  referencePrices?: PlacePriceData[];
 }
 
 export interface PlaceCatalogOptions {
   cities: string[];
   categories: PlaceCategoryData[];
   topics: PlaceCategoryData[];
+}
+
+export interface PlaceReferencePriceWriteData {
+  costType: string;
+  minPrice: number;
+  maxPrice: number;
+  currency: string;
+  pricingUnit: string;
+  description?: string | null;
+  priceSource?: string | null;
+  confidenceScore?: number | null;
+  validFrom?: string | null;
+  validUntil?: string | null;
 }
 
 export interface PlaceCatalogWriteData {
@@ -113,13 +133,7 @@ export interface PlaceCatalogWriteData {
     height: number;
   };
   imageAltText?: string | null;
-  referencePrice?: {
-    minPrice: number;
-    maxPrice: number;
-    currency: string;
-    pricingUnit: string;
-    description?: string | null;
-  } | null;
+  referencePrices?: PlaceReferencePriceWriteData[];
 }
 
 export interface CreatePlaceData {

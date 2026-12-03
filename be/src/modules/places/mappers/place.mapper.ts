@@ -38,6 +38,7 @@ export class PlaceMapper {
       provinceCode: place.provinceCode,
       timezone: place.timezone,
       categories: item.categories,
+      topics: item.topics ?? [],
       tags: item.tags,
       amenities: place.amenities,
       images: item.images.map((image, index) => ({
@@ -46,6 +47,7 @@ export class PlaceMapper {
         altText: image.altText,
         attributionText: image.attributionText,
       })),
+      referencePrices: (item.referencePrices ?? (item.price ? [item.price] : [])).map((price) => this.toPrice(price)!),
       openingHours: place.openingHours,
       bestVisitTimes: place.bestVisitTimes,
       suitableFor: place.suitableFor,
@@ -83,11 +85,16 @@ export class PlaceMapper {
     if (!price) return null;
     return {
       isFree: price.minPrice === 0 && price.maxPrice === 0,
+      ...(price.costType !== undefined ? { costType: price.costType } : {}),
       minPrice: price.minPrice,
       maxPrice: price.maxPrice,
       currency: price.currency,
       pricingUnit: price.pricingUnit,
       description: price.description,
+      ...(price.priceSource !== undefined ? { priceSource: price.priceSource } : {}),
+      ...(price.confidenceScore !== undefined ? { confidenceScore: price.confidenceScore } : {}),
+      ...(price.validFrom !== undefined ? { validFrom: price.validFrom } : {}),
+      ...(price.validUntil !== undefined ? { validUntil: price.validUntil } : {}),
     };
   }
 }

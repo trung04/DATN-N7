@@ -37,11 +37,16 @@ export class PlaceImageResponse {
 
 export class PlacePriceResponse {
   isFree: boolean;
+  costType?: string;
   minPrice: number;
   maxPrice: number;
   currency: string;
   pricingUnit: string;
   description: string | null;
+  priceSource?: string | null;
+  confidenceScore?: number | null;
+  validFrom?: string | null;
+  validUntil?: string | null;
 }
 
 export class PlaceContactResponse {
@@ -80,9 +85,11 @@ export class PlaceResponse extends PlaceSummaryResponse {
   provinceCode: string | null;
   timezone: string | null;
   categories: PlaceCategoryResponse[];
+  topics?: PlaceCategoryResponse[];
   tags: string[];
   amenities: string[];
   images: PlaceImageResponse[];
+  referencePrices?: PlacePriceResponse[];
   openingHours: PlaceOpeningHoursResponse | null;
   bestVisitTimes: string[];
   suitableFor: string[];

@@ -9,6 +9,7 @@ import {
   CoordinatePairRequiredException,
   EmptyPlaceUpdateException,
   ExternalProviderConflictException,
+  InvalidPlacePriceException,
 } from '../exceptions/place.exceptions';
 import { InvalidPlaceImageException, PlaceImageNotFoundException } from '../exceptions/place-image.exceptions';
 import type { PlaceRepository } from '../interfaces/place.repository.interface';
@@ -312,5 +313,90 @@ describe('PlacesService', () => {
 
     expect(result.items).toHaveLength(40);
     expect(result).toMatchObject({ limit: 40, truncated: true });
+  });
+
+  it('normalizes multiple reference_prices rows and rejects invalid validity date ranges', async () => {
+    const saved = place();
+    createPlace.mockResolvedValue(saved);
+
+    await service.create({
+      name: saved.name,
+      latitude: 21.0285,
+      longitude: 105.8542,
+      status: PlaceStatus.ACTIVE,
+      referencePrices: [
+        {
+          costType: 'admission',
+          minPrice: 50000,
+          maxPrice: 100000,
+          currency: 'vnd',
+          pricingUnit: ' vé người lớn ',
+          description: ' Cuối tuần ',
+          priceSource: ' Trang chủ ',
+          confidenceScore: 0.9,
+          validFrom: '2026-01-01',
+          validUntil: '2026-12-31',
+        },
+        {
+          costType: 'parking',
+          minPrice: 5000,
+          maxPrice: 10000,
+          currency: 'VND',
+          pricingUnit: 'lượt',
+        },
+      ],
+    });
+
+    expect(createPlace).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({
+        referencePrices: [
+          {
+            costType: 'ADMISSION',
+            minPrice: 50000,
+            maxPrice: 100000,
+            currency: 'VND',
+            pricingUnit: 'vé người lớn',
+            description: 'Cuối tuần',
+            priceSource: 'Trang chủ',
+            confidenceScore: 0.9,
+            validFrom: '2026-01-01',
+            validUntil: '2026-12-31',
+          },
+          {
+            costType: 'PARKING',
+            minPrice: 5000,
+            maxPrice: 10000,
+            currency: 'VND',
+            pricingUnit: 'lượt',
+            description: null,
+            priceSource: 'ADMIN',
+            confidenceScore: null,
+            validFrom: null,
+            validUntil: null,
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      service.create({
+        name: saved.name,
+        latitude: 21.0285,
+        longitude: 105.8542,
+        status: PlaceStatus.ACTIVE,
+        referencePrices: [
+          {
+            costType: 'ADMISSION',
+            minPrice: 50000,
+            maxPrice: 100000,
+            currency: 'VND',
+            pricingUnit: 'người',
+            validFrom: '2026-12-31',
+            validUntil: '2026-01-01',
+          },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(InvalidPlacePriceException);
   });
 });

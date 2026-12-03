@@ -45,7 +45,7 @@ export class PlacesService {
     const longitude = input.longitude;
     this.assertCoordinatePair(latitude, longitude);
 
-    this.assertReferencePrice(input.referencePrice);
+    this.assertReferencePrices(input);
     const data = {
       name: input.name.trim(),
       description: this.normalizeNullable(input.description),
@@ -148,7 +148,7 @@ export class PlacesService {
   async update(id: string, input: UpdatePlaceRequest, file?: UploadedLodgingImage): Promise<PlaceEntity> {
     if (!file && this.isEmptyUpdate(input)) throw new EmptyPlaceUpdateException();
     const place = await this.findById(id);
-    this.assertReferencePrice(input.referencePrice);
+    this.assertReferencePrices(input);
 
     const nextLatitude =
       input.latitude === undefined ? place.latitude : input.latitude;
@@ -279,10 +279,19 @@ export class PlacesService {
       input.imageUrl,
       input.imageAltText,
       input.referencePrice,
+      input.referencePrices,
     ].every((value) => value === undefined);
   }
 
   private catalogInput(input: CreatePlaceRequest | UpdatePlaceRequest): PlaceCatalogWriteData {
+    const referencePrices =
+      input.referencePrices !== undefined
+        ? input.referencePrices.map((price) => this.normalizeReferencePrice(price))
+        : input.referencePrice !== undefined
+          ? input.referencePrice
+            ? [this.normalizeReferencePrice(input.referencePrice)]
+            : []
+          : undefined;
     return {
       ...(input.categoryCode !== undefined
         ? { categoryCodes: [input.categoryCode.trim().toUpperCase()] }
@@ -296,26 +305,54 @@ export class PlacesService {
       ...(input.imageAltText !== undefined
         ? { imageAltText: this.normalizeNullable(input.imageAltText) }
         : {}),
-      ...(input.referencePrice !== undefined
-        ? {
-            referencePrice: input.referencePrice
-              ? {
-                  ...input.referencePrice,
-                  currency: input.referencePrice.currency.toUpperCase(),
-                  pricingUnit: input.referencePrice.pricingUnit.trim(),
-                  description: this.normalizeNullable(input.referencePrice.description),
-                }
-              : null,
-          }
-        : {}),
+      ...(referencePrices !== undefined ? { referencePrices } : {}),
     };
   }
 
-  private assertReferencePrice(
-    referencePrice: CreatePlaceRequest['referencePrice'] | UpdatePlaceRequest['referencePrice'],
+  private normalizeReferencePrice(
+    price: NonNullable<CreatePlaceRequest['referencePrice']>,
+  ) {
+    return {
+      costType: (price.costType?.trim() || 'ADMISSION').toUpperCase(),
+      minPrice: price.minPrice,
+      maxPrice: price.maxPrice,
+      currency: (price.currency?.trim() || 'VND').toUpperCase(),
+      pricingUnit: price.pricingUnit.trim(),
+      description: this.normalizeNullable(price.description),
+      priceSource: this.normalizeNullable(price.priceSource) ?? 'ADMIN',
+      confidenceScore: price.confidenceScore ?? null,
+      validFrom: this.normalizeNullable(price.validFrom),
+      validUntil: this.normalizeNullable(price.validUntil),
+    };
+  }
+
+  private assertReferencePrices(
+    input: CreatePlaceRequest | UpdatePlaceRequest,
   ): void {
-    if (referencePrice && referencePrice.maxPrice < referencePrice.minPrice) {
-      throw new InvalidPlacePriceException();
+    const items =
+      input.referencePrices !== undefined
+        ? input.referencePrices
+        : input.referencePrice
+          ? [input.referencePrice]
+          : [];
+    for (const item of items) {
+      if (item.maxPrice < item.minPrice) {
+        throw new InvalidPlacePriceException();
+      }
+      if (
+        item.validFrom &&
+        item.validUntil &&
+        item.validUntil < item.validFrom
+      ) {
+        throw new InvalidPlacePriceException();
+      }
+      if (
+        item.confidenceScore !== undefined &&
+        item.confidenceScore !== null &&
+        (item.confidenceScore < 0 || item.confidenceScore > 1)
+      ) {
+        throw new InvalidPlacePriceException();
+      }
     }
   }
 

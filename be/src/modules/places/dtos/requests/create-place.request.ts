@@ -128,9 +128,21 @@ export class CreatePlaceRequest {
   @ValidateNested()
   @Type(() => PlaceReferencePriceRequest)
   referencePrice?: PlaceReferencePriceRequest | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => PlaceReferencePriceRequest)
+  referencePrices?: PlaceReferencePriceRequest[];
 }
 
 export class PlaceReferencePriceRequest {
+  @IsOptional()
+  @Transform(uppercase)
+  @Matches(/^[A-Z0-9_-]{1,60}$/)
+  costType = 'ADMISSION';
+
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
@@ -157,4 +169,27 @@ export class PlaceReferencePriceRequest {
   @IsString()
   @MaxLength(2000)
   description?: string | null;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(255)
+  priceSource?: string | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0)
+  @Max(1)
+  confidenceScore?: number | null;
+
+  @IsOptional()
+  @Transform(trim)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  validFrom?: string | null;
+
+  @IsOptional()
+  @Transform(trim)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  validUntil?: string | null;
 }
