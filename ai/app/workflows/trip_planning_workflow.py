@@ -32,7 +32,7 @@ class TripPlanningWorkflow:
             fields_override=understanding.fields.model_dump(mode='json',exclude_none=True) if understanding else None)
         response={"conversation_id":conversation["conversation_id"],"extraction":extracted,"trip":None}
         from app.modules.trip_planner.input_gate import check_inputs
-        clarification=check_inputs(body.message,extracted['draft'],conversation) if extracted['draft'].get('unresolved_constraints') else None
+        clarification=check_inputs(body.message,extracted['draft'],conversation) if not stored or extracted['draft'].get('unresolved_constraints') else None
         if clarification:
             conversation['draft']=extracted['draft']
             conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':clarification}])

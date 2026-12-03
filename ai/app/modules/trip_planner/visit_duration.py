@@ -21,6 +21,10 @@ def prepare_durations(req,candidates,rec=None):
                 if value is None or value.shape!=query.shape:
                     value=normalize(rec.content.embedding.embed_text(rec._text(c['place'])))
                 raw.append(float(query@value) if value is not None else 0.)
+    if req.duration_focus:
+        from app.modules.semantic_search.text_utils import folded
+        named={folded(term) for term in req.duration_focus}
+        raw=[value+2 if folded(candidate['place']['name']) in named else value for candidate,value in zip(candidates,raw)]
     low,high=min(raw),max(raw)
     for c,score in zip(candidates,raw):
         weight=(score-low)/(high-low) if high-low>1e-8 else .5

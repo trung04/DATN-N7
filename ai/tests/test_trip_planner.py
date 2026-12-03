@@ -119,8 +119,10 @@ class PlannerTests(unittest.TestCase):
         data=response.json()
         self.assertEqual(data["status"],"needs_clarification")
         self.assertEqual(data["extraction"]["missing_fields"],["start_date"])
-        response=self.client.post("/api/v1/trip-planner/chat",json={"user_id":"u","conversation_id":data["conversation_id"],"message":"Khởi hành 2026-11-02"})
+        response=self.client.post("/api/v1/trip-planner/chat",json={"user_id":"u","conversation_id":data["conversation_id"],"message":"Khởi hành 2099-12-26"})
         self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()['status'],'needs_clarification')
+        response=self.client.post("/api/v1/trip-planner/chat",json={"user_id":"u","conversation_id":data["conversation_id"],"message":"Đi 2 người, ô tô, mỗi ngày từ 9h đến 18h"})
         self.assertEqual(response.json()["status"],"created")
         self.assertEqual(len(response.json()["trip"]["days"]),2)
 

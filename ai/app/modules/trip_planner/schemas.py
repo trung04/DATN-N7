@@ -132,6 +132,7 @@ class DayEdit(Contract):
     replacement_query: str | None = Field(None, min_length=1, max_length=2000)
     window: TimeWindow | None = None
     ordered_place_ids: list[Identifier] | None = Field(None,max_length=30)
+    duration_focus: list[Text] | None = Field(None,max_length=10)
 
     @model_validator(mode="after")
     def distinct(self):
@@ -148,6 +149,7 @@ class ExtractRequest(Contract):
 
 
 class ChatRequest(Contract):
+    request_id: Identifier | None = None
     user_id: Identifier
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: Identifier | None = None

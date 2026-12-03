@@ -39,6 +39,8 @@ class ToolRegistry:
         self.rec,self.user_id=rec,user_id
 
     def execute(self,name,args):
+        from app.llm.telemetry import tool_call
+        tool_call(name,args)
         if name not in CONTRACTS:
             raise ValueError("Tool không được phép: "+name)
         parsed=CONTRACTS[name].model_validate(args)
