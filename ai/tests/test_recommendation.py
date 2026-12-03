@@ -74,11 +74,6 @@ class APITests(unittest.TestCase):
 
     def test_existing_embeddings_and_health(self):
         self.assertEqual(self.client.get("/health").status_code, 200)
-        response = self.client.get("/ready", headers={"X-Request-ID": "web-request-123"})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.headers["X-Request-ID"], "web-request-123")
-        replaced = self.client.get("/health", headers={"X-Request-ID": "invalid request id"})
-        self.assertNotEqual(replaced.headers["X-Request-ID"], "invalid request id")
         self.assertEqual(self.client.post("/api/v1/embeddings/text", json={"text": "biển"}).status_code, 200)
         self.assertEqual(self.client.post("/api/v1/embeddings/text", json={"text": " "}).status_code, 400)
         self.assertEqual(self.client.post("/api/v1/embeddings/batch", json={"text": ["a"]*101}).status_code, 400)

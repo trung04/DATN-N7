@@ -18,7 +18,12 @@ class TimeParserTests(unittest.TestCase):
 
 
 class ChatTimeRecoveryTests(unittest.TestCase):
-    setUp=fixtures.APITests.setUp
+    def setUp(self):
+        from datetime import datetime
+        fixtures.APITests.setUp(self)
+        clock=patch('app.modules.trip_planner.input_gate.datetime')
+        mocked=clock.start();mocked.now.return_value=datetime.fromisoformat('2026-11-30T12:00:00+07:00')
+        self.addCleanup(clock.stop)
     tearDown=fixtures.APITests.tearDown
 
     def test_exact_reported_message_does_not_reask_known_window(self):

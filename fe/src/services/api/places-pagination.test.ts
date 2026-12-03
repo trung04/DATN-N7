@@ -60,6 +60,7 @@ describe('public places pagination API', () => {
       sortBy: 'name',
       sortOrder: 'ASC',
       relevance: true,
+      searchMode: 'semantic',
     }, signal)
 
     const config = transport.mock.calls[0]?.[0] as AxiosRequestConfig
@@ -75,6 +76,24 @@ describe('public places pagination API', () => {
       relevance: true,
     })
     expect(result.meta).toEqual({ page: 2, limit: 10, total: 1700 })
+
+    transport.mockClear()
+    await api.publicPlaces({
+      page: 1,
+      limit: 10,
+      search: 'bien my khe',
+      sortBy: 'name',
+      sortOrder: 'ASC',
+      searchMode: 'keyword',
+    }, signal)
+    const keywordConfig = transport.mock.calls[0]?.[0] as AxiosRequestConfig
+    expect(keywordConfig).toMatchObject({ method: 'get', url: '/places', signal })
+    expect(keywordConfig.params).toMatchObject({
+      page: 1,
+      limit: 10,
+      search: 'bien my khe',
+      status: 'ACTIVE',
+    })
   })
 
   it('loads public filter options without loading place pages', async () => {
@@ -86,7 +105,7 @@ describe('public places pagination API', () => {
       config: {},
     })
 
-    await expect(api.publicPlaceOptions()).resolves.toEqual({ cities: ['Đà Nẵng'], categories: [{ code: 'ATTRACTION', name: 'Điểm tham quan' }] })
+    await expect(api.publicPlaceOptions()).resolves.toEqual({ cities: ['Đà Nẵng'], categories: [{ code: 'ATTRACTION', name: 'Điểm tham quan' }], topics: [] })
     const requests = transport.mock.calls.map(([config]) => config as AxiosRequestConfig)
     expect(requests).toHaveLength(1)
     expect(requests[0]?.url).toBe('/places/options')

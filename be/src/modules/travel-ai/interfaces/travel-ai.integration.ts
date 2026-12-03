@@ -70,6 +70,7 @@ export interface PreviewImportInput {
 export interface PlaceSearchInput {
   query: string;
   city?: string;
+  placeType?: 'Hotel' | 'Restaurant' | 'Attraction';
   category?: string;
   sortBy: 'relevance' | 'name' | 'rating';
   sortOrder: 'ASC' | 'DESC';
@@ -81,6 +82,8 @@ export interface PlaceSearchPage {
   ids: string[];
   total: number;
   usedSemanticRanking: boolean;
+  reasonsById?: Record<string, string[]>;
+  inferredFilters?: Record<string, unknown> | null;
 }
 
 export type TravelChatIntent = 'recommendation' | 'trip_planning';

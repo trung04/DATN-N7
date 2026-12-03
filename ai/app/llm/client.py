@@ -29,7 +29,7 @@ class GeminiClient:
             raise HTTPException(503,"use_llm=true cần GEMINI_API_KEY và GEMINI_MODEL hợp lệ")
         payload={"systemInstruction":{"parts":[{"text":system}]},
             "contents":[{"role":"user","parts":[{"text":message}]}],
-            "generationConfig":{"temperature":0,"responseMimeType":"application/json","responseJsonSchema":schema.model_json_schema()}}
+            "generationConfig":{"temperature":0,"responseMimeType":"application/json","responseJsonSchema":generation_schema(schema.model_json_schema())}}
         request=Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
             data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
         deadline=time.monotonic()+30
@@ -39,11 +39,20 @@ class GeminiClient:
             remaining=deadline-time.monotonic()
             if remaining<=0:break
             try:
+                from .telemetry import record
+                started=time.perf_counter()
+                record({'kind':'llm_attempt','attempt':attempt+1})
                 with urlopen(request,timeout=remaining) as response:
                     raw=response.read(1_000_001)
                 if len(raw)>1_000_000:
                     raise HTTPException(503,'Phản hồi Gemini vượt giới hạn xử lý. Hãy rút gọn yêu cầu và gửi lại.')
-                return parse_structured_response(json.loads(raw),schema)
+                decoded=json.loads(raw)
+                usage=decoded.get('usageMetadata',{})
+                record({'kind':'llm_response','latency_ms':(time.perf_counter()-started)*1000,'prompt_tokens':usage.get('promptTokenCount'),'output_tokens':usage.get('candidatesTokenCount'),'total_tokens':usage.get('totalTokenCount')})
+                parsed=parse_structured_response(decoded,schema)
+                from app.guardrails import safe_output
+                if hasattr(parsed,'answer') and not safe_output(parsed.answer):raise HTTPException(503,'LLM output rejected by safety validation')
+                return parsed
             except HTTPError as exc:
                 status=exc.code;invalid_output=False
                 exc.close()
@@ -72,3 +81,18 @@ class GeminiClient:
             "current_date":datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date().isoformat(),
             "timezone":"Asia/Ho_Chi_Minh"},ensure_ascii=False),schema)
         return result.model_dump(mode="json",exclude_none=True)
+
+
+def generation_schema(value):
+    """Keep provider grammar small; full Pydantic validation remains authoritative.
+
+    Numeric/string/array bounds multiply Gemini decoding states in this broad
+    extraction contract. They are enforced locally by parse_structured_response.
+    Types, enums, required keys and object structure are preserved.
+    """
+    local_only={'minLength','maxLength','minimum','maximum','exclusiveMinimum','exclusiveMaximum',
+                'minItems','maxItems','pattern','format','title'}
+    if isinstance(value,dict):
+        return {key:generation_schema(item) for key,item in value.items() if key not in local_only}
+    if isinstance(value,list):return [generation_schema(item) for item in value]
+    return value

@@ -105,4 +105,52 @@ describe('mergeAiPreviewIntoDraft', () => {
     expect(merged.activities.some(a => a.id === 'a-custom' && a.cost === 85000)).toBe(true)
     expect(merged.activities.some(a => a.id === 'a-day2' && a.cost === 50000)).toBe(true)
   })
+
+  it('adopts city, dates, and name from AI preview when starting from a blank draft', () => {
+    const blankTrip: Itinerary = {
+      id: '',
+      userId: 'u-1',
+      name: 'Lịch trình AI mới',
+      city: '',
+      startDate: '2026-12-04',
+      endDate: '2026-12-05',
+      adults: 2,
+      children: 0,
+      budget: 5000000,
+      note: '',
+      source: 'demo-planner',
+      status: 'DRAFT',
+    }
+    const preview: PlannerResult = {
+      trip: {
+        ...baseTrip,
+        id: 'draft-new-1',
+        name: 'Đà Nẵng 2 ngày',
+        city: 'Đà Nẵng',
+        startDate: '2026-12-10',
+        endDate: '2026-12-11',
+        adults: 2,
+        children: 0,
+      },
+      stops: [
+        { id: 'ai-1', tripId: 'draft-new-1', placeId: 'p-2', name: 'Cầu Rồng', address: 'Đà Nẵng', start: '2026-12-10T09:00:00+07:00', end: '2026-12-10T10:30:00+07:00', order: 1, note: '' },
+      ],
+      activities: [],
+      totalCost: null,
+      explanation: 'Lịch mới',
+    }
+
+    const merged = mergeAiPreviewIntoDraft({
+      currentTrip: blankTrip,
+      currentStops: [],
+      currentActivities: [],
+      preview,
+    })
+
+    expect(merged.trip.city).toBe('Đà Nẵng')
+    expect(merged.trip.name).toBe('Đà Nẵng 2 ngày')
+    expect(merged.trip.startDate).toBe('2026-12-10')
+    expect(merged.trip.endDate).toBe('2026-12-11')
+    expect(merged.stops).toHaveLength(1)
+  })
 })

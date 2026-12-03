@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
 import { HotelsModule } from '../hotels/hotels.module';
 import { PlacesModule } from '../places/places.module';
 import { UsersModule } from '../users/users.module';
@@ -9,7 +10,7 @@ import { PlaceSearchService } from './services/place-search.service';
 import { TravelAiService } from './services/travel-ai.service';
 
 @Module({
-  imports: [HotelsModule, PlacesModule, UsersModule],
+  imports: [AuthModule, HotelsModule, PlacesModule, UsersModule],
   controllers: [TravelAiController],
   providers: [
     PlaceSearchService,

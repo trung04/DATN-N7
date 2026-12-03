@@ -7,7 +7,7 @@ from app.core.config import env
 from app.modules.semantic_search.router import router as semantic_router
 from app.modules.recommendation.router import router as recommendation_router
 from app.modules.trip_planner.router import router as trip_router
-from app.workflows.chat_workflow import ChatWorkflow,UnifiedChatRequest,UnifiedChatResponse
+from app.workflows.chat_workflow import ChatWorkflow,UnifiedChatRequest
 
 router=APIRouter()
 router.include_router(semantic_router)
@@ -55,6 +55,6 @@ def collection_info(request: Request):
         logger.exception("Không thể lấy thông tin collection")
         raise HTTPException(500,"Không thể lấy thông tin collection từ Qdrant")
 
-@router.post("/api/v1/chat",response_model=UnifiedChatResponse,dependencies=[Depends(authorize)],tags=["Travel assistant"])
+@router.post("/api/v1/chat",dependencies=[Depends(authorize)],tags=["Travel assistant"])
 def chat(body: UnifiedChatRequest,request: Request):
     return ChatWorkflow(request.app.state.recommendation).run(body)

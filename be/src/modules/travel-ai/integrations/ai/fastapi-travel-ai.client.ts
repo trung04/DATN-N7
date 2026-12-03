@@ -26,7 +26,7 @@ import {
 const maxResponseBytes = 2 * 1024 * 1024;
 const maxConcurrentRequests = 6;
 const maxConcurrentSearches = 3;
-const searchTimeoutMs = 12000;
+const searchTimeoutMs = 45000;
 
 @Injectable()
 export class FastApiTravelAiClient implements TravelAiIntegration {
@@ -97,7 +97,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
       {
         user_id: input.userId,
         message: input.message,
-        intent: input.intent,
+        ...(input.intent === 'recommendation' ? { intent: 'recommendation' } : {}),
         conversation_id: input.conversationId ?? null,
         ...(input.draftId ? { draft_id: input.draftId } : {}),
         ...(input.expectedVersion !== undefined
@@ -118,7 +118,11 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
       {
         query: input.query,
         method: 'hybrid',
-        filters: { city: input.city, category: input.category },
+        filters: {
+          city: input.city,
+          ...(input.placeType ? { place_type: input.placeType } : {}),
+          ...(input.category ? { category: input.category } : {}),
+        },
         sort_by: input.sortBy,
         sort_order: input.sortOrder.toLowerCase(),
         offset: input.offset,

@@ -31,9 +31,12 @@
 - Chưa bảo đảm tổng ngân sách khi thiếu dữ liệu giá; bỏ riêng ràng buộc ngân sách không được làm mất các sở thích và điều kiện còn lại.
 - Bước diễn đạt có thể sử dụng thông báo dự phòng nếu lỗi model hoặc không đạt kiểm tra; dữ liệu lịch gốc vẫn được giữ nguyên.
 
-## Bản sửa tiếp theo: ưu tiên thời gian và diễn giải theo ngày
+## 03/12/2026 — Thu gọn và bảo vệ chatbot lập lịch
 
-- Không hỏi lại ưu tiên phân bổ thời gian đã nêu rõ trong yêu cầu tạo lịch.
-- Diễn giải từng ngày theo lịch thật, bao gồm buổi tối và các ngày sau ngày thứ ba.
-- Bổ sung metadata hiển thị địa điểm từ catalog bằng truy vấn theo nhóm; không xuất vector.
-- Thêm regression cho việc LLM bỏ sót ưu tiên thời gian và dữ kiện diễn giải nhiều ngày.
+- Chatbot chỉ thu thập yêu cầu, tạo/sửa/xem/lưu lịch, hủy thao tác chờ và hoàn tác preview; không điều phối Search/Recommendation độc lập.
+- Sửa nhận diện tham chiếu ngày/tên gần đúng, thao tác sửa chờ, ưu tiên thời gian và giữ các ngày không được yêu cầu thay đổi.
+- Kiểm định schema và ràng buộc trước lưu; tính đúng ngân sách hoạt động khi có giờ nghỉ/bữa trưa; bảo toàn bản hợp lệ khi sửa thất bại.
+- Bổ sung revision hội thoại, khóa theo phiên, request_id cho replay, giới hạn lượt gọi và spam theo người dùng tin cậy.
+- Giữ cấu hình, tool registry và test tích hợp sẵn có của feature/ai; không thêm frontend/backend, UI demo, dữ liệu hoặc khóa.
+- README và .env.example hướng dẫn biến tùy chọn CHAT_REQUESTS_PER_MINUTE, request_id và giới hạn nghiệm thu. Có script audit và regression có thể chạy lại.
+- Kiểm thử trực tiếp trên worktree bàn giao feature/ai: 286/286 PASS, 0 FAIL/ERROR/SKIP; compile Python và kiểm tra diff đều đạt. Đây là regression offline, không phải bằng chứng LLM đạt 95%.

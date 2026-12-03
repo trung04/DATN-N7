@@ -154,7 +154,11 @@ class PlaceSearchService:
         if query_vector is not None and valid:
             values = np.clip(np.stack([v for _,v in valid]) @ query_vector, -1, 1)
             similarities = {i: float(value) for (i,_), value in zip(valid, values)}
-        semantic_rank = {i: rank for rank,(i,_) in enumerate(sorted(similarities.items(), key=lambda x: (-x[1], eligible[x[0]]["p"]["place_id"])), 1)}
+        # BGE-M3 returns weak neighbors even for noise. Hybrid search still admits BM25 matches.
+        semantic_floor = 0.43 if body.method == 'hybrid' and body.min_similarity is None else body.min_similarity
+        semantic_candidates = ((i, score) for i, score in similarities.items()
+                               if semantic_floor is None or score >= semantic_floor)
+        semantic_rank = {i: rank for rank,(i,_) in enumerate(sorted(semantic_candidates, key=lambda x: (-x[1], eligible[x[0]]["p"]["place_id"])), 1)}
         lexical_rank = {i: rank for rank,i in enumerate(sorted((i for i,v in enumerate(lexical) if v > 0),
             key=lambda i: (-lexical[i], eligible[i]["p"]["place_id"])), 1)}
         results = []
@@ -174,7 +178,7 @@ class PlaceSearchService:
                 reasons.append("Tên địa điểm khớp chính xác")
             if lexical[i] > 0:
                 reasons.append("Khớp từ khóa trong tên hoặc nội dung")
-            if similarity is not None:
+            if i in semantic_rank:
                 reasons.append("Đã xếp hạng theo độ tương đồng ngữ nghĩa BGE")
             results.append({"place_id": c["p"]["place_id"], "name": c["p"]["name"],
                 "place_type": c["p"]["place_type"], "city": c["p"]["city"], "score": score,

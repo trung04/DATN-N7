@@ -105,6 +105,15 @@ class PlaceSearchTests(unittest.TestCase):
         self.seed(place("a"))
         self.assertEqual(self.search("biển",filters={"city":"Hà Nội"})["total"],0)
 
+    def test_hybrid_filters_weak_vectors_but_keeps_lexical_matches(self):
+        self.seed(place("cham", name="Bảo tàng Chăm"), place("bridge", name="Cầu Rồng"))
+        with patch.object(self.embedding, "embed_text", return_value=[-0.5] * 4):
+            noise = self.search("zqxvnotexistingzqxv", limit=1)
+            exact = self.search("Bao tang Cham", infer_filters=False)
+        self.assertEqual((noise["total"], noise["results"]), (0, []))
+        self.assertEqual([item["place_id"] for item in exact["results"]], ["cham"])
+        self.assertTrue(exact["results"][0]["exact_name_match"])
+
     def test_auth_and_validation(self):
         for body in [{"query":" "},{"query":"biển","limit":0},{"query":"biển","filters":{"radius_km":2}},
                      {"query":"biển","filters":{"amenities":["Hồ bơi"],"excluded_amenities":["Bể bơi"]}}]:

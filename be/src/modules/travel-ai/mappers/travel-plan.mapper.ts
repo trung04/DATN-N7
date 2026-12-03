@@ -13,7 +13,6 @@ export function toTravelPlan(
   }>,
 ): TravelPlanResponse {
   const stops: TravelPlanResponse['stops'] = [];
-  const plannedActivities: TravelPlanResponse['activities'] = [];
   for (const [index, { activity, place }] of activities.entries()) {
     const id = `${preview.id}-${index + 1}`;
     const note = activity.notes.join(' ').slice(0, 5000);
@@ -29,17 +28,6 @@ export function toTravelPlan(
       end: activity.end,
       order: index + 1,
       note,
-    });
-    plannedActivities.push({
-      id: `${id}-activity`,
-      stopId: id,
-      placeId: place.id,
-      name: place.name.slice(0, 200),
-      start: activity.start,
-      end: activity.end,
-      order: 1,
-      note,
-      cost: null,
     });
   }
 
@@ -59,7 +47,7 @@ export function toTravelPlan(
       source: 'demo-planner',
     },
     stops,
-    activities: plannedActivities,
+    activities: [],
     totalCost: null,
     draftId: preview.id,
     draftVersion: preview.version,
