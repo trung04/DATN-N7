@@ -1,5 +1,5 @@
 import type { FeatureCollection, Point } from 'geojson'
-import type { MapPlacePoint } from '@/types/domain'
+import type { Destination, MapPlacePoint } from '@/types/domain'
 
 type MapPlaceProperties = Pick<MapPlacePoint, 'id' | 'name' | 'categoryCode' | 'categoryName'> & {
   sortKey: number
@@ -61,4 +61,26 @@ export function toggleCategory(selected: string[], categoryCode: string): string
     ? selected.filter(code => code !== categoryCode)
     : [...selected, categoryCode]
   ).sort()
+}
+
+export function destinationToMapPoint(place: Destination): MapPlacePoint | null {
+  if (!Number.isFinite(place.lat) || !Number.isFinite(place.lng)) return null
+  return {
+    id: place.id,
+    source: 'BACKEND',
+    name: place.name,
+    categoryCode: null,
+    categoryName: place.category,
+    lat: place.lat!,
+    lng: place.lng!,
+    address: place.region || place.city,
+    city: place.city,
+    description: place.description,
+    rating: place.rating,
+    reviewCount: place.reviewCount,
+    estimatedVisitDurationMinutes: place.estimatedVisitDurationMinutes,
+    image: place.image ?? null,
+    openingHours: place.openingHours ?? undefined,
+    price: place.price,
+  }
 }
