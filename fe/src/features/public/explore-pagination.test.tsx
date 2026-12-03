@@ -29,6 +29,13 @@ vi.mock('@/hooks/data', () => ({
   usePublicPlace,
   usePublicPlaces,
   usePublicPlaceOptions,
+  useExploreRecommendations: () => ({
+    data: { items: [], personalized: false },
+    isLoading: false,
+    isFetching: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
   usePlaceReviews: () => ({ data: { total: 0, items: [] }, isLoading: false, error: null }),
   useMyPreference: () => ({ data: { preference: null }, isLoading: false, error: null }),
   usePreferenceOptions: () => ({ data: { categories: [], topics: [] }, isLoading: false, error: null }),
@@ -80,6 +87,7 @@ describe('ExplorePage pagination', () => {
       categoryCode: undefined,
       sortBy: 'name',
       sortOrder: 'ASC',
+      searchMode: 'keyword',
     })
     expect(screen.getAllByRole('link', { name: /Xem chi tiết/i })).toHaveLength(10)
     expect(screen.getByRole('navigation', { name: 'Phân trang' })).toBeInTheDocument()

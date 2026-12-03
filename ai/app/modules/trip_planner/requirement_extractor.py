@@ -42,7 +42,7 @@ class RequirementFields(Contract):
     day_stop_limits: dict[int,int] | None = None
     include_types: list[Literal['Attraction','Restaurant']] | None = None
     return_to_start: bool | None = None
-    unresolved_constraints: list[Text] | None = Field(None,max_length=30,description='Mandatory requirements not representable by other fields: accessibility/group capacity verification, road avoidance, per-day transport/themes/mandatory venue, multiple plans, restoring/moving/preserving days, breakfast times, min meals/day, minimum stop count, sunrise, airport deadline without known coordinates. Keep the original requirement; never silently drop it. [] only when user explicitly withdraws/resolves those requirements.')
+    unresolved_constraints: list[Text] | None = Field(None,max_length=30,description='Explicit mandatory requirements not representable by other fields: verified accessibility/capacity, road avoidance, per-day transport/themes/mandatory venue, multiple plans, restoring/moving/preserving days, breakfast times, min meals/day, minimum stop count, guaranteed astronomical event timing, airport deadline without known coordinates. Ordinary interests, quietness/crowd wishes and wanting to see sunrise are soft preferences, not verification demands. Keep genuine mandatory requirements; [] only when explicitly withdrawn/resolved.')
     max_daily_distance_km: float | None = Field(None,gt=0,le=1000)
     max_leg_minutes: int | None = Field(None,gt=0,le=600,description='Travel cap between consecutive stops, not travel from a hotel/origin.')
     max_origin_minutes: int | None = Field(None,gt=0,le=600,description='Maximum routing minutes from hotel/origin to each destination. Requires exact start_location; clarify if unknown, never substitute max_leg_minutes.')
@@ -86,20 +86,20 @@ class RequirementExtractor:
             warnings.append("Chuyến đi nhiều thành phố chưa hỗ trợ; hãy chọn một city")
         if match:=re.search(r"\b(\d{1,2})\s+ngay\b",text):
             fields["days"]=int(match[1])
-        if match:=re.search(r"\b(\d{1,2})\s+nguoi\b",text):
+        if match:=re.search(r"(?<!\w)(-?\d{1,3})\s+(?:người|nguoi)\b",message,re.I) or re.search(r"\b(\d{1,3})\s+nguoi\b",text):
             fields["party_size"]=int(match[1])
         if match:=re.search(r"\b(\d{4}-\d{2}-\d{2})\b",message):
             try: fields["start_date"]=date.fromisoformat(match[1]).isoformat()
-            except ValueError: warnings.append("Ngày khởi hành không hợp lệ")
+            except ValueError: raise ValueError('Ngày khởi hành không hợp lệ') from None
         elif match:=re.search(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b",message):
             try: fields["start_date"]=date(int(match[3]),int(match[2]),int(match[1])).isoformat()
-            except ValueError: warnings.append("Ngày khởi hành không hợp lệ")
+            except ValueError: raise ValueError('Ngày khởi hành không hợp lệ') from None
         match=re.search(r"(?:moi ngay.*?)(\d)(?:\s+(\d))?\s+(?:dia diem|diem)",text)
         match=match or re.search(r"\b(\d)(?:\s+(\d))?\s+(?:dia diem|diem)(?:\s+moi)?\s+ngay",text)
         if match:
             fields["stops_per_day"]=int(match[2] or match[1])
         preferences=[]
-        for value in ("biển","hoàng hôn","hải sản","cà phê","ẩm thực","thiên nhiên","văn hóa","bảo tàng","nghỉ dưỡng"):
+        for value in ("biển","bình minh","hoàng hôn","hải sản","cà phê","ẩm thực","thiên nhiên","văn hóa","bảo tàng","nghỉ dưỡng"):
             if (m:=re.search(r"\b"+re.escape(folded(value))+r"\b",text)) and not negative_before(text,m.start()):
                 preferences.append(value)
         if preferences:
@@ -131,7 +131,7 @@ class RequirementExtractor:
         # Preserve an explicit time priority even if the model omits it. Match only
         # stated preference labels inside a positive, bounded more-time clause.
         focus=[]
-        labels=list(dict.fromkeys([*preferences,*(context or {}).get('preferences',[]),*(fields.get('preferences') or [])]))
+        labels=list(dict.fromkeys([*preferences,*((context or {}).get('preferences') or []),*(fields.get('preferences') or [])]))
         for clause in re.finditer(r'\b(?:danh|de|uu tien)\s+(?:nhieu|them)\s+thoi gian(?:\s+hon)?\s+(?:cho|o)\s+([^.!?;\n]+)',text):
             if negative_before(text,clause.start()):continue
             target=clause[1]
@@ -240,8 +240,11 @@ class RequirementExtractor:
         if fields.get('stops_per_day') is not None:draft['fill_day']=False
         if len(found)>1:
             draft['unresolved_constraints']=list(dict.fromkeys([*draft.get('unresolved_constraints',[]),'Chuyến đi qua nhiều thành phố cần xác định phạm vi và thời gian di chuyển trước khi xếp lịch.']))
-        if re.search(r'\b(?:binh minh|sunrise)\b',text) and not re.search(r'\b(?:khong|bo|loai)\b',text):
-            draft['unresolved_constraints']=list(dict.fromkeys([*draft.get('unresolved_constraints',[]),'Cần xác minh địa điểm và thời điểm ngắm bình minh; hiện chưa hỗ trợ bảo đảm hoạt động này.']))
+        # Migrate only the exact blocker introduced by the old keyword rule when
+        # the user explicitly restates this as a wish. Keep genuine hard constraints.
+        legacy='Cần xác minh địa điểm và thời điểm ngắm bình minh; hiện chưa hỗ trợ bảo đảm hoạt động này.'
+        if re.search(r'\b(?:thich|mong muon|neu duoc)\b',text) and re.search(r'\b(?:binh minh|sunrise)\b',text) and not re.search(r'\b(?:bat buoc|phai|dam bao|chinh xac)\b',text):
+            draft['unresolved_constraints']=[c for c in draft.get('unresolved_constraints',[]) if c!=legacy]
         if 'may bay' in text and not explicit_transport and not (context or {}).get('transport'):
             draft.pop('transport',None)
         if fields.get('city') and (context or {}).get('city') and folded(fields['city'])!=folded(context['city']):

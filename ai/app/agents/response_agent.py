@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class GroundedResponse(Contract):
-    answer: str = Field(min_length=1, max_length=2000)
+    answer: str = Field(min_length=1, max_length=5000)
 
 
 def tool_evidence(output):
@@ -44,7 +44,7 @@ def tool_evidence(output):
                         total_places=sum(len(d.get('activities', [])) for d in trip.get('days', [])),
                         days=[{'day': index + 1, 'date': d.get('date'),
                                'total_places': len(d.get('activities', [])),
-                               'activities': [{k: a[k] for k in ('name', 'start_time', 'end_time') if k in a}
+                               'activities': [{k: (a[k][:200] if isinstance(a[k],str) else a[k][:2] if isinstance(a[k],list) else a[k]) for k in (('name','start_time','end_time','address','description','notes') if output.get('intent')=='view_trip' else ('name', 'start_time', 'end_time')) if k in a}
                                               for a in d.get('activities', [])[:30]]}
                               for index, d in enumerate(trip.get('days', [])[:14])],
                         warnings=[str(w)[:300] for w in trip.get('warnings', [])[:6]])
@@ -64,6 +64,9 @@ def present(message, output, confirmed_state=None):
     payload = json.dumps({'request': message[:2000], 'evidence': evidence}, ensure_ascii=False)
     try:
         answer = GeminiClient().generate(RESPONSE_SYSTEM, payload, GroundedResponse).answer.strip()
+        # A prose-only pass must not reinterpret a nonempty tool result as empty.
+        if evidence.get('places') and re.search(r'(?:không|chưa)\s+(?:tìm\s+)?(?:thấy|có)\s+(?:địa điểm|kết quả)|no\s+(?:matching\s+)?(?:results|places)',answer,re.I):
+            return None
         # Refuse accidental internal output; preserve the already computed result on presentation failure.
         if not answer or any(s in answer for s in ('GEMINI_API_KEY', 'ORS_API_KEY', 'Traceback',
                                                   'systemInstruction', 'place_id', 'draft_id')):

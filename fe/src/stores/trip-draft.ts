@@ -42,6 +42,7 @@ export interface TripDraftState {
     trip: Itinerary,
     initialStop?: Stopover,
   ) => void
+  initBlankAiDraft: (ownerKey: string) => void
   loadSavedTrip: (
     ownerKey: string,
     trip: Itinerary,
@@ -178,6 +179,46 @@ export const useTripDraftStore = create<TripDraftState>()(
           conversationId: undefined,
           messages: [],
           chatOpen: false,
+          explanation: '',
+          warnings: [],
+          plannerInterests: [],
+        })
+      },
+
+      initBlankAiDraft: ownerKey => {
+        const formatOffset = (offsetDays: number) => {
+          const date = new Date(Date.now() + 7 * 60 * 60 * 1000 + offsetDays * 86_400_000)
+          return date.toISOString().slice(0, 10)
+        }
+        set({
+          ownerKey,
+          draftKey: 'new',
+          mode: 'new',
+          trip: {
+            id: '',
+            userId: ownerKey,
+            name: 'Lịch trình AI mới',
+            city: '',
+            startDate: formatOffset(1),
+            endDate: formatOffset(2),
+            adults: 2,
+            children: 0,
+            budget: 5_000_000,
+            note: '',
+            source: 'demo-planner',
+            status: 'DRAFT',
+          },
+          stops: [],
+          activities: [],
+          dirty: false,
+          dirtySinceAi: false,
+          expectedUpdatedAt: undefined,
+          aiDraftId: undefined,
+          aiDraftVersion: undefined,
+          totalDistanceKm: null,
+          conversationId: undefined,
+          messages: [],
+          chatOpen: true,
           explanation: '',
           warnings: [],
           plannerInterests: [],

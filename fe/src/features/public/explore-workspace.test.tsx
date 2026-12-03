@@ -1,9 +1,9 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, Link } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Destination, TravelChatResponse } from '@/types/domain'
+import type { Destination, TravelRecommendation } from '@/types/domain'
 import { useExploreChatStore } from '@/stores/explore-chat'
 import { useSession } from '@/stores/session'
 
@@ -26,84 +26,74 @@ const catalogPlaces: Destination[] = [
     lng: 108.2468,
     rating: 4.5,
     reviewCount: 2809,
+    aiReason: 'Phù hợp tìm kiếm quán cà phê và không gian biển yên tĩnh',
   },
 ]
 
-const aiResponse: TravelChatResponse = {
-  conversationId: 'conv-explore-1',
-  intent: 'recommendation',
-  status: 'answered',
-  message: 'Mình tìm được 2 địa điểm nổi bật tại Đà Nẵng.',
-  messageSource: 'gemini',
-  degraded: false,
-  result: {
-    type: 'recommendation',
-    pois: [
-      {
-        id: 'poi-1',
-        type: 'destination',
-        name: 'Chùa Linh Ứng',
-        city: 'Đà Nẵng',
-        address: 'Bán đảo Sơn Trà',
-        category: 'ATTRACTION',
-        lat: 16.0999,
-        lng: 108.2772,
-        rating: 4.6,
-        reviewCount: 591,
-        image: null,
-        openingHours: '06:00 - 21:00',
-        price: 0,
-        tags: ['Văn hóa'],
-        description: 'Ngôi chùa nổi tiếng với tượng Phật Bà trên bán đảo Sơn Trà.',
-        score: 0.95,
-        reason: 'Xếp hạng theo độ tương đồng BGE-M3 · Điểm chất lượng Bayesian',
-      },
-      {
-        id: 'poi-2',
-        type: 'restaurant',
-        name: 'Hải sản Bé Mặn',
-        city: 'Đà Nẵng',
-        address: 'Võ Nguyên Giáp',
-        category: 'RESTAURANT',
-        lat: 16.071,
-        lng: 108.245,
-        rating: 4.4,
-        reviewCount: 410,
-        image: null,
-        price: 250000,
-        tags: ['Ẩm thực'],
-        description: 'Quán hải sản tươi sống ven biển.',
-        score: 0.89,
-        reason: 'Xếp hạng theo độ tương đồng BGE-M3 · Điểm chất lượng Bayesian',
-      },
-    ],
+const recommendedItems: TravelRecommendation[] = [
+  {
+    id: 'poi-1',
+    type: 'destination',
+    name: 'Chùa Linh Ứng',
+    city: 'Đà Nẵng',
+    address: 'Bán đảo Sơn Trà',
+    category: 'ATTRACTION',
+    lat: 16.0999,
+    lng: 108.2772,
+    rating: 4.6,
+    reviewCount: 591,
+    image: null,
+    openingHours: '06:00 - 21:00',
+    price: 0,
+    tags: ['Văn hóa'],
+    description: 'Ngôi chùa nổi tiếng với tượng Phật Bà trên bán đảo Sơn Trà.',
+    score: 0.95,
+    reason: 'Nổi bật tại Đà Nẵng · Đánh giá cao',
   },
+]
+const firstRecommendation = recommendedItems[0]!
+for (const [index, name] of ['Cầu Rồng', 'Bảo tàng Chăm', 'Bán đảo Sơn Trà'].entries()) {
+  recommendedItems.push({ ...firstRecommendation, id: `poi-${index + 2}`, name, reason: undefined })
 }
 
-const { chatMock, exploreChatMock, savePreferenceMock } = vi.hoisted(() => ({
-  chatMock: vi.fn(),
-  exploreChatMock: vi.fn(),
-  savePreferenceMock: vi.fn(),
+const { usePublicPlacesSpy, useExploreRecSpy } = vi.hoisted(() => ({
+  usePublicPlacesSpy: vi.fn(),
+  useExploreRecSpy: vi.fn(),
 }))
 
 vi.mock('@/services', () => ({
   isMock: false,
   repo: {
-    chat: chatMock,
-    exploreChat: exploreChatMock,
-    savePreference: savePreferenceMock,
     toggleFavorite: vi.fn(),
   },
 }))
 
 vi.mock('@/hooks/data', () => ({
-  usePublicPlaces: () => ({
-    data: { data: catalogPlaces, meta: { page: 1, limit: 10, total: 1 } },
-    isLoading: false,
-    isFetching: false,
-    error: null,
-    refetch: vi.fn(),
-  }),
+  usePublicPlaces: (query: unknown) => {
+    usePublicPlacesSpy(query)
+    const searchMode = (query as { searchMode?: string })?.searchMode ?? 'keyword'
+    return {
+      data: {
+        data: catalogPlaces,
+        meta: { page: 1, limit: 10, total: 1 },
+        searchMode,
+      },
+      isLoading: false,
+      isFetching: false,
+      error: null,
+      refetch: vi.fn(),
+    }
+  },
+  useExploreRecommendations: (input: unknown) => {
+    useExploreRecSpy(input)
+    return {
+      data: { items: recommendedItems, personalized: false },
+      isLoading: false,
+      isFetching: false,
+      error: null,
+      refetch: vi.fn(),
+    }
+  },
   usePublicPlaceOptions: () => ({
     data: {
       cities: ['Đà Nẵng'],
@@ -126,36 +116,6 @@ vi.mock('@/hooks/data', () => ({
       items: [
         { id: 'r1', rating: 5, text: 'Cảnh đẹp và rất sạch sẽ.', occurredAt: '2026-09-01' },
         { id: 'r2', rating: 4.5, text: 'Nên đi vào sáng sớm.', occurredAt: '2026-09-05' },
-      ],
-    },
-    isLoading: false,
-    error: null,
-  }),
-  useMyPreference: () => ({
-    data: {
-      preference: {
-        userId: 'tourist-1',
-        categories: [{ code: 'ATTRACTION', name: 'Điểm tham quan' }],
-        topics: [{ code: 'BEACH', name: 'Biển' }],
-        budget: 6000000,
-        style: 'Cân bằng',
-        transport: 'Ô tô',
-        destinations: [],
-      },
-    },
-    isLoading: false,
-    error: null,
-  }),
-  usePreferenceOptions: () => ({
-    data: {
-      categories: [
-        { code: 'ATTRACTION', name: 'Điểm tham quan' },
-        { code: 'RESTAURANT', name: 'Nhà hàng' },
-      ],
-      topics: [
-        { code: 'BEACH', name: 'Biển' },
-        { code: 'FOOD', name: 'Ẩm thực' },
-        { code: 'NATURE', name: 'Thiên nhiên' },
       ],
     },
     isLoading: false,
@@ -206,7 +166,6 @@ function renderExplore(initialEntry = '/explore') {
               </div>
             }
           />
-          <Route path="/ai/trip-planner" element={<div>Planner Destination Page</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -215,14 +174,13 @@ function renderExplore(initialEntry = '/explore') {
 
 describe('ExploreWorkspacePage', () => {
   beforeEach(() => {
-    chatMock.mockReset()
-    exploreChatMock.mockReset()
-    savePreferenceMock.mockReset()
+    usePublicPlacesSpy.mockReset()
+    useExploreRecSpy.mockReset()
     sessionStorage.clear()
     useSession.setState({ user: null, draft: null, plannerSeedPois: [], authReady: true })
     useExploreChatStore.setState({
       ownerKey: 'guest',
-      chatOpen: true,
+      chatOpen: false,
       mapOpen: true,
       viewMode: 'catalog',
       conversationId: undefined,
@@ -238,95 +196,72 @@ describe('ExploreWorkspacePage', () => {
 
   afterEach(cleanup)
 
-  it('persists conversation across POI detail navigation, hides technical BGE-M3 text, and resets cleanly via new conversation button', async () => {
-    exploreChatMock.mockResolvedValueOnce(aiResponse)
+  it('pages recommendations by three and toggles them while searching', async () => {
     const user = userEvent.setup()
     renderExplore()
+    const recommendations = within(screen.getByRole('region', { name: 'Gợi ý bởi AI dành cho bạn' }))
+    const cards = () => recommendations.queryAllByRole('heading', { level: 3 })
+    expect(cards()).toHaveLength(3)
+    await user.click(recommendations.getByRole('button', { name: 'Gợi ý tiếp theo' }))
+    expect(cards()).toHaveLength(1)
+    expect(cards()[0]).toHaveTextContent('Bán đảo Sơn Trà')
+    await user.click(recommendations.getByRole('button', { name: 'Gợi ý trước' }))
+    expect(cards()).toHaveLength(3)
 
-    const input = screen.getByLabelText('Nhập câu hỏi cho trợ lý AI')
-    await user.type(input, 'Gợi ý Đà Nẵng thích biển')
-    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }))
-
-    await waitFor(() => {
-      expect(exploreChatMock).toHaveBeenCalledWith({
-        message: 'Gợi ý Đà Nẵng thích biển',
-      })
-    })
-
-    // Shows POI description & Vietnamese category, NEVER technical BGE-M3/Bayesian debug string
-    expect(screen.getByText('1. Chùa Linh Ứng')).toBeInTheDocument()
-    expect(screen.getByText('Ngôi chùa nổi tiếng với tượng Phật Bà trên bán đảo Sơn Trà.')).toBeInTheDocument()
-    expect(screen.queryByText(/BGE-M3/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/Bayesian/i)).not.toBeInTheDocument()
-
-    // Map must NOT display any marker until user clicks "Trên bản đồ"
-    expect(screen.getByTestId('poi-results-map')).toHaveAttribute('data-marker-count', '0')
-    const mapLocateButtons = screen.getAllByRole('button', { name: 'Trên bản đồ' })
-    await user.click(mapLocateButtons[0]!)
-    expect(screen.getByTestId('poi-results-map')).toHaveAttribute('data-marker-count', '1')
-    expect(screen.getByTestId('poi-results-map')).toHaveTextContent('Chùa Linh Ứng')
-
-    // Navigate to POI detail and return -> conversation & AI results are preserved!
-    const detailLinks = screen.getAllByRole('link', { name: 'Xem chi tiết' })
-    await user.click(detailLinks[0]!)
-    expect(await screen.findByText('POI Detail Mock')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('link', { name: 'Quay lại Khám phá' }))
-    expect(await screen.findByText('1. Chùa Linh Ứng')).toBeInTheDocument()
-    expect(screen.getByText('Mình tìm được 2 địa điểm nổi bật tại Đà Nẵng.')).toBeInTheDocument()
-
-    // Click "Hội thoại mới" -> clears conversation and input draft
-    await user.type(screen.getByLabelText('Nhập câu hỏi cho trợ lý AI'), 'đang gõ dở')
-    await user.click(screen.getByRole('button', { name: 'Hội thoại mới' }))
-    expect(screen.getByLabelText('Nhập câu hỏi cho trợ lý AI')).toHaveValue('')
-    expect(screen.getByText('Đã bắt đầu hội thoại mới.')).toBeInTheDocument()
-    expect(screen.queryByText('1. Chùa Linh Ứng')).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText('Tìm địa điểm'), 'bien my khe{Enter}')
+    expect(cards()).toHaveLength(0)
+    await user.click(recommendations.getByRole('button', { name: 'Xem gợi ý' }))
+    expect(cards()).toHaveLength(3)
+    await user.click(recommendations.getByRole('button', { name: 'Thu gọn' }))
+    expect(cards()).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'Xóa từ khóa' }))
+    expect(cards()).toHaveLength(3)
   })
 
-  it('uses compact tag popover for Explore-only preferences without calling savePreference and navigates tourist to planner', async () => {
-    useSession.setState({
-      user: {
-        id: 'tourist-1',
-        name: 'Du Khách',
-        email: 'khach@demo.vn',
-        role: 'tourist',
-        verified: true,
-      },
-      draft: null,
-      plannerSeedPois: [],
-      authReady: true,
-    })
-    chatMock.mockResolvedValueOnce(aiResponse)
+  it('renders no chatbot UI on /explore and switches cleanly between keyword and semantic AI search', async () => {
     const user = userEvent.setup()
     renderExplore()
 
-    // Open compact tag popover
-    await user.click(screen.getByRole('button', { name: 'Chọn tag sở thích cho trang khám phá' }))
-    expect(screen.getByRole('button', { name: 'Biển' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Thiên nhiên' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByRole('button', { name: 'Mở Trợ lý AI' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Nhập câu hỏi cho trợ lý AI')).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Thiên nhiên' }))
-    expect(screen.getByRole('button', { name: 'Thiên nhiên' })).toHaveAttribute('aria-pressed', 'true')
-    expect(savePreferenceMock).not.toHaveBeenCalled()
+    // Shows "Gợi ý bởi AI dành cho bạn" section with recommended POIs and reasons
+    expect(screen.getByRole('heading', { name: 'Gợi ý bởi AI dành cho bạn' })).toBeInTheDocument()
+    expect(screen.getByText('1. Chùa Linh Ứng')).toBeInTheDocument()
+    expect(screen.getByText('Nổi bật tại Đà Nẵng · Đánh giá cao')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Xong' }))
+    // Select a quick preference chip for AI recommendations
+    await user.click(screen.getByRole('button', { name: 'Biển' }))
+    expect(useExploreRecSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ preferences: ['Biển'] }),
+    )
 
-    await user.type(screen.getByLabelText('Nhập câu hỏi cho trợ lý AI'), 'Đà Nẵng ăn gì chơi gì')
-    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }))
+    // Default keyword search
+    const searchInput = screen.getByLabelText('Tìm địa điểm')
+    await user.type(searchInput, 'bien my khe')
+    await user.click(screen.getByRole('button', { name: 'Tìm kiếm' }))
+    expect(usePublicPlacesSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        search: 'bien my khe',
+        searchMode: 'keyword',
+      }),
+    )
 
-    await waitFor(() => {
-      expect(chatMock).toHaveBeenCalledWith({
-        message: 'Đà Nẵng ăn gì chơi gì',
-        intent: 'recommendation',
-        usePreferences: true,
-        preferences: ['Biển', 'Điểm tham quan', 'Thiên nhiên'],
-      })
-    })
-    expect(savePreferenceMock).not.toHaveBeenCalled()
+    // Toggle to semantic AI search
+    await user.click(screen.getByRole('button', { name: /Tìm ngữ nghĩa AI/i }))
+    expect(usePublicPlacesSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        search: 'bien my khe',
+        searchMode: 'semantic',
+        relevance: true,
+      }),
+    )
+    expect(screen.getByText('Phù hợp tìm kiếm quán cà phê và không gian biển yên tĩnh')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /Lập lịch trình với AI/i }))
-    expect(await screen.findByText('Planner Destination Page')).toBeInTheDocument()
-    expect(useSession.getState().plannerSeedPois).toHaveLength(2)
+    // Map only shows active marker when user clicks "Trên bản đồ"
+    expect(screen.getByTestId('poi-results-map')).toHaveAttribute('data-marker-count', '0')
+    await user.click(screen.getAllByRole('button', { name: 'Trên bản đồ' })[0]!)
+    expect(screen.getByTestId('poi-results-map')).toHaveAttribute('data-marker-count', '1')
   })
 
   it('renders opening hours list and review slider on POI detail sections', async () => {
@@ -347,19 +282,14 @@ describe('ExploreWorkspacePage', () => {
     expect(screen.getByText(/Nên đi vào sáng sớm\./)).toBeInTheDocument()
   })
 
-  it('shows floating bottom-left AI and bottom-right Map buttons when panels are closed', async () => {
-    useExploreChatStore.setState({ chatOpen: false, mapOpen: false })
+  it('shows floating bottom-right Map button when map panel is closed', async () => {
+    useExploreChatStore.setState({ mapOpen: false })
     const user = userEvent.setup()
     renderExplore()
 
-    const aiFab = screen.getByRole('button', { name: 'Mở Trợ lý AI' })
-    const mapFab = screen.getByRole('button', { name: 'Mở Bản đồ' })
-    expect(aiFab).toBeInTheDocument()
-    expect(mapFab).toBeInTheDocument()
-
-    await user.click(aiFab)
-    expect(useExploreChatStore.getState().chatOpen).toBe(true)
     expect(screen.queryByRole('button', { name: 'Mở Trợ lý AI' })).not.toBeInTheDocument()
+    const mapFab = screen.getByRole('button', { name: 'Mở Bản đồ' })
+    expect(mapFab).toBeInTheDocument()
 
     await user.click(mapFab)
     expect(useExploreChatStore.getState().mapOpen).toBe(true)

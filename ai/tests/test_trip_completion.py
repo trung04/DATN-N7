@@ -26,7 +26,7 @@ class EngineCompletionTests(unittest.TestCase):
         # The benchmark is executable without search/model/provider dependencies.
         import importlib.util
         from pathlib import Path
-        path=Path('/app/scripts/benchmark_trip_planner.py')
+        path=Path(__file__).resolve().parents[1]/'scripts'/'benchmark_trip_planner.py'
         if not path.exists():self.skipTest('Mount scripts/ to run benchmark integration')
         spec=importlib.util.spec_from_file_location('benchmark',path);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         results=module.run()

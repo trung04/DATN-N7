@@ -108,7 +108,7 @@ describe('Travel AI facade (local HTTP upstream)', () => {
     }
     if (req.url === '/api/v1/recommendations') {
       reply(res, 200, {
-        user_id: userId,
+        user_id: (body as { user_id?: string }).user_id ?? userId,
         recommendations: [
           {
             place_id: placeId,
@@ -158,8 +158,19 @@ describe('Travel AI facade (local HTTP upstream)', () => {
       return;
     }
     if (req.url === '/api/v1/chat') {
-      if ((body as { intent?: string }).intent === 'trip_planning') {
+      if ((body as { intent?: string }).intent !== 'recommendation') {
         const msg = String((body as { message?: string }).message ?? '');
+        if (msg === 'chat temporarily unavailable') {
+          reply(res, 200, {
+            conversation_id: 'conversation-plan',
+            intent: null,
+            status: 'temporarily_unavailable',
+            message: 'Bạn thử lại sau nhé.',
+            message_source: 'template_fallback',
+            degraded: true,
+          });
+          return;
+        }
         if (msg.includes('cần làm rõ')) {
           reply(res, 200, {
             conversation_id: 'conversation-plan',
@@ -237,12 +248,22 @@ describe('Travel AI facade (local HTTP upstream)', () => {
       return;
     }
     if (req.url === '/api/v1/search/places') {
+      if ((body as { query?: string }).query === 'zqxvnotexistingzqxv') {
+        reply(res, 200, { retrieval: 'local_exact_bge_bm25_rrf', offset: 1, limit: 1, total: 0, results: [] });
+        return;
+      }
       reply(res, 200, {
         retrieval: 'local_exact_bge_bm25_rrf',
         offset: 1,
         limit: 1,
         total: 2,
-        results: [{ place_id: placeId, semantic_score: 0.8 }],
+        results: [
+          {
+            place_id: placeId,
+            semantic_score: 0.8,
+            reasons: ['Gần biển và phù hợp ngữ nghĩa'],
+          },
+        ],
       });
       return;
     }
@@ -405,7 +426,7 @@ describe('Travel AI facade (local HTTP upstream)', () => {
         body: {
           method: 'hybrid',
           query: searchInput.search,
-          filters: { city: 'Đà Nẵng', category: 'Điểm tham quan' },
+          filters: { city: 'Đà Nẵng', place_type: 'Attraction' },
           sort_by: 'relevance',
           sort_order: 'asc',
           offset: 1,
@@ -424,7 +445,13 @@ describe('Travel AI facade (local HTTP upstream)', () => {
       [placeId],
     );
     expect(response.body).toMatchObject({
-      data: [{ id: placeId, name: 'Địa điểm trong ứng dụng' }],
+      data: [
+        {
+          id: placeId,
+          name: 'Địa điểm trong ứng dụng',
+          aiReason: 'Gần biển và phù hợp ngữ nghĩa',
+        },
+      ],
       meta: { page: 2, limit: 1, total: 2 },
       searchMode: 'semantic',
     });
@@ -447,6 +474,14 @@ describe('Travel AI facade (local HTTP upstream)', () => {
         status: PlaceStatus.ACTIVE,
       }),
     );
+  });
+
+  it('keeps an empty successful search in semantic mode without a keyword fallback', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/ai/places/search')
+      .send({ ...searchInput, search: 'zqxvnotexistingzqxv' })
+      .expect(200, { data: [], meta: { page: 2, limit: 1, total: 0 }, searchMode: 'semantic', inferredFilters: null });
+    expect(findPlaces).not.toHaveBeenCalled();
   });
 
   it('protects the endpoint and rejects supplied user identity', async () => {
@@ -638,7 +673,6 @@ describe('Travel AI facade (local HTTP upstream)', () => {
         url: '/api/v1/chat',
         body: expect.objectContaining({
           user_id: userId,
-          intent: 'trip_planning',
           use_llm: true,
           preview_only: true,
           context: expect.objectContaining({
@@ -650,6 +684,7 @@ describe('Travel AI facade (local HTTP upstream)', () => {
         }),
       }),
     );
+    expect(outbound[0]?.body).not.toHaveProperty('intent');
     expect(result.body).toEqual(
       expect.objectContaining({
         intent: 'trip_planning',
@@ -705,9 +740,7 @@ describe('Travel AI facade (local HTTP upstream)', () => {
             start: date + 'T09:00:00+07:00',
           }),
         ],
-        activities: [
-          expect.objectContaining({ stopId: draftId + '-1', cost: null }),
-        ],
+        activities: [],
         totalCost: null,
         warnings: ['Tuyến ước tính'],
       }),
@@ -826,5 +859,76 @@ describe('Travel AI facade (local HTTP upstream)', () => {
       .expect(200);
     expect(clarify.body.status).toBe('needs_clarification');
     expect(clarify.body.result).toEqual({ type: 'trip_preview', preview: null });
+  });
+
+  it('keeps active semantic search hits even when some AI results are inactive or missing', async () => {
+    findPlaces.mockResolvedValue({
+      total: 0,
+      items: [],
+    });
+    const emptyRes = await request(app.getHttpServer())
+      .post('/api/v1/ai/places/search')
+      .send(searchInput)
+      .expect(200);
+    expect(emptyRes.body).toMatchObject({
+      data: [],
+      meta: { page: 2, limit: 1, total: 1 },
+      searchMode: 'semantic',
+    });
+  });
+
+  it('serves explore recommendations for guests and authenticated tourists', async () => {
+    const guest = await request(app.getHttpServer())
+      .post('/api/v1/ai/explore/recommendations')
+      .send({ query: 'biển đẹp', city: 'Đà Nẵng' })
+      .expect(200);
+    expect(guest.body.personalized).toBe(false);
+    expect(guest.body.items).toHaveLength(1);
+    expect(guest.body.items[0]).toMatchObject({
+      id: placeId,
+      reason: 'Gần biển',
+    });
+    expect(outbound[0]?.body).toMatchObject({
+      mode: 'content_rating',
+    });
+
+    const tourist = await request(app.getHttpServer())
+      .post('/api/v1/ai/explore/recommendations')
+      .set('Cookie', cookie)
+      .send({})
+      .expect(200);
+    expect(tourist.body.personalized).toBe(true);
+    expect(tourist.body.items).toHaveLength(1);
+    expect(outbound[1]?.body).toMatchObject({
+      user_id: userId,
+      mode: 'auto',
+    });
+  });
+
+  it('supports chat-first blank trip_planning without initial form or draft and omits upstream intent', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/ai/chat')
+      .set('Cookie', cookie)
+      .send({
+        intent: 'trip_planning',
+        message: 'Lập lịch trình Đà Nẵng 2 ngày cho 2 người',
+      })
+      .expect(200);
+    expect(res.body.status).toBe('preview_created');
+    expect(res.body.result.preview).toBeTruthy();
+    expect(outbound[0]?.body).not.toHaveProperty('intent');
+    expect(outbound[0]?.body).toMatchObject({
+      preview_only: true,
+      context: {},
+    });
+  });
+
+  it('maps a degraded chat envelope without intent to service unavailable', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/ai/chat')
+      .set('Cookie', cookie)
+      .send({ intent: 'trip_planning', message: 'chat temporarily unavailable' })
+      .expect(503);
+    expect(response.body.code).toBe('AI_UNAVAILABLE');
   });
 });

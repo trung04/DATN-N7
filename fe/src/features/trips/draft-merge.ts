@@ -145,6 +145,7 @@ export function mergeAiPreviewIntoDraft({
   const sameRange =
     currentTrip.startDate === preview.trip.startDate &&
     currentTrip.endDate === preview.trip.endDate
+  const isBlankDraft = !currentTrip.city.trim() || currentStops.length === 0
 
   const nextTrip: Itinerary = {
     ...currentTrip,
@@ -154,9 +155,12 @@ export function mergeAiPreviewIntoDraft({
     adults: preview.trip.adults,
     children: preview.trip.children,
     name:
-      !sameCity && currentTrip.name === `Khám phá ${currentTrip.city}`
-        ? `Khám phá ${preview.trip.city}`
+      isBlankDraft ||
+      currentTrip.name === 'Lịch trình AI mới' ||
+      (!sameCity && currentTrip.name === `Khám phá ${currentTrip.city}`)
+        ? preview.trip.name || `Khám phá ${preview.trip.city}`
         : currentTrip.name,
+    note: currentTrip.note.trim() ? currentTrip.note : preview.trip.note,
   }
 
   // Index previous catalog stops by "YYYY-MM-DD::placeId" to preserve user-edited activities & costs

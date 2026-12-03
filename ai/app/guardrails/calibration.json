@@ -1,0 +1,26 @@
+{
+  "version": "planner-domain-v1",
+  "model": "BAAI/bge-m3",
+  "dimensions": 1024,
+  "prototype_hash": "777929cc64a09612d571d2f088241a98ff5a4d17927be20da4a34e57a662fa3b",
+  "selection": "Lexicographic: minimum false rejections, then maximum correct detections; development only. Threshold candidates are observed scores/margins.",
+  "development_hash": "e3e372389d61e77276e1010ca5b96e7e679478e46397ece036d47309b014017c",
+  "out_score": 0.43877143366366445,
+  "out_margin": 0.03714842239182353,
+  "in_score": 0.5614586273773976,
+  "in_margin": 0.08069618495775077,
+  "development_details": {
+    "inside": {
+      "score": 0.5614586273773976,
+      "margin": 0.08069618495775077,
+      "development_false_positives": 0,
+      "development_true_positives": 12
+    },
+    "outside": {
+      "score": 0.43877143366366445,
+      "margin": 0.03714842239182353,
+      "development_false_positives": 0,
+      "development_true_positives": 12
+    }
+  }
+}

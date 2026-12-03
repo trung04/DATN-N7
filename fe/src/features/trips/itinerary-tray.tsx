@@ -411,7 +411,7 @@ function TrayHeader({
       </div>
 
       <p className="mt-1 truncate text-xs text-slate-500">
-        {trip.city} · {day(trip.startDate)}–{day(trip.endDate)}
+        {trip.city?.trim() || 'Chưa chọn điểm đến'} · {day(trip.startDate)}–{day(trip.endDate)}
       </p>
 
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-[#EAF0F6] px-2.5 py-1.5 text-xs text-[#1E3A5F]">
@@ -464,7 +464,12 @@ function TrayHeader({
           <Button
             type="button"
             size="sm"
-            disabled={savingPlan || (!dirty && !isNewDraft)}
+            disabled={
+              savingPlan ||
+              (!dirty && !isNewDraft) ||
+              !trip.city?.trim() ||
+              stops.length === 0
+            }
             onClick={() => void onSavePlan?.()}
             className="flex-1 bg-[#1E3A5F] text-xs font-semibold hover:bg-[#294E7B] disabled:opacity-50"
           >

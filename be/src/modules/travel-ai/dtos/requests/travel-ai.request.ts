@@ -128,12 +128,33 @@ export class CurrentTripDraftStopRequest {
   note?: string;
 }
 
-export class CurrentTripDraftRequest {
+export class ExploreRecommendationsRequest {
+  @IsOptional()
   @Transform(trim)
   @IsString()
-  @IsNotEmpty()
+  @MaxLength(300)
+  query?: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
   @MaxLength(120)
-  city: string;
+  city?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @IsString({ each: true })
+  @MaxLength(120, { each: true })
+  preferences?: string[];
+}
+
+export class CurrentTripDraftRequest {
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(120)
+  city?: string;
 
   @IsDateString({ strict: true })
   @Matches(/^\d{4}-\d{2}-\d{2}$/)

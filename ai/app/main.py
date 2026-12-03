@@ -42,6 +42,11 @@ def create_app(*,embedding=None,qdrant=None,db_path=None,store=None,ranking_conf
             application.state.store=owned_store
             application.state.recommendation=RecommendationService(owned_store,encoder,client,
                 settings.recommendation_collection,settings.vector_name,ranking_config)
+            from app.guardrails import for_service,PROTOTYPE_HASH
+            guard=for_service(application.state.recommendation)
+            if guard.calibration.get('model')==encoder.model_name and guard.calibration.get('prototype_hash')==PROTOTYPE_HASH:
+                try:guard.warmup()
+                except Exception:logger.warning('Guardrail prototype warmup unavailable; uncertain requests remain eligible for LLM')
             yield
         finally:
             if owned_qdrant is not None:owned_qdrant.close()

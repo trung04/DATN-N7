@@ -177,6 +177,9 @@ class PlanningEngine:
         if len(required)>limit:
             raise ValueError("Số địa điểm vượt stops_per_day")
         req = req.model_copy(deep=True)
+        if edit.duration_focus is not None:
+            req.duration_focus=edit.duration_focus
+            req.visit_duration_mode='adaptive'
         req.excluded_place_ids=sorted((set(req.excluded_place_ids)|set(edit.remove_place_ids))-set(edit.add_place_ids))
         if edit.target_stops is not None:req.day_stop_limits[day_number]=edit.target_stops
         if req.selected_place_ids:

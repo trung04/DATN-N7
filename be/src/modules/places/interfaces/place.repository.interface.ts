@@ -155,6 +155,7 @@ export interface PlaceRepository {
   findById(id: string): Promise<PlaceEntity | null>;
   findImageObjectKey(placeId: string, imageId: string): Promise<string | null>;
   findDetailsById(id: string): Promise<PlaceDetailsData | null>;
+  findActiveDetailsByIds(ids: string[]): Promise<PlaceDetailsData[]>;
   findByExternalProviderId(
     externalProviderId: string,
   ): Promise<PlaceEntity | null>;

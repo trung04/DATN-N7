@@ -27,7 +27,8 @@ class ChatTests(unittest.TestCase):
         with patch.object(store,"places",side_effect=AssertionError("General chat must not search")):
             result=self.client.post('/api/v1/chat',json={'user_id':'u','message':'1+1 bằng bao nhiêu?'})
         self.assertEqual(result.status_code,200,result.text)
-        self.assertEqual(result.json()['result']['answer'],'2')
+        self.assertEqual(result.json()['guardrails']['decision'],'BLOCK')
+        self.assertEqual(result.json()['status'],'out_of_scope')
 
     def test_shared_chat_clarification_date_and_math(self):
         self.seed(fixtures.place('a'),fixtures.place('b'))
@@ -36,12 +37,17 @@ class ChatTests(unittest.TestCase):
         cid=first['conversation_id']
         math_result=self.client.post('/api/v1/chat',json={'user_id':'u','conversation_id':cid,'message':'1+1'}).json()
         self.assertEqual(math_result['intent'],'general_chat')
-        result=self.client.post('/api/v1/chat',json={'user_id':'u','conversation_id':cid,'message':'2026-11-10'})
+        result=self.client.post('/api/v1/chat',json={'user_id':'u','conversation_id':cid,'message':'2099-12-10'})
         self.assertEqual(result.status_code,200,result.text)
-        self.assertEqual(result.json()['status'],'created')
+        self.assertEqual(result.json()['status'],'needs_clarification')
+        result=self.client.post('/api/v1/chat',json={'user_id':'u','conversation_id':cid,'message':'2 người, ô tô, từ 9h đến 18h, tôi thích biển'})
+        self.assertEqual(result.json()['status'],'created',result.text)
 
-    def test_chat_search_uses_inferred_constraints(self):
+    def test_chat_does_not_execute_standalone_search_in_planner_only_scope(self):
         self.seed(fixtures.place('a',place_type='Hotel',amenities=['Bể bơi']),fixtures.place('b'))
-        result=self.client.post('/api/v1/chat',json={'user_id':'u','message':'Tìm khách sạn ở Đà Nẵng có hồ bơi'})
+        with patch('app.tools.tool_registry.ToolRegistry.execute') as tool:
+            result=self.client.post('/api/v1/chat',json={'user_id':'u','message':'Tìm khách sạn ở Đà Nẵng có hồ bơi'})
         self.assertEqual(result.status_code,200,result.text)
-        self.assertEqual([r['place_id'] for r in result.json()['result']['results']],['a'])
+        self.assertEqual(result.json()['intent'],'general_chat')
+        self.assertNotIn('results',result.json()['result'])
+        tool.assert_not_called()

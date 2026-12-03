@@ -38,7 +38,7 @@ class GeneralChatAgent:
             return {"status":"answered","answer":str(value),"_source":"calculator"}
         except (SyntaxError,ValueError,ZeroDivisionError,OverflowError):pass
         if message.casefold().strip(" !.") in ("xin chào","xin chao","chào","hello","hi"):
-            return {"status":"answered","answer":"Chào bạn! Mình có thể giúp tìm địa điểm và lập lịch trình du lịch."}
+            return {"status":"answered","answer":"Chào bạn! Mình giúp bạn tạo và chỉnh sửa lịch trình du lịch. Bạn muốn đi đâu?"}
         if use_llm:
             return {"status":"answered","answer":GeminiClient().generate(GENERAL_SYSTEM,message,Answer).answer}
         return {"status":"needs_llm","answer":"Mình chưa đủ thông tin để trả lời chắc chắn câu này."}

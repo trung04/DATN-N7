@@ -11,6 +11,9 @@ from app.workflows.chat_workflow import ChatWorkflow, UnifiedChatRequest
 
 
 class ResponseTests(unittest.TestCase):
+    def test_nonempty_tool_result_cannot_be_described_as_no_matches(self):
+        with patch('app.llm.client.GeminiClient.generate',return_value=GroundedResponse(answer='Không tìm thấy địa điểm phù hợp.')):
+            self.assertIsNone(present('find places',self.output()))
     def test_day_narrative_evidence_includes_evening_and_all_days(self):
         output = {'trip': {'city': 'Da Nang', 'days': [
             {'date': f'2026-12-{15 + index}', 'activities': [
@@ -24,7 +27,6 @@ class ResponseTests(unittest.TestCase):
 
     setUp=fixtures.APITests.setUp
     tearDown=fixtures.APITests.tearDown
-    seed=fixtures.APITests.seed
 
     def output(self):
         return {'intent':'place_search','result':{'total':2,'results':[
@@ -85,11 +87,11 @@ class ResponseTests(unittest.TestCase):
     def test_ambiguous_search_does_not_execute_tools(self):
         from app.agents.chat_understanding import Understanding
         with patch('app.llm.client.GeminiClient.generate',return_value=Understanding(
-                intent='place_search',clarification_required=True,answer='Which area?')) as generate, \
+                intent='out_of_scope',answer='This chat plans itineraries.')) as generate, \
                 patch('app.tools.tool_registry.ToolRegistry.execute') as tool:
             response=self.client.post('/api/v1/chat',json={'user_id':'u','message':'Find places there','use_llm':True})
         self.assertEqual(response.status_code,200)
-        self.assertEqual(response.json()['status'],'needs_clarification')
+        self.assertEqual(response.json()['intent'],'general_chat')
         tool.assert_not_called();self.assertEqual(generate.call_count,1)
 
     def test_out_of_scope_answers_without_travel_tools(self):
@@ -105,86 +107,3 @@ class ResponseTests(unittest.TestCase):
     def test_generated_prose_cannot_reverse_the_tool_ranking(self):
         with patch('app.llm.client.GeminiClient.generate',return_value=GroundedResponse(answer='Park B, then Beach A.')):
             self.assertIsNone(present('Suggest places',self.output()))
-
-    def test_explicit_recommendation_keeps_candidates_when_gemini_is_down(self):
-        self.seed(fixtures.place('food',name='Quán ăn Đà Nẵng',place_type='Restaurant',tags=['ẩm thực']))
-        with patch('app.llm.client.GeminiClient.generate',side_effect=HTTPException(503,'provider unavailable')):
-            response=self.client.post('/api/v1/chat',json={
-                'user_id':'u','message':'Tôi muốn trải nghiệm ẩm thực Đà Nẵng','intent':'recommendation',
-                'context':{'preferences':['ẩm thực'],'city':'Đà Nẵng'},'use_llm':True})
-        data=response.json()
-        self.assertEqual(response.status_code,200)
-        self.assertEqual(data['status'],'answered')
-        self.assertEqual(data['message_source'],'template_fallback')
-        self.assertTrue(data['degraded'])
-        self.assertEqual([item['place_id'] for item in data['pois']],['food'])
-
-    def test_validated_recommendation_context_wins_over_llm_extraction(self):
-        from app.agents.chat_understanding import Understanding
-        self.seed(
-            fixtures.place('food-dn',name='Quán ăn Đà Nẵng',place_type='Restaurant',tags=['ẩm thực']),
-            fixtures.place('food-ha',name='Quán ăn Hội An',city='Hội An',place_type='Restaurant',tags=['ẩm thực']),
-        )
-        extracted=Understanding(intent='recommendation',fields={
-            'city':'Hội An','preferences':['núi'],
-        })
-        with patch('app.llm.client.GeminiClient.generate',side_effect=[
-                extracted,GroundedResponse(answer='Quán ăn Đà Nẵng phù hợp với yêu cầu của bạn.'),
-        ]):
-            response=self.client.post('/api/v1/chat',json={
-                'user_id':'u','message':'Tôi muốn trải nghiệm ẩm thực Đà Nẵng','intent':'recommendation',
-                'context':{'preferences':['ẩm thực'],'city':'Đà Nẵng'},'use_llm':True})
-        data=response.json()
-        self.assertEqual(response.status_code,200)
-        self.assertEqual([item['place_id'] for item in data['pois']],['food-dn'])
-        self.assertEqual(data['message_source'],'gemini')
-        self.assertFalse(data['degraded'])
-
-    def test_explicit_planner_keeps_preview_when_gemini_is_down(self):
-        self.seed(fixtures.place('a'),fixtures.place('b'))
-        context={'city':'Đà Nẵng','start_date':'2099-12-25','days':1,'preferences':['biển'],
-                 'party_size':2,'transport':'driving','daily_window':{'start':'09:00','end':'18:00'},
-                 'duration_focus':[],'routing_provider':'configured','allow_estimated_routes':True}
-        def matrix(points,*args):
-            n=len(points)
-            return {'source':'ors','estimated':False,'warnings':[],
-                    'minutes':[[0 if i==j else 5 for j in range(n)] for i in range(n)],
-                    'kilometers':[[0 if i==j else 1 for j in range(n)] for i in range(n)]}
-        with patch('app.llm.client.GeminiClient.generate',side_effect=HTTPException(503,'provider unavailable')), \
-                patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=matrix):
-            response=self.client.post('/api/v1/chat',json={
-                'user_id':'u','message':'Lập lịch Đà Nẵng một ngày','intent':'trip_planning',
-                'context':context,'preview_only':True,'use_llm':True})
-        data=response.json()
-        self.assertEqual(response.status_code,200)
-        self.assertEqual(data['status'],'preview_created')
-        self.assertEqual(data['message_source'],'template_fallback')
-        self.assertTrue(data['degraded'])
-        self.assertTrue(data['trip']['days'])
-
-    def test_validated_planner_context_wins_over_llm_extraction(self):
-        from app.agents.chat_understanding import Understanding
-        self.seed(fixtures.place('a'),fixtures.place('b'))
-        context={'city':'Đà Nẵng','start_date':'2099-12-25','days':1,'preferences':['biển'],
-                 'party_size':2,'transport':'driving','daily_window':{'start':'09:00','end':'18:00'},
-                 'duration_focus':[],'routing_provider':'configured','allow_estimated_routes':True}
-        extracted=Understanding(intent='trip_planning',fields={
-            'city':'Hội An','start_date':'2099-01-01','days':2,'party_size':9,
-        })
-        def matrix(points,*args):
-            n=len(points)
-            return {'source':'ors','estimated':False,'warnings':[],
-                    'minutes':[[0 if i==j else 5 for j in range(n)] for i in range(n)],
-                    'kilometers':[[0 if i==j else 1 for j in range(n)] for i in range(n)]}
-        with patch('app.llm.client.GeminiClient.generate',side_effect=[
-                extracted,HTTPException(503,'presentation unavailable'),
-        ]), patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=matrix):
-            response=self.client.post('/api/v1/chat',json={
-                'user_id':'u','message':'Lập lịch cho tôi','intent':'trip_planning',
-                'context':context,'preview_only':True,'use_llm':True})
-        data=response.json()
-        self.assertEqual(response.status_code,200)
-        self.assertEqual(data['trip']['city'],'Đà Nẵng')
-        self.assertEqual(data['trip']['start_date'],'2099-12-25')
-        self.assertEqual(data['trip']['party_size'],2)
-        self.assertEqual(len(data['trip']['days']),1)

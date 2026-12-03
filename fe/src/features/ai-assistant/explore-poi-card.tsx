@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, Clock3, Heart, LocateFixed, MapPin } from 'lucide-react'
+import { Check, Clock3, Heart, LocateFixed, MapPin, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useFavorites } from '@/hooks/data'
 import { summarizeOpeningHours } from '@/lib/opening-hours'
@@ -204,6 +204,13 @@ export function ExplorePoiCard({
                 }
               >
                 {cleanDescription}
+              </p>
+            )}
+
+            {item.reason?.trim() && (
+              <p className="mt-2 inline-flex max-w-full items-start gap-1.5 rounded-lg bg-[#EAF0F6] px-2.5 py-1.5 text-[11px] font-medium leading-4 text-[#1E3A5F]">
+                <Sparkles size={12} className="mt-0.5 shrink-0" />
+                <span className="line-clamp-2">{item.reason}</span>
               </p>
             )}
 
