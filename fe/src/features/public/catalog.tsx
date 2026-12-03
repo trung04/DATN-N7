@@ -1,7 +1,7 @@
 import { HotelReviews } from './HotelReviews'
 import { useSearchDraft } from '@/lib/use-search-filters'
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, ChevronLeft, ChevronRight, Heart, MapPin, Sparkles, Star } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -23,7 +23,6 @@ import { RoomTypePicker } from './RoomTypePicker'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { DestinationMap } from './destination-map'
 import { OpeningHoursList, PlaceReviewsSlide } from './place-detail-sections'
-export { ExploreWorkspacePage as ExplorePage } from './explore-workspace'
 
 const cardTitle = 'text-lg font-semibold text-slate-900'
 const HOTELS_PER_PAGE = 12
@@ -43,23 +42,27 @@ function HotelImage({ hotel, className }: { hotel: Hotel; className?: string }) 
   const seededPhoto = seededHotelPhoto(hotel)
   const fallback = hotel.image || seededPhoto ? undefined : travelImage(hotel.city, 'hotel')
   const image = hotel.image ?? seededPhoto ?? fallback
-  if (image) return <div className="group relative overflow-hidden">
-    <Picture label={hotel.image || seededPhoto ? hotelDisplayName(hotel) : 'khu vực ' + hotel.city} src={image} className={className} />
-  </div>
-  return hotel.image
-    ? <Picture label={hotel.name} src={hotel.image} className={className} />
-    : <div role="img" aria-label={'Chưa có ảnh khách sạn ' + hotel.name} className={'relative flex aspect-[4/3] flex-col items-center justify-center gap-3 overflow-hidden bg-gradient-to-br from-slate-100 to-slate-200 text-slate-500 ' + (className ?? '')}>
+  if (image) {
+    return (
+      <div className="group relative overflow-hidden">
+        <Picture label={hotel.image || seededPhoto ? hotelDisplayName(hotel) : 'khu vực ' + hotel.city} src={image} className={className} />
+      </div>
+    )
+  }
+  return (
+    <div role="img" aria-label={'Chưa có ảnh khách sạn ' + hotel.name} className={'relative flex aspect-[4/3] flex-col items-center justify-center gap-3 overflow-hidden bg-gradient-to-br from-slate-100 to-slate-200 text-slate-500 ' + (className ?? '')}>
       <Building2 size={38} strokeWidth={1.3} />
       <span className="text-sm">Chưa có ảnh khách sạn</span>
     </div>
+  )
 }
 
-function isSampleHotel(_hotel: Hotel) { return false }
 function hotelDisplayName(hotel: Hotel) { return hotel.name.replace(/^DEMO\s*[-–:]\s*/i, '') }
 function hotelLocation(hotel: Hotel) { return hotel.area && hotel.area !== hotel.city ? hotel.area + ', ' + hotel.city : hotel.city }
 
 function FavoriteButton({ id, targetType }: { id: string; targetType: 'PLACE' | 'HOTEL' }) {
   const user = useSession(s => s.user)
+  const location = useLocation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [message, setMessage] = useState('')
@@ -78,6 +81,7 @@ function FavoriteButton({ id, targetType }: { id: string; targetType: 'PLACE' | 
 
 function AddDestinationToTrip({ place }: { place: Destination }) {
   const user = useSession(s => s.user)
+  const location = useLocation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { data, isLoading, error } = useMyItineraries()
@@ -170,7 +174,7 @@ function nextDate(date: string) {
 }
 
 export function DestinationCard({ item }: { item: Destination }) { return <Card className="group overflow-hidden transition-shadow hover:shadow-md"><Picture label={item.name} src={item.image ?? travelImage(item.city)} fallbackSrc={travelImage(item.city)} /><div className="p-5"><div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#1E3A5F]">{item.category}</div><h3 className={cardTitle}>{item.name}</h3><p className="mt-1 flex items-center gap-1 text-sm text-slate-500"><MapPin size={14} />{item.region}, {item.city}</p><p className="mt-3 line-clamp-2 min-h-10 text-sm text-slate-600">{item.description}</p><div className="mt-4 flex items-center justify-between"><DetailLink to={'/explore/' + item.id} /><span className="text-sm font-medium">{item.price ? currency(item.price) : 'Miễn phí'}</span></div></div></Card> }
-export function HotelCard({ item, price, search = '' }: { item: Hotel; price: number; search?: string }) { return <Card className="group overflow-hidden transition-shadow hover:shadow-md"><HotelImage hotel={item} /><div className="p-5"><div className="mb-2 flex items-center justify-between"><div className="flex items-center gap-2"><span className="text-xs font-semibold uppercase tracking-wide text-[#1E3A5F]">{item.stars} sao</span>{isSampleHotel(item) && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">Dữ liệu mẫu</span>}</div>{item.rating && <span className="flex items-center gap-1 text-sm text-amber-700"><Star size={14} fill="currentColor" />{item.rating}</span>}</div><h3 className={cardTitle}>{hotelDisplayName(item)}</h3><p className="mt-1 flex items-center gap-1 text-sm text-slate-500"><MapPin size={14} />{hotelLocation(item)}</p><p className="mt-3 text-sm text-slate-600">{item.amenities.slice(0, 3).join(' · ')}</p><div className="mt-4 flex items-end justify-between gap-2"><DetailLink to={'/hotels/' + item.id + search} /><div className="text-right"><span className="text-xs text-slate-500">Từ / đêm</span><p className="font-semibold text-[#1E3A5F]">{currency(price)}</p></div></div></div></Card> }
+export function HotelCard({ item, price, search = '' }: { item: Hotel; price: number; search?: string }) { return <Card className="group overflow-hidden transition-shadow hover:shadow-md"><HotelImage hotel={item} /><div className="p-5"><div className="mb-2 flex items-center justify-between"><span className="text-xs font-semibold uppercase tracking-wide text-[#1E3A5F]">{item.stars} sao</span>{item.rating && <span className="flex items-center gap-1 text-sm text-amber-700"><Star size={14} fill="currentColor" />{item.rating}</span>}</div><h3 className={cardTitle}>{hotelDisplayName(item)}</h3><p className="mt-1 flex items-center gap-1 text-sm text-slate-500"><MapPin size={14} />{hotelLocation(item)}</p><p className="mt-3 text-sm text-slate-600">{item.amenities.slice(0, 3).join(' · ')}</p><div className="mt-4 flex items-end justify-between gap-2"><DetailLink to={'/hotels/' + item.id + search} /><div className="text-right"><span className="text-xs text-slate-500">Từ / đêm</span><p className="font-semibold text-[#1E3A5F]">{currency(price)}</p></div></div></div></Card> }
 
 export function DestinationDetailPage() {
   const { id } = useParams()
@@ -401,6 +405,6 @@ export function HotelDetailPage() {
     guestPolicies,
   )
   const mockReviews = isMock ? data.reviews.filter(review => review.hotelId === id && review.status === 'VISIBLE') : []
-  return <div className="container-app section-pad"><Link className="text-sm text-[#1E3A5F] hover:underline" to={back}>← Quay lại kết quả tìm kiếm</Link><div className="mt-5 grid gap-8 lg:grid-cols-[1.1fr_.9fr]"><HotelImage hotel={hotel} className="rounded-xl" /><div><div className="text-sm font-semibold text-[#1E3A5F]">{hotel.stars} sao · {reviewSummary.data ? reviewSummary.data.averageRating.toFixed(1) + ' (' + reviewSummary.data.visibleCount + ' đánh giá)' : hotel.rating ? 'Đánh giá ' + hotel.rating : 'Chưa có đánh giá'}{isSampleHotel(hotel) && <span className="ml-2 rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-800">Dữ liệu mẫu</span>}</div><h1 className="mt-2 text-3xl font-semibold">{hotelDisplayName(hotel)}</h1><p className="mt-2 flex items-center gap-1 text-slate-500"><MapPin size={16} />{hotel.address}</p><p className="mt-5 leading-7 text-slate-700">{hotel.description}</p><div className="mt-5 flex flex-wrap gap-2">{hotel.amenities.map(x => <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700" key={x}>{x}</span>)}</div>{isMock ? <p className="mt-5 text-sm text-slate-600"><strong>Chính sách hủy:</strong> {hotel.cancellationPolicy}</p> : cancellationScheduleQuery.data?.complete ? <section className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4"><h2 className="font-semibold">Chính sách hủy</h2><div className="mt-2 grid gap-2">{cancellationScheduleQuery.data.rules.map(rule => <CancellationPolicyTerms key={rule.id} {...rule} />)}</div></section> : <Feedback kind="error" message={cancellationScheduleQuery.data?.issue ?? "Chính sách hủy chưa được cấu hình đầy đủ."} />}<div className="mt-5"><FavoriteButton id={hotel.id} targetType="HOTEL" /></div></div></div><DestinationMap emptyMessage="Khách sạn chưa xác nhận vị trí trên bản đồ." place={{ id: hotel.id, name: hotelDisplayName(hotel), city: hotel.city, region: hotel.address, lat: hotel.lat, lng: hotel.lng }} /><div className="mt-12"><PageHeader title="Chọn loại phòng" description={'Lưu trú ' + checkIn + ' đến ' + checkOut + ' · ' + adults + ' người lớn, ' + children + ' trẻ em' + (childAges.length ? ` (${childAges.join(', ')} tuổi)` : '') + ' · ' + requestedRooms + ' phòng'} />
+  return <div className="container-app section-pad"><Link className="text-sm text-[#1E3A5F] hover:underline" to={back}>← Quay lại kết quả tìm kiếm</Link><div className="mt-5 grid gap-8 lg:grid-cols-[1.1fr_.9fr]"><HotelImage hotel={hotel} className="rounded-xl" /><div><div className="text-sm font-semibold text-[#1E3A5F]">{hotel.stars} sao · {reviewSummary.data ? reviewSummary.data.averageRating.toFixed(1) + ' (' + reviewSummary.data.visibleCount + ' đánh giá)' : hotel.rating ? 'Đánh giá ' + hotel.rating : 'Chưa có đánh giá'}</div><h1 className="mt-2 text-3xl font-semibold">{hotelDisplayName(hotel)}</h1><p className="mt-2 flex items-center gap-1 text-slate-500"><MapPin size={16} />{hotel.address}</p><p className="mt-5 leading-7 text-slate-700">{hotel.description}</p><div className="mt-5 flex flex-wrap gap-2">{hotel.amenities.map(x => <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700" key={x}>{x}</span>)}</div>{isMock ? <p className="mt-5 text-sm text-slate-600"><strong>Chính sách hủy:</strong> {hotel.cancellationPolicy}</p> : cancellationScheduleQuery.data?.complete ? <section className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4"><h2 className="font-semibold">Chính sách hủy</h2><div className="mt-2 grid gap-2">{cancellationScheduleQuery.data.rules.map(rule => <CancellationPolicyTerms key={rule.id} {...rule} />)}</div></section> : <Feedback kind="error" message={cancellationScheduleQuery.data?.issue ?? "Chính sách hủy chưa được cấu hình đầy đủ."} />}<div className="mt-5"><FavoriteButton id={hotel.id} targetType="HOTEL" /></div></div></div><DestinationMap emptyMessage="Khách sạn chưa xác nhận vị trí trên bản đồ." place={{ id: hotel.id, name: hotelDisplayName(hotel), city: hotel.city, region: hotel.address, lat: hotel.lat, lng: hotel.lng }} /><div className="mt-12"><PageHeader title="Chọn loại phòng" description={'Lưu trú ' + checkIn + ' đến ' + checkOut + ' · ' + adults + ' người lớn, ' + children + ' trẻ em' + (childAges.length ? ` (${childAges.join(', ')} tuổi)` : '') + ' · ' + requestedRooms + ' phòng'} />
     <RoomTypePicker hotel={hotel} groups={matchingGroups} checkIn={checkIn} checkOut={checkOut} adults={adults} children={children} childAges={childAges} guestPolicies={guestPolicies} isMock={isMock} /></div><HotelReviews key={hotel.id} hotelId={hotel.id} mockReviews={mockReviews} /></div>
 }

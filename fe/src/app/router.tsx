@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react'
 import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, Routes, useLocation } from 'react-router'
 import { LoadingState } from '@/components/common'
+import { AppErrorBoundary } from './error-boundary'
 import { AuthLayout, DashboardLayout, NotFound, TouristLayout } from './layouts'
 import { SessionBootstrap } from './session-bootstrap'
 import { useSession } from '@/stores/session'
@@ -8,7 +9,7 @@ import { isMock } from '@/services'
 import type { Role } from '@/types/domain'
 
 const Home = lazy(() => import('@/features/public/home').then(m => ({ default: m.HomePage })))
-const Explore = lazy(() => import('@/features/public/catalog').then(m => ({ default: m.ExplorePage })))
+const Explore = lazy(() => import('@/features/public/explore-workspace').then(m => ({ default: m.ExploreWorkspacePage })))
 const DestinationDetail = lazy(() => import('@/features/public/catalog').then(m => ({ default: m.DestinationDetailPage })))
 const Hotels = lazy(() => import('@/features/public/catalog').then(m => ({ default: m.HotelsPage })))
 const HotelDetail = lazy(() => import('@/features/public/catalog').then(m => ({ default: m.HotelDetailPage })))
@@ -27,8 +28,7 @@ const Trips = lazy(() => import('@/features/trips/pages').then(m => ({ default: 
 const TripForm = lazy(() => import('@/features/trips/pages').then(m => ({ default: m.TripFormPage })))
 const TripDetail = lazy(() => import('@/features/trips/pages').then(m => ({ default: m.TripDetailPage })))
 const BookingNew = lazy(() => import('@/features/bookings/pages').then(m => ({ default: m.BookingNewPage })))
-const PartnerBookings = lazy(() => import('@/features/bookings/management').then(m => ({ default: m.BookingManagementPage })))
-const AdminBookings = lazy(() => import('@/features/bookings/management').then(m => ({ default: () => <m.BookingManagementPage admin /> })))
+const BookingManagement = lazy(() => import('@/features/bookings/management').then(m => ({ default: m.BookingManagementPage })))
 const Bookings = lazy(() => import('@/features/bookings/pages').then(m => ({ default: m.BookingsPage })))
 const BookingDetail = lazy(() => import('@/features/bookings/pages').then(m => ({ default: m.BookingDetailPage })))
 const Payment = lazy(() => import('@/features/bookings/pages').then(m => ({ default: m.PaymentPage })))
@@ -41,9 +41,8 @@ const PartnerRooms = lazy(() => import('@/features/partner/rooms').then(m => ({ 
 const PartnerRoomForm = lazy(() => import('@/features/partner/rooms').then(m => ({ default: m.PartnerRoomFormPage })))
 const PartnerProfile = lazy(() => import('@/features/partner/profile').then(m => ({ default: m.PartnerProfilePage })))
 const PartnerAmenities = lazy(() => import('@/features/partner/amenities').then(m => ({ default: m.PartnerAmenitiesPage })))
-const PartnerCancellationPolicies = lazy(() => import('@/features/partner/cancellation-policies').then(m => ({ default: m.CancellationPoliciesPage })))
-const PartnerReviews = lazy(() => import('@/features/reviews/management').then(m => ({ default: m.ReviewManagementPage })))
-const AdminReviews = lazy(() => import('@/features/reviews/management').then(m => ({ default: () => <m.ReviewManagementPage admin /> })))
+const CancellationPolicies = lazy(() => import('@/features/partner/cancellation-policies').then(m => ({ default: m.CancellationPoliciesPage })))
+const ReviewManagement = lazy(() => import('@/features/reviews/management').then(m => ({ default: m.ReviewManagementPage })))
 const AdminHome = lazy(() => import('@/features/admin/overview').then(m => ({ default: m.AdminOverviewPage })))
 const AdminHotels = lazy(() => import('@/features/admin/hotels').then(m => ({ default: m.AdminHotelsPage })))
 const AdminHotelDetail = lazy(() => import('@/features/admin/hotels').then(m => ({ default: m.AdminHotelDetailPage })))
@@ -52,12 +51,10 @@ const AdminPartners = lazy(() => import('@/features/admin/hotel-owners').then(m 
 const AdminAmenities = lazy(() => import('@/features/admin/amenities').then(m => ({ default: m.AdminAmenitiesPage })))
 const AdminPlaces = lazy(() => import('@/features/admin/places').then(m => ({ default: m.AdminPlacesPage })))
 const AdminSettings = lazy(() => import('@/features/admin/settings').then(m => ({ default: m.AdminSettingsPage })))
-const AdminCancellationPolicies = lazy(() => import('@/features/partner/cancellation-policies').then(m => ({ default: () => <m.CancellationPoliciesPage admin /> })))
 const AdminSettlements = lazy(() => import('@/features/admin/settlements').then(m => ({ default: m.AdminSettlementsPage })))
 const AdminSettlementDetail = lazy(() => import('@/features/admin/settlements').then(m => ({ default: m.AdminSettlementDetailPage })))
-const PartnerReports = lazy(() => import('@/features/reports/dashboard').then(m => ({ default: m.ReportDashboardPage })))
+const ReportDashboard = lazy(() => import('@/features/reports/dashboard').then(m => ({ default: m.ReportDashboardPage })))
 const PartnerSettlements = lazy(() => import('@/features/partner/settlements').then(m => ({ default: m.PartnerSettlementsPage })))
-const AdminReports = lazy(() => import('@/features/reports/dashboard').then(m => ({ default: () => <m.ReportDashboardPage admin /> })))
 
 function Guard({ role }: { role: Role }) {
   const user = useSession(s => s.user)
@@ -71,11 +68,13 @@ function Guard({ role }: { role: Role }) {
 }
 function RootShell() {
   return (
-    <SessionBootstrap>
-      <Suspense fallback={<LoadingState />}>
-        <Outlet />
-      </Suspense>
-    </SessionBootstrap>
+    <AppErrorBoundary>
+      <SessionBootstrap>
+        <Suspense fallback={<LoadingState />}>
+          <Outlet />
+        </Suspense>
+      </SessionBootstrap>
+    </AppErrorBoundary>
   )
 }
 
@@ -134,10 +133,10 @@ const appRouteElements = (
         <Route path="rooms/new" element={<PartnerRoomForm />} />
         <Route path="rooms/:id/edit" element={<PartnerRoomForm />} />
         <Route path="amenities" element={<PartnerAmenities />} />
-        <Route path="cancellation-policies" element={<PartnerCancellationPolicies />} />
-        <Route path="bookings" element={<PartnerBookings />} />
-        <Route path="reviews" element={<PartnerReviews />} />
-        <Route path="reports" element={<PartnerReports />} />
+        <Route path="cancellation-policies" element={<CancellationPolicies />} />
+        <Route path="bookings" element={<BookingManagement />} />
+        <Route path="reviews" element={<ReviewManagement />} />
+        <Route path="reports" element={<ReportDashboard />} />
         <Route path="settlements" element={<PartnerSettlements />} />
         <Route path="profile" element={<PartnerProfile />} />
       </Route>
@@ -151,12 +150,12 @@ const appRouteElements = (
         <Route path="hotels/:id" element={<AdminHotelDetail />} />
         <Route path="amenities" element={<AdminAmenities />} />
         <Route path="places" element={<AdminPlaces />} />
-        <Route path="cancellation-policies" element={<AdminCancellationPolicies />} />
-        <Route path="bookings" element={<AdminBookings />} />
+        <Route path="cancellation-policies" element={<CancellationPolicies admin />} />
+        <Route path="bookings" element={<BookingManagement admin />} />
         <Route path="settlements" element={<AdminSettlements />} />
         <Route path="settlements/:id" element={<AdminSettlementDetail />} />
-        <Route path="reviews" element={<AdminReviews />} />
-        <Route path="reports" element={<AdminReports />} />
+        <Route path="reviews" element={<ReviewManagement admin />} />
+        <Route path="reports" element={<ReportDashboard admin />} />
         {!isMock && <Route path="settings" element={<AdminSettings />} />}
       </Route>
     </Route>

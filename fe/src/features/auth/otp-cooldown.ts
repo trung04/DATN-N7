@@ -18,30 +18,37 @@ export function clearOtpResendCooldown(email: string, purpose: 'verification' | 
   sessionStorage.removeItem(cooldownKey(email, purpose))
 }
 
+function readOrInitDeadline(key: string): number {
+  const storedDeadline = sessionStorage.getItem(key)
+  if (storedDeadline) return Number(storedDeadline) || 0
+  const deadline = Date.now() + OTP_RESEND_COOLDOWN_SECONDS * 1000
+  sessionStorage.setItem(key, String(deadline))
+  return deadline
+}
+
+function computeSecondsLeft(deadline: number): number {
+  return Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+}
+
 export function useOtpResendCooldown(
   email: string,
   purpose: 'verification' | 'password-reset',
   enabled = true,
 ) {
-  const [secondsLeft, setSecondsLeft] = useState(0)
+  const key = email && enabled ? cooldownKey(email, purpose) : ''
+  const [state, setState] = useState<{ key: string; seconds: number }>(() => {
+    if (!key) return { key: '', seconds: 0 }
+    return { key, seconds: computeSecondsLeft(readOrInitDeadline(key)) }
+  })
 
   useEffect(() => {
-    if (!email || !enabled) {
-      setSecondsLeft(0)
-      return
-    }
+    if (!key) return
 
-    const key = cooldownKey(email, purpose)
-    const storedDeadline = sessionStorage.getItem(key)
-    let deadline = Number(storedDeadline)
-    if (!storedDeadline) {
-      deadline = Date.now() + OTP_RESEND_COOLDOWN_SECONDS * 1000
-      sessionStorage.setItem(key, String(deadline))
-    }
+    let deadline = readOrInitDeadline(key)
 
     const update = () => {
-      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
-      setSecondsLeft(remaining)
+      const remaining = computeSecondsLeft(deadline)
+      setState({ key, seconds: remaining })
       if (remaining === 0) sessionStorage.removeItem(key)
     }
 
@@ -51,16 +58,18 @@ export function useOtpResendCooldown(
       update()
     }
 
-    update()
+    const initialTick = window.setTimeout(update, 0)
     const interval = window.setInterval(update, 1000)
     window.addEventListener('auth-otp-cooldown-updated', handleCooldownUpdated)
     return () => {
+      window.clearTimeout(initialTick)
       window.clearInterval(interval)
       window.removeEventListener('auth-otp-cooldown-updated', handleCooldownUpdated)
     }
-  }, [email, purpose, enabled])
+  }, [key])
 
-  return secondsLeft
+  if (!key) return 0
+  return state.key === key ? state.seconds : computeSecondsLeft(readOrInitDeadline(key))
 }
 
 export function formatOtpCountdown(seconds: number) {

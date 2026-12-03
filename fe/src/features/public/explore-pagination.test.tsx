@@ -43,7 +43,8 @@ vi.mock('@/hooks/data', () => ({
   useMyItineraries: () => ({ data: { trips: [], stops: [], activities: [] }, isLoading: false, error: null }),
 }))
 
-import { DestinationDetailPage, ExplorePage } from './catalog'
+import { DestinationDetailPage } from './catalog'
+import { ExploreWorkspacePage as ExplorePage } from './explore-workspace'
 
 function renderAt(children: ReactNode, initialEntry: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })

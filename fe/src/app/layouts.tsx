@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router'
 import { BarChart3, BedDouble, Bell, CalendarDays, Compass, CreditCard, Heart, Hotel, LayoutDashboard, LogOut, Map, MapPin, Menu, MessageSquareText, ReceiptText, ScrollText, Settings, ShieldCheck, Tags, UserRound, UsersRound, X } from 'lucide-react'
+import { Brand } from '@/components/shared/brand'
 import { Button } from '@/components/ui/button'
 import { useSession } from '@/stores/session'
 import { api } from '@/services/api/client'
@@ -10,29 +11,39 @@ import { errorMessage } from '@/lib/utils'
 import { heroImage } from '@/lib/travel-images'
 
 const publicNav = [
-  { to: '/', label: 'Trang chủ' }, { to: '/explore', label: 'Khám phá' }, { to: '/hotels', label: 'Khách sạn' },
+  { to: '/', label: 'Trang chủ' },
+  { to: '/explore', label: 'Khám phá' },
+  { to: '/hotels', label: 'Khách sạn' },
   { to: '/trips', label: 'Chuyến đi' },
 ]
-const partnerNav = [{ to: '/partner', label: 'Tổng quan', icon: LayoutDashboard }, { to: '/partner/hotels', label: 'Khách sạn', icon: Hotel }, { to: '/partner/rooms', label: 'Phòng', icon: BedDouble }, { to: '/partner/amenities', label: 'Tiện nghi', icon: Tags }, { to: '/partner/cancellation-policies', label: 'Chính sách hủy', icon: ScrollText }, { to: '/partner/profile', label: 'Thanh toán', icon: CreditCard }]
-partnerNav.splice(-1, 0, { to: '/partner/bookings', label: 'Đặt phòng', icon: CalendarDays })
-partnerNav.splice(-1, 0, { to: '/partner/reviews', label: 'Đánh giá', icon: MessageSquareText })
-partnerNav.splice(-1, 0, { to: '/partner/reports', label: 'Báo cáo', icon: BarChart3 })
-partnerNav.splice(-1, 0, { to: '/partner/settlements', label: 'Đối soát', icon: ReceiptText })
+
+const partnerNav = [
+  { to: '/partner', label: 'Tổng quan', icon: LayoutDashboard },
+  { to: '/partner/hotels', label: 'Khách sạn', icon: Hotel },
+  { to: '/partner/rooms', label: 'Phòng', icon: BedDouble },
+  { to: '/partner/amenities', label: 'Tiện nghi', icon: Tags },
+  { to: '/partner/cancellation-policies', label: 'Chính sách hủy', icon: ScrollText },
+  { to: '/partner/bookings', label: 'Đặt phòng', icon: CalendarDays },
+  { to: '/partner/reviews', label: 'Đánh giá', icon: MessageSquareText },
+  { to: '/partner/reports', label: 'Báo cáo', icon: BarChart3 },
+  { to: '/partner/settlements', label: 'Đối soát', icon: ReceiptText },
+  { to: '/partner/profile', label: 'Thanh toán', icon: CreditCard },
+]
+
 const adminNav = [
+  { to: '/admin', label: 'Tổng quan', icon: LayoutDashboard },
   { to: '/admin/bookings', label: 'Đặt phòng', icon: CalendarDays },
   { to: '/admin/settlements', label: 'Đối soát', icon: ReceiptText },
   { to: '/admin/reviews', label: 'Đánh giá', icon: MessageSquareText },
   { to: '/admin/reports', label: 'Báo cáo', icon: BarChart3 },
   { to: '/admin/cancellation-policies', label: 'Chính sách hủy', icon: ScrollText },
-  { to: '/admin', label: 'Tổng quan', icon: LayoutDashboard }, { to: '/admin/partners', label: 'Chủ khách sạn', icon: UsersRound },
+  { to: '/admin/partners', label: 'Chủ khách sạn', icon: UsersRound },
   { to: '/admin/users', label: 'Người dùng', icon: UserRound },
   { to: '/admin/hotels', label: 'Duyệt khách sạn', icon: Hotel },
   { to: '/admin/amenities', label: 'Tiện nghi', icon: Tags },
   { to: '/admin/places', label: 'Điểm đến', icon: MapPin },
   ...(!isMock ? [{ to: '/admin/settings', label: 'Cấu hình', icon: Settings }] : []),
 ]
-
-function Brand() { return <Link to="/" className="flex items-center gap-2 text-lg font-bold tracking-tight text-[#1E3A5F]"><span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#1E3A5F] text-white"><Compass size={21} /></span>Hành Trình Việt</Link> }
 function NotificationBell() {
   const user = useSession(s => s.user)
   const query = useQuery({
@@ -106,7 +117,7 @@ export function DashboardLayout({ kind }: { kind: 'partner' | 'admin' }) {
         <nav aria-label="Điều hướng quản lý" className="dashboard-nav mt-2 flex gap-1 overflow-x-auto lg:grid lg:content-start lg:overflow-auto">{links.map(n => { const Icon = n.icon; return <NavLink end={n.to === '/' + kind} key={n.to} to={n.to} className={({ isActive }) => 'flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors ' + (isActive ? 'bg-[#E9F0F7] font-semibold text-[#1E3A5F]' : 'text-slate-600 hover:bg-slate-50 hover:text-[#1E3A5F]')}><Icon size={16} strokeWidth={1.8} className="shrink-0" />{n.label}</NavLink> })}</nav>
         <Link to="/" className="mt-3 hidden items-center gap-2.5 border-t border-slate-100 px-2.5 pt-3 text-sm text-slate-500 hover:text-[#1E3A5F] lg:flex"><Map size={16} />Về trang du lịch</Link>
       </aside>
-      <main id="main" key={pathname} className={`dashboard-main min-w-0 ${settingsPage || partnerEditorPage ? 'max-md:pb-0!' : ''}`}><Outlet /></main>
+      <main id="main" className={`dashboard-main min-w-0 ${settingsPage || partnerEditorPage ? 'max-md:pb-0!' : ''}`}><Outlet /></main>
     </div>
   </div>
 }
