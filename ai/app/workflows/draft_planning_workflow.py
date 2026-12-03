@@ -6,7 +6,7 @@ from app.database.repositories.trip_draft_repository import TripDraftRepository
 from app.memory.conversation_store import ConversationStore
 from app.core.exceptions import Conflict
 from app.modules.semantic_search.text_utils import folded
-from app.modules.trip_planner.input_gate import check_inputs
+from app.modules.trip_planner.input_gate import check_inputs,validated_followup
 
 
 class DraftPlanningWorkflow:
@@ -34,7 +34,7 @@ class DraftPlanningWorkflow:
         if conv.get('pending_fields')==['duration_focus'] and 'duration_focus' not in (overrides or {}):
             text=folded(body.message)
             matched=[p for p in context.get('preferences',[]) if folded(p) in text]
-            automatic=any(s in text for s in ('tu phan bo','mac dinh','khong uu tien','bo qua','tuy ban'))
+            automatic=text in ('khong','khong co') or any(s in text for s in ('tu phan bo','mac dinh','khong uu tien','bo qua','tuy ban'))
             if automatic or matched:
                 overrides={**(overrides or {}),'duration_focus':[] if automatic else matched,'preferences':context.get('preferences',[])}
         extracted=RequirementExtractor(self.rec.store).extract(body.message,context,body.use_llm,fields_override=overrides)
@@ -57,22 +57,23 @@ class DraftPlanningWorkflow:
             return {**response,'status':'needs_clarification','message':message,'unsupported_constraints':extracted['draft']['unresolved_constraints']}
         from app.modules.trip_planner.time_parser import parse_daily_window
         recovered_window=bool(understanding and understanding.ask_fields==['daily_window'] and parse_daily_window(body.message))
-        supplied_answers=bool(understanding and understanding.ask_fields and all(
-            extracted['fields'].get(key) is not None for key in understanding.ask_fields))
+        supplied_answers=bool(understanding and understanding.ask_fields and (
+            all(extracted['fields'].get(key) is not None for key in understanding.ask_fields)
+            or conv.get('pending_fields') and set(understanding.ask_fields).isdisjoint(conv['pending_fields'])
+            and all(extracted['draft'].get(key) is not None for key in understanding.ask_fields)))
         if understanding and understanding.clarification_required and not recovered_window and not supplied_answers and not recovered_edit:
             conv['draft']=extracted['draft']
-            conv['pending_fields']=understanding.ask_fields
-            message=understanding.answer or check_inputs(body.message,extracted['draft'],conv) or 'Bạn làm rõ yêu cầu này giúp mình nhé?'
+            question=check_inputs(body.message,extracted['draft'],conv) if not old or getattr(body,'intent',None)=='trip_planning' else None
+            if not question:conv['pending_fields']=understanding.ask_fields
+            message=validated_followup(understanding,conv.get('pending_fields',[]),question or 'Bạn làm rõ yêu cầu này giúp mình nhé?')
             conv['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':message}])
             self.memory.save(body.user_id,conv)
             return {**response,'status':'needs_clarification','message':message}
         if not old or getattr(body,"intent",None)=="trip_planning":
             clarification=check_inputs(body.message,extracted['draft'],conv)
             if clarification:
-                if understanding and understanding.answer and understanding.ask_fields and set(understanding.ask_fields)<=set(conv.get('pending_fields',[])) and 'may bay' not in folded(body.message):
-                    clarification=understanding.answer
-                elif understanding and understanding.answer and not understanding.ask_fields:
-                    clarification=understanding.answer+' '+clarification
+                if understanding and understanding.ask_fields and 'may bay' not in folded(body.message):
+                    clarification=validated_followup(understanding,conv.get('pending_fields',[]),clarification)
                 response.update(status='needs_clarification',message=clarification)
                 conv['draft']=extracted['draft']
                 conv['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':clarification}])
@@ -207,8 +208,5 @@ class DraftPlanningWorkflow:
             conv['trip_summary']=[{'day':d['day'],'places':[a['name'][:70] for a in d['activities'][:4]],
                                   'total_places':len(d['activities'])} for d in trip['days'][:14]]
         conv['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':response['message']}])
-        if understanding and understanding.answer and not understanding.ask_fields and response.get('trip'):
-            response['message']=understanding.answer+' '+response['message']
-            conv['messages'][-1]['text']=response['message']
         self.memory.save(body.user_id,conv)
         return response

@@ -84,8 +84,9 @@ class RequirementExtractor:
             fields["city"]=found[0]
         elif len(found)>1:
             warnings.append("Chuyến đi nhiều thành phố chưa hỗ trợ; hãy chọn một city")
-        if match:=re.search(r"\b(\d{1,2})\s+ngay\b",text):
-            fields["days"]=int(match[1])
+        from .temporal_requirements import temporal_evidence,reconcile_temporal
+        calendar_evidence=temporal_evidence(message)
+        if calendar_evidence['days'] is not None:fields['days']=calendar_evidence['days']
         if match:=re.search(r"(?<!\w)(-?\d{1,3})\s+(?:người|nguoi)\b",message,re.I) or re.search(r"\b(\d{1,3})\s+nguoi\b",text):
             fields["party_size"]=int(match[1])
         if match:=re.search(r"\b(\d{4}-\d{2}-\d{2})\b",message):
@@ -128,6 +129,7 @@ class RequirementExtractor:
             understood=self.llm(message,context or {})
             for key in ('modification_day','remove_text','add_text','replacement_query'):fields.pop(key,None)
             fields.update(understood)
+        fields,calendar_evidence=reconcile_temporal(message,fields,context or {})
         # Preserve an explicit time priority even if the model omits it. Match only
         # stated preference labels inside a positive, bounded more-time clause.
         focus=[]
@@ -142,7 +144,7 @@ class RequirementExtractor:
         # A schema-valid LLM date can still invent an unstated month/year.
         # Accept full years, contextual dates or genuinely relative expressions.
         relative_date=re.search(r'\b(ngay mai|ngay kia|hom nay|hom qua|tuan nay|tuan sau|thang sau|tomorrow|today|yesterday|next|this|monday|tuesday|wednesday|thursday|friday|saturday|sunday|thu hai|thu ba|thu tu|thu nam|thu sau|thu bay|chu nhat)\b',text)
-        if fields.get('start_date') and not (context or {}).get('start_date') and not re.search(r'\b\d{4}\b',text) and not relative_date:
+        if fields.get('start_date') and not (context or {}).get('start_date') and not calendar_evidence['start_date'] and not re.search(r'\b\d{4}\b',text) and not relative_date:
             fields.pop('start_date')
             warnings.append('Cần xác định đủ ngày, tháng và năm khởi hành; không tự suy đoán phần còn thiếu.')
         if explicit_transport:

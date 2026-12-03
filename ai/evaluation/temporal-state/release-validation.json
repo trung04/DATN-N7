@@ -1,0 +1,9 @@
+{
+  "scope": "feature/ai V1 release, excluding local V2/demo",
+  "total": 310,
+  "passed": 310,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "mode": "mock_offline"
+}

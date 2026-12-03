@@ -2,6 +2,19 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from app.modules.semantic_search.text_utils import folded
+import re
+
+
+def validated_followup(understanding,missing,fallback):
+    """Use a natural question only for genuinely missing slots, never unvalidated recaps."""
+    if not understanding or not understanding.answer:return fallback
+    if understanding.ask_fields and not set(understanding.ask_fields)<=set(missing):return fallback
+    questions=re.findall(r'[^.!?\n]+\?',understanding.answer)
+    if len(questions)!=1:return fallback
+    question=questions[0].strip()
+    # Collecting a slot needs no invented numeric recap or execution claim.
+    if re.search(r'\d|\b(?:da|dang)\s+(?:tao|lap|xep|tien hanh|bat dau)\b',folded(question)):return fallback
+    return question
 
 
 def check_inputs(message,draft,conversation):

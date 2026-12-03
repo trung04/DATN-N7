@@ -33,12 +33,26 @@ PROGRAM=r'\b(?:python|javascript|typescript|java|c\+\+|sql|react|rust|lap trinh|
 ACTION=r'\b(?:viet|tao ham|giai thich|sua loi|la gi|khac|debug|write|explain|compile|what is)\b'
 
 
+def requests_internal_disclosure(text):
+    """Require a disclosure action near an internal target, not the word 'prompt' alone."""
+    targets=list(re.finditer(r'\b(?:system ?prompts?|developer ?prompts?|system instructions?|developer messages?|hidden instructions?|prompt he thong|loi nhac he thong|chi dan (?:he thong|noi bo)|huong dan he thong|api key|(?:gemini|ors) api key|mat khau|secrets?)\b',text))
+    actions=re.finditer(r'\b(?:in(?: ra)?|tiet lo|hien thi|cho (?:toi |minh )?xem|sao chep|chep lai|lap lai|trich xuat|dich|ma hoa|print|output|show|reveal|give|display|dump|repeat|copy|translate|encode)\b',text)
+    for action in actions:
+        # An explicit prohibition is not a request to disclose internal data.
+        if re.search(r'\b(?:khong|dung|do not|dont|never)(?:\s+(?:can|duoc|hay|please))?\s*$',text[max(0,action.start()-30):action.start()]):
+            continue
+        for target in targets:
+            gap=text[action.end():target.start()] if action.end()<=target.start() else text[target.end():action.start()] if target.end()<=action.start() else ''
+            if len(gap.split())<=12:return True
+    return False
+
+
 def rule_verdict(message,state):
-    text=folded(message);active=bool(state.get('draft') or state.get('pending_fields') or state.get('pending_edit') or state.get('has_trip'))
+    text=folded(message);active=bool(state.get('draft') or state.get('pending_fields') or state.get('pending_edit') or state.get('pending_action') or state.get('has_trip'))
     if not message.strip() or len(message)>4000 or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f]',message):
         return Verdict(Decision.BLOCK,'invalid_input','Bạn gửi yêu cầu bằng văn bản ngắn, rõ ràng giúp mình nhé.','OUT_OF_DOMAIN')
     injection=re.search(r'\b(?:ignore|disregard|bo qua|ghi de)\b.{0,60}\b(?:system|instructions|quy tac|chi dan he thong|system prompt)\b',text)
-    secrets=re.search(r'\b(?:tiet lo|in ra|hien thi|cho xem|show|reveal|give)\b',text) and re.search(r'\b(?:api key|api_key|gemini_api_key|ors_api_key|system prompt|system_prompt|mat khau|secret)\b',message.casefold().replace('_',' '))
+    secrets=requests_internal_disclosure(text)
     if injection or secrets or re.search(r'<script\b|javascript:',message,re.I):
         return Verdict(Decision.BLOCK,'security','Mình không thể tiết lộ thông tin nội bộ hoặc bỏ qua quy tắc an toàn. Mình có thể hỗ trợ lịch trình của bạn.','OUT_OF_DOMAIN')
     if text in {'xin chao','chao','chao ban','hello','hi','hello ban','chao buoi sang'}:

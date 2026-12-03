@@ -628,3 +628,9 @@ Giới hạn còn lại: chưa hỗ trợ đầy đủ thao tác chuyển/swap �
 ## Guardrails chatbot lập lịch trình
 
 Luồng trước Gemini kết hợp rule, conversation state và BGE-M3 local đã hiệu chỉnh; trả ALLOW/BLOCK/DIRECT_RESPONSE/UNCERTAIN. Không hỗ trợ nghiệp vụ chi phí. Xem [cơ chế, calibration, số đo và cách chạy kiểm thử](app/guardrails/README.md).
+
+## Bản sửa V1: ngày khởi hành và câu hỏi bổ sung
+
+Phân biệt số ngày chờ khởi hành với thời lượng chuyến đi; ưu tiên ngày DD/MM/YYYY người dùng ghi rõ khi LLM trích xuất mâu thuẫn. Không tự đổi số ngày từ câu chỉ bổ sung giờ/ngày. Chỉ hỏi thông tin thật sự còn thiếu, không ghép lời xác nhận hoặc hứa tạo lịch chưa qua validation. “Không” khi đang chờ ưu tiên thời gian nghĩa là tự phân bổ. Bổ sung chặn yêu cầu in/dịch/sao chép System Prompt trước LLM, kể cả ghép cùng yêu cầu lập lịch.
+
+Xem [tình huống lỗi và kiểm thử](evaluation/temporal-state/README.md), [kết quả kiểm thử đúng bản phát hành V1](evaluation/temporal-state/release-validation.json). Phiên bản chatbot V2 và giao diện thử nghiệm riêng chưa nằm trong bản cập nhật này. Không thay đổi env hoặc yêu cầu API mới; triển khai cần rebuild riêng AI-service.

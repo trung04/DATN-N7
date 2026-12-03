@@ -127,6 +127,10 @@ class ChatWorkflow:
             from app.agents.chat_understanding import Understanding
             understanding=Understanding(intent='trip_planning',fields={pending[0]:int(body.message.strip())})
             intent='trip_planning'
+        elif pending==['duration_focus'] and text in ('khong','khong co','khong uu tien','tu phan bo','mac dinh','tuy ban'):
+            from app.agents.chat_understanding import Understanding
+            understanding=Understanding(intent='trip_planning',fields={'duration_focus':[]})
+            intent='trip_planning'
         elif direct['status']=='answered' and (not body.use_llm or direct.get('_source')=='calculator'):
             intent='general_chat'
         elif not body.use_llm and pending==['duration_focus']:
