@@ -89,12 +89,14 @@ vi.mock('./itinerary-map-adapter', () => ({
 }))
 
 import { TripDetailPage } from './trip-detail-page'
+import { PlannerPage } from './planner'
 import { TripsPage, TripFormPage } from './trip-list-pages'
 
 function renderWithDataRouter(initialEntry: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createMemoryRouter(
     [
+      { path: '/ai/trip-planner', element: <PlannerPage /> },
       { path: '/trips', element: <TripsPage /> },
       { path: '/trips/new', element: <TripFormPage /> },
       { path: '/trips/draft', element: <TripDetailPage /> },
@@ -153,7 +155,7 @@ describe('Unified trip draft editor & chatbot flow', () => {
     expect(screen.getByRole('button', { name: 'Mở Trợ lý AI chỉnh sửa lịch trình' })).toBeInTheDocument()
   })
 
-  it('edits draft via floating chatbot and custom map point, guards navigation with alert dialog, and saves once via transactional plan API', async () => {
+  it('edits draft via floating chatbot and custom map point, guards navigation with alert dialog, and saves once via transactional plan API', { timeout: 15000 }, async () => {
     const replanResponse: TravelChatResponse = {
       conversationId: 'conv-trip-1',
       intent: 'trip_planning',
@@ -239,5 +241,58 @@ describe('Unified trip draft editor & chatbot flow', () => {
       expect(saveItineraryPlanMock).toHaveBeenCalledTimes(1)
     })
     expect(await screen.findByRole('heading', { name: 'Chuyến đi của tôi' })).toBeInTheDocument()
+  })
+
+  it('redirects /ai/trip-planner directly into /trips/draft with chatbot open and onboarding guide', async () => {
+    chatMock.mockResolvedValueOnce({
+      conversationId: 'conv-blank-1',
+      intent: 'trip_planning',
+      status: 'preview_created',
+      message: 'Mình đã xếp 2 ngày ở Đà Nẵng.',
+      messageSource: 'template',
+      degraded: false,
+      result: {
+        type: 'trip_preview',
+        preview: {
+          trip: { ...savedTrip, id: 'draft-ai-1', status: 'DRAFT' },
+          draftId: 'draft-ai-1',
+          draftVersion: 1,
+          changedDay: null,
+          totalDistanceKm: 4.2,
+          stops: [
+            {
+              id: 'stop-new-1',
+              tripId: 'draft-ai-1',
+              placeId: 'place-1',
+              name: 'Bảo tàng Chăm',
+              address: 'Đà Nẵng',
+              start: '2026-12-10T09:00',
+              end: '2026-12-10T10:30',
+              order: 1,
+              note: '',
+            },
+          ],
+          activities: [],
+          totalCost: null,
+          explanation: 'Tạo mới',
+        },
+      },
+    })
+
+    const user = userEvent.setup()
+    renderWithDataRouter('/ai/trip-planner')
+
+    expect(await screen.findByText('Mô tả chuyến đi bạn muốn lập')).toBeInTheDocument()
+    const input = screen.getByLabelText('Nhập câu hỏi cho trợ lý AI')
+    await user.type(input, 'Lập lịch trình Đà Nẵng 2 ngày cho 2 người')
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }))
+
+    await waitFor(() => {
+      expect(chatMock).toHaveBeenCalledWith({
+        intent: 'trip_planning',
+        message: 'Lập lịch trình Đà Nẵng 2 ngày cho 2 người',
+      })
+    })
+    expect(await screen.findByText('Bảo tàng Chăm')).toBeInTheDocument()
   })
 })

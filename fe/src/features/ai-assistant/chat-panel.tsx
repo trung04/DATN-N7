@@ -12,6 +12,7 @@ interface Props {
   busy: boolean
   activeResultTurnId?: string | null
   headerAddon?: ReactNode
+  emptyGuide?: ReactNode
   footerNote?: ReactNode
   onSend: (message: string) => Promise<void> | void
   onReset: () => void
@@ -29,6 +30,7 @@ export function TravelAssistantChatPanel({
   busy,
   activeResultTurnId,
   headerAddon,
+  emptyGuide,
   footerNote,
   onSend,
   onReset,
@@ -145,14 +147,16 @@ export function TravelAssistantChatPanel({
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3.5 [scrollbar-gutter:stable]">
         {messages.length === 0 ? (
           <div className="space-y-3.5">
-            <div className="rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-3.5">
-              <p className="text-sm font-semibold text-slate-900">
-                Bạn đang muốn khám phá đâu hôm nay?
-              </p>
-              <p className="mt-1 text-xs leading-5 text-slate-600">
-                Mô tả điểm đến, ẩm thực hay trải nghiệm mong muốn. Mình sẽ gợi ý địa điểm phù hợp từ danh mục.
-              </p>
-            </div>
+            {emptyGuide ?? (
+              <div className="rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-3.5">
+                <p className="text-sm font-semibold text-slate-900">
+                  Bạn đang muốn khám phá đâu hôm nay?
+                </p>
+                <p className="mt-1 text-xs leading-5 text-slate-600">
+                  Mô tả điểm đến, ẩm thực hay trải nghiệm mong muốn. Mình sẽ gợi ý địa điểm phù hợp từ danh mục.
+                </p>
+              </div>
+            )}
             {quickChips.length > 0 && (
               <div>
                 <p className="mb-2 text-xs font-medium text-slate-500">Gợi ý nhanh</p>

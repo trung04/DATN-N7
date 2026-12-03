@@ -114,7 +114,9 @@ export function TripDetailPage() {
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const [metaForm, setMetaForm] = useState<Itinerary | null>(null)
   const [selectedPlaceId, setSelectedPlaceId] = useState<string>()
-  const [mobileTab, setMobileTab] = useState<'chat' | 'map' | 'tray'>('tray')
+  const [mobileTab, setMobileTab] = useState<'chat' | 'map' | 'tray'>(() =>
+    isDraftRoute && draftStops.length === 0 && !draftTrip?.city?.trim() ? 'chat' : 'tray',
+  )
   const [chatBusy, setChatBusy] = useState(false)
   const [savingPlan, setSavingPlan] = useState(false)
   const selectedPlace = usePublicPlace(selectedPlaceId)
@@ -178,7 +180,7 @@ export function TripDetailPage() {
         `Bỏ ${firstCatalogStop.name} ở ngày ${activeDayNumber}`,
         `Đổi ${firstCatalogStop.name} sang quán hải sản`,
         `Ngày ${activeDayNumber} tối đa 2 điểm`,
-        `Ngày ${activeDayNumber} từ 08:30 đến 17:00`,
+        'Hoàn tác thay đổi vừa rồi',
       ]
     }
     if (stops.some(stop => stop.placeId)) {
@@ -186,7 +188,14 @@ export function TripDetailPage() {
         `Ngày ${activeDayNumber} tối đa 2 điểm`,
         `Ngày ${activeDayNumber} từ 08:30 đến 17:00`,
         'Không đi bảo tàng',
-        'Tạo lại lịch ưu tiên ẩm thực và biển',
+        'Hoàn tác thay đổi vừa rồi',
+      ]
+    }
+    if (!trip.city.trim()) {
+      return [
+        'Lập lịch trình Đà Nẵng 2 ngày cho 2 người, ưu tiên biển và ẩm thực',
+        'Tạo lịch trình Huế 2 ngày, nhịp độ vừa phải',
+        'Lịch trình Đà Lạt 3 ngày cho gia đình',
       ]
     }
     return [
@@ -403,6 +412,10 @@ export function TripDetailPage() {
       showToast('Vui lòng đăng nhập bằng tài khoản du khách để lưu lịch trình.', 'error')
       return null
     }
+    if (!trip.city.trim() || stops.length === 0) {
+      showToast('Hãy chat với Trợ lý AI để tạo lịch trình hoặc chọn điểm đến trước khi lưu.', 'error')
+      return null
+    }
     setSavingPlan(true)
     try {
       const saved = await repo.saveItineraryPlan(user.id, {
@@ -448,24 +461,29 @@ export function TripDetailPage() {
           ...(stop.note?.trim() ? { note: stop.note.trim() } : {}),
         }))
 
+      const hasSnapshotContext = stops.length > 0 || Boolean(trip.city.trim())
       const response = await repo.chat({
         intent: 'trip_planning',
         message: text,
         ...(conversationId ? { conversationId } : {}),
         ...(aiDraftId ? { draftId: aiDraftId } : {}),
         ...(aiDraftVersion ? { expectedVersion: aiDraftVersion } : {}),
-        syncSnapshot: dirtySinceAi || !aiDraftId,
-        currentDraft: {
-          city: trip.city,
-          startDate: trip.startDate,
-          endDate: trip.endDate,
-          adults: trip.adults,
-          children: trip.children,
-          budget: trip.budget,
-          note: trip.note,
-          interests: plannerInterests,
-          stops: catalogStops,
-        },
+        ...(hasSnapshotContext
+          ? {
+              syncSnapshot: dirtySinceAi || !aiDraftId,
+              currentDraft: {
+                city: trip.city,
+                startDate: trip.startDate,
+                endDate: trip.endDate,
+                adults: trip.adults,
+                children: trip.children,
+                budget: trip.budget,
+                note: trip.note,
+                interests: plannerInterests,
+                stops: catalogStops,
+              },
+            }
+          : {}),
       })
 
       if (requestSeq !== requestSeqRef.current) return
@@ -577,14 +595,39 @@ export function TripDetailPage() {
         >
           <TravelAssistantChatPanel
             title="Trợ lý AI Lịch trình"
-            subtitle="Chỉnh sửa trực tiếp vào bản nháp"
-            placeholder="Ví dụ: Ngày 1 tối đa 2 điểm, hoặc Bỏ tên địa điểm ở ngày 1..."
+            subtitle="Tạo và chỉnh sửa trực tiếp bản nháp"
+            placeholder="Ví dụ: Lập lịch đi Đà Nẵng 2 ngày, hoặc Bỏ tên địa điểm ở ngày 1..."
             quickChips={quickChips}
             messages={messages}
             busy={chatBusy}
             onSend={sendChatMessage}
             onReset={handleResetChat}
             onClose={() => setChatOpen(false)}
+            emptyGuide={
+              <div className="rounded-2xl border border-[#D7E3EE] bg-[#EAF0F6]/70 p-3.5 text-xs leading-5 text-slate-700">
+                <p className="text-sm font-semibold text-[#1E3A5F]">
+                  Mô tả chuyến đi bạn muốn lập
+                </p>
+                <p className="mt-1 text-slate-600">
+                  Để AI xếp lịch sát nhất, bạn nên cho biết:
+                </p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-4 text-slate-700">
+                  <li>
+                    <strong>Điểm đến:</strong> thành phố muốn đi (vd: Đà Nẵng, Huế, Đà Lạt)
+                  </li>
+                  <li>
+                    <strong>Thời gian:</strong> số ngày (1–14 ngày) và ngày khởi hành
+                  </li>
+                  <li>
+                    <strong>Số người &amp; sở thích:</strong> đi mấy người, ưu tiên biển, ẩm thực hay văn hóa
+                  </li>
+                </ul>
+                <p className="mt-2 border-t border-[#D7E3EE] pt-2 text-[11px] text-slate-600">
+                  Sau khi có lịch, bạn có thể nhắn để thêm/bớt/đổi điểm, chỉnh khung giờ từng ngày hoặc gõ{' '}
+                  <strong>Hoàn tác thay đổi vừa rồi</strong>.
+                </p>
+              </div>
+            }
             footerNote={
               <p className="text-[11px] text-slate-500">
                 Thay đổi từ AI chỉ áp dụng lên bản nháp hiện tại, không tự lưu cho đến khi bạn bấm <strong>Lưu</strong>.

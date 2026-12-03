@@ -88,8 +88,8 @@ const appRouteElements = (
       <Route path="/hotels" element={<Hotels />} />
       <Route path="/hotels/:id" element={<HotelDetail />} />
       <Route path="/ai/recommendations" element={<Navigate replace to="/explore" />} />
-      <Route path="/ai/trip-planner" element={<Planner />} />
       <Route element={<Guard role="tourist" />}>
+        <Route path="/ai/trip-planner" element={<Planner />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/preferences" element={<Preferences />} />
         <Route path="/favorites" element={<Favorites />} />
