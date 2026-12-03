@@ -29,6 +29,19 @@ export function usePublicPlaces(query: PublicPlaceQuery) {
     placeholderData: previous => previous,
   })
 }
+export function useExploreRecommendations(
+  input: { query?: string; city?: string; preferences?: string[] },
+  enabled = true,
+) {
+  const userId = useSession(s => s.user?.id ?? 'guest')
+  return useQuery({
+    queryKey: ['explore-recommendations', userId, input.query ?? '', input.city ?? '', ...(input.preferences ?? [])],
+    queryFn: ({ signal }) => (isMock ? repo.exploreRecommendations(input) : api.exploreRecommendations(input, signal)),
+    enabled,
+    staleTime: 2 * 60 * 1000,
+    retry: 1,
+  })
+}
 export function usePublicPlaceOptions() {
   return useQuery({
     queryKey: ['public-place-options'],

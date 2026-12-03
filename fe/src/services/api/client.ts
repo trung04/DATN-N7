@@ -9,7 +9,7 @@ import { localizedErrorMessage } from '@/lib/error-messages'
 import { hasValidCoordinates } from '@/lib/coordinates'
 import { fetchAllPages } from '@/lib/pagination'
 import type { HotelLocationResult } from '@/lib/hotel-location-search'
-import type { RoomImage, AdminHotelReviewCommand, AdminHotelReviewHistory, AdminPlace, AdminUser, AdminUserPage, AdminUserQuery, AmenityOption, Booking, BookingInput, BookingListQuery, CancellationPolicy, CancellationPolicyInput, CancellationPolicySchedule, CancellationPolicySnapshot, CreateAdminUserInput, Destination, Hotel, HotelOwnerPage, HotelOwnerProfile, Itinerary, ManagedBooking, ManagedRoom, ManagedRoomInput, ManagedRoomPage, Notification, PartnerHotel, PartnerHotelDocumentInput, PartnerHotelInput, PartnerHotelPage, PartnerHotelQuery, Payment, PlaceAdminListItem, PlaceAdminRequest, PlaceCatalogOptions, PlannerResult, Refund, ReportQuery, ReportSummary, ReportTimeseries, Review, ReviewManagementQuery, ReviewModerationAction, ReviewModerationHistory, ReviewSummary, Role, RoomType, RoomGuestPolicy, RoomGuestPolicyInput, SaveItineraryPlanInput, SettlementBatch, SettlementStatus, Stopover, TravelActivity, TravelChatResponse, TravelPreference, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
+import type { RoomImage, AdminHotelReviewCommand, AdminHotelReviewHistory, AdminPlace, AdminUser, AdminUserPage, AdminUserQuery, AmenityOption, Booking, BookingInput, BookingListQuery, CancellationPolicy, CancellationPolicyInput, CancellationPolicySchedule, CancellationPolicySnapshot, CreateAdminUserInput, Destination, Hotel, HotelOwnerPage, HotelOwnerProfile, Itinerary, ManagedBooking, ManagedRoom, ManagedRoomInput, ManagedRoomPage, Notification, PartnerHotel, PartnerHotelDocumentInput, PartnerHotelInput, PartnerHotelPage, PartnerHotelQuery, Payment, PlaceAdminListItem, PlaceAdminRequest, PlaceCatalogOptions, PlannerResult, Refund, ReportQuery, ReportSummary, ReportTimeseries, Review, ReviewManagementQuery, ReviewModerationAction, ReviewModerationHistory, ReviewSummary, Role, RoomType, RoomGuestPolicy, RoomGuestPolicyInput, SaveItineraryPlanInput, SettlementBatch, SettlementStatus, Stopover, TravelActivity, TravelChatResponse, TravelPreference, TravelRecommendation, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
 import type { MockRepository } from '../mock/logic'
 import type { CreateManagedRoomBatchInput } from '@/types/domain'
 
@@ -34,6 +34,7 @@ interface BackendPlace {
   averageRating?: number; openingHours?: { display?: string; weekly?: PlaceWeeklyOpeningHours } | null
   reviewCount?: number; estimatedVisitDurationMinutes?: number | null
   status?: 'ACTIVE' | 'INACTIVE'
+  aiReason?: string | null
   price?: { isFree: boolean; minPrice: number; maxPrice: number; currency: string; pricingUnit?: string; description?: string | null } | null
 }
 const placeCategoryLabels: Record<string, string> = {
@@ -203,7 +204,7 @@ export function mapBackendUser(user: BackendUser): User {
 }
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
-const aiRequestTimeoutMs = 95000
+const aiRequestTimeoutMs = 120000
 export function apiAssetUrl(path: string): string {
   return new URL(path, new URL(baseURL, window.location.origin)).href
 }
@@ -575,22 +576,28 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
   markAllNotificationsRead: () => Promise<{ updated: number }>
 } & PublicPlacesApi & PlaceTaxonomiesApi & { login: (username: string, password: string) => Promise<User | TwoFactorRequired>; preferenceOptions: () => Promise<PreferenceOptions> } = {
   publicPlaces: async (query, signal) => {
-    const { relevance, search, ...filters } = query
+    const { relevance, search, searchMode, ...filters } = query
     const keyword = search?.trim()
-    const page = keyword
+    const useSemantic = searchMode === 'semantic' && Boolean(keyword)
+    const page = useSemantic
       ? await request<PublicPlacePage<BackendPlace>>({
           method: 'POST',
           url: '/ai/places/search',
-          data: { ...filters, search: keyword, relevance },
+          data: { ...filters, search: keyword, relevance: Boolean(relevance ?? true) },
+          timeout: aiRequestTimeoutMs,
           signal,
         })
       : await request<PublicPlacePage<BackendPlace>>({
           method: 'GET',
           url: '/places',
-          params: { ...filters, status: 'ACTIVE' },
+          params: { ...filters, ...(keyword ? { search: keyword } : {}), status: 'ACTIVE' },
           signal,
         })
-    return { ...page, data: page.data.map(mapBackendPlace) }
+    return {
+      ...page,
+      searchMode: page.searchMode ?? (useSemantic ? 'semantic' : 'keyword'),
+      data: page.data.map(mapBackendPlace),
+    }
   },
   publicPlace: (placeId, signal) => request<BackendPlace>({ method: 'GET', url: '/places/' + placeId, signal }).then(mapBackendPlace),
   placeReviews: (placeId, signal) => request<PlaceReviewsResponse>({ method: 'GET', url: '/ai/places/' + encodeURIComponent(placeId) + '/reviews', signal }),
@@ -813,6 +820,13 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
     return response
   },
   exploreChat: input => request<TravelChatResponse>({ method: 'POST', url: '/ai/explore/chat', data: input, timeout: aiRequestTimeoutMs }),
+  exploreRecommendations: (input = {}, signal?: AbortSignal) => request<{ items: TravelRecommendation[]; personalized: boolean }>({
+    method: 'POST',
+    url: '/ai/explore/recommendations',
+    data: input,
+    timeout: aiRequestTimeoutMs,
+    signal,
+  }),
   plan: input => request({ method: 'POST', url: '/ai/trip-planner', data: input, timeout: aiRequestTimeoutMs }),
   saveItineraryPlan: async (userId, input: SaveItineraryPlanInput): Promise<Itinerary> => {
     const toVietnamTimestamp = (value: string) =>
@@ -1015,6 +1029,7 @@ export interface PublicPlaceQuery {
   sortBy: 'name' | 'averageRating'
   sortOrder: 'ASC' | 'DESC'
   relevance?: boolean
+  searchMode?: 'keyword' | 'semantic'
 }
 
 export type PublicPlacePage<T> = Page<T> & { searchMode?: 'semantic' | 'keyword' }
@@ -1027,6 +1042,7 @@ export interface PublicPlaceOptions {
 
 type PublicPlacesApi = {
   publicPlaces: (query: PublicPlaceQuery, signal?: AbortSignal) => Promise<PublicPlacePage<Destination>>
+  exploreRecommendations: (input?: { query?: string; city?: string; preferences?: string[] }, signal?: AbortSignal) => Promise<{ items: TravelRecommendation[]; personalized: boolean }>
   publicPlace: (placeId: string, signal?: AbortSignal) => Promise<Destination>
   placeReviews: (placeId: string, signal?: AbortSignal) => Promise<PlaceReviewsResponse>
   publicPlaceOptions: (signal?: AbortSignal) => Promise<PublicPlaceOptions>
@@ -1076,5 +1092,6 @@ function mapBackendPlace(place: BackendPlace): Destination {
     ...(place.latitude != null ? { lat: place.latitude } : {}),
     ...(place.longitude != null ? { lng: place.longitude } : {}),
     ...(place.primaryImageUrl ? { image: apiAssetUrl(place.primaryImageUrl) } : {}),
+    ...(place.aiReason ? { aiReason: place.aiReason } : {}),
   }
 }

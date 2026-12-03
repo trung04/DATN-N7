@@ -286,6 +286,11 @@ export const mock = {
     const pois = await mock.recommend(query)
     return { conversationId: input.conversationId ?? uid('conversation'), intent: 'recommendation', status: 'answered', message: `Mình tìm được ${pois.length} địa điểm phù hợp trong dữ liệu demo.`, messageSource: 'template', degraded: false, result: { type: 'recommendation', pois } }
   },
+  exploreRecommendations: async (input?: { query?: string; city?: string; preferences?: string[] }): Promise<{ items: TravelRecommendation[]; personalized: boolean }> => {
+    const query = [input?.query, input?.city, ...(input?.preferences ?? [])].filter(Boolean).join(' ') || 'Địa điểm du lịch nổi bật'
+    const items = await mock.recommend(query)
+    return { items, personalized: false }
+  },
   chat: async (input: TravelChatInput): Promise<TravelChatResponse> => {
     if (input.intent === 'recommendation') {
       const query = [input.message, ...(input.preferences ?? [])].join(' ')
