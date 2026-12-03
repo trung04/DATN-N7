@@ -10,9 +10,9 @@ import type { Role } from '@/types/domain'
 
 const Home = lazy(() => import('@/features/public/home').then(m => ({ default: m.HomePage })))
 const Explore = lazy(() => import('@/features/public/explore-workspace').then(m => ({ default: m.ExploreWorkspacePage })))
-const DestinationDetail = lazy(() => import('@/features/public/catalog').then(m => ({ default: m.DestinationDetailPage })))
-const Hotels = lazy(() => import('@/features/public/catalog').then(m => ({ default: m.HotelsPage })))
-const HotelDetail = lazy(() => import('@/features/public/catalog').then(m => ({ default: m.HotelDetailPage })))
+const DestinationDetail = lazy(() => import('@/features/public/pages/destination-detail-page').then(m => ({ default: m.DestinationDetailPage })))
+const Hotels = lazy(() => import('@/features/public/pages/hotels-page').then(m => ({ default: m.HotelsPage })))
+const HotelDetail = lazy(() => import('@/features/public/pages/hotel-detail-page').then(m => ({ default: m.HotelDetailPage })))
 const Profile = lazy(() => import('@/features/public/account/profile-page').then(m => ({ default: m.ProfilePage })))
 const Preferences = lazy(() => import('@/features/public/account/preferences-page').then(m => ({ default: m.PreferencesPage })))
 const Favorites = lazy(() => import('@/features/public/account/favorites-page').then(m => ({ default: m.FavoritesPage })))
