@@ -13,10 +13,28 @@ interface Props {
   longitude?: number | null
   address: string
   disabled?: boolean
+  required?: boolean
+  title?: string
+  description?: string
+  entityLabel?: string
+  mapHeightClassName?: string
+  showFooterHint?: boolean
   onChange: (point: HotelCoordinates) => void
 }
 
-export function HotelLocationPicker({ latitude, longitude, address, disabled = false, onChange }: Props) {
+export function HotelLocationPicker({
+  latitude,
+  longitude,
+  address,
+  disabled = false,
+  required = false,
+  title = 'Vị trí khách sạn',
+  description = 'Chọn đúng vị trí lối vào khách sạn bằng cách bấm trên bản đồ, kéo ghim hoặc nhập tọa độ.',
+  entityLabel = 'khách sạn',
+  mapHeightClassName = 'h-60 sm:h-72',
+  showFooterHint = true,
+  onChange,
+}: Props) {
   const token = useMapboxToken()
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapboxMap | null>(null)
@@ -175,12 +193,12 @@ export function HotelLocationPicker({ latitude, longitude, address, disabled = f
   return <section className="min-w-0 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 sm:p-4" aria-labelledby="hotel-location-title">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
-        <h3 id="hotel-location-title" className="flex items-center gap-2 text-sm font-semibold text-slate-800"><MapPin size={17} className="text-[#176b70]" />Vị trí khách sạn</h3>
-        <p className="mt-1 text-xs leading-5 text-slate-600">Chọn đúng vị trí lối vào khách sạn bằng cách bấm trên bản đồ, kéo ghim hoặc nhập tọa độ.</p>
+        <h3 id="hotel-location-title" className="flex items-center gap-2 text-sm font-semibold text-slate-800"><MapPin size={17} className="text-[#176b70]" />{title}</h3>
+        <p className="mt-1 text-xs leading-5 text-slate-600">{description}</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="secondary" size="sm" disabled={disabled || locating} onClick={locate}>{locating ? <LoaderCircle size={16} className="animate-spin" /> : <LocateFixed size={16} />}Dùng vị trí hiện tại</Button>
-        {!empty && <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => choose({ latitude: null, longitude: null })}><X size={16} />Xóa vị trí</Button>}
+        {!required && !empty && <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => choose({ latitude: null, longitude: null })}><X size={16} />Xóa vị trí</Button>}
       </div>
     </div>
     <div className="mt-3 flex flex-col items-stretch gap-2 sm:flex-row sm:items-end">
@@ -192,11 +210,11 @@ export function HotelLocationPicker({ latitude, longitude, address, disabled = f
       <Button type="button" variant="secondary" size="sm" className="h-[38px] shrink-0" disabled={disabled || searching} onClick={() => void searchAddress()}>{searching ? <LoaderCircle size={16} className="animate-spin" /> : <Search size={16} />}Tìm địa chỉ trên bản đồ</Button>
     </div>
     {searching && <p role="status" className="mt-2 text-sm text-slate-600">Đang tìm địa chỉ…</p>}
-    {token ? <div ref={containerRef} className="mt-3 h-60 w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-100 sm:h-72" aria-label="Bản đồ chọn vị trí khách sạn" />
+    {token ? <div ref={containerRef} className={`mt-3 w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-100 ${mapHeightClassName}`} aria-label={`Bản đồ chọn vị trí ${entityLabel}`} />
       : <p className="mt-3 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-600">Bản đồ chưa được cấu hình. Bạn vẫn có thể nhập tọa độ hoặc dùng vị trí hiện tại.</p>}
     {mapError && <p role="status" className="mt-2 text-sm text-amber-800">{mapError}</p>}
     {results && <div className="mt-3 rounded-lg border border-sky-200 bg-white p-3 text-sm">
-      <p className="font-medium">Chọn địa chỉ phù hợp với khách sạn</p>
+      <p className="font-medium">Chọn địa chỉ phù hợp với {entityLabel}</p>
       <ul className="mt-2 divide-y divide-slate-100">{results.map(result => <li key={result.id} className="flex flex-col items-start gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
         <p className="min-w-0 break-words">{result.address}</p>
         <Button type="button" variant="secondary" size="sm" disabled={disabled} className="shrink-0" aria-label={`Chọn vị trí: ${result.address}`} onClick={() => choose({ latitude: result.latitude, longitude: result.longitude })}>Chọn vị trí này</Button>
@@ -204,11 +222,11 @@ export function HotelLocationPicker({ latitude, longitude, address, disabled = f
     </div>}
     <p className="mt-2 text-xs text-slate-500">Dữ liệu địa chỉ © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">Cộng tác viên OpenStreetMap</a></p>
     <div className="mt-3 grid gap-3 sm:grid-cols-2">
-      <label className="text-sm font-medium text-slate-700">Vĩ độ<input aria-label="Vĩ độ khách sạn" type="number" min={-90} max={90} step="any" placeholder="Ví dụ: 16.0614" disabled={disabled} value={latitude ?? ''} onChange={event => choose({ latitude: event.target.value === '' ? null : Number(event.target.value), longitude: longitude ?? null })} /></label>
-      <label className="text-sm font-medium text-slate-700">Kinh độ<input aria-label="Kinh độ khách sạn" type="number" min={-180} max={180} step="any" placeholder="Ví dụ: 108.2468" disabled={disabled} value={longitude ?? ''} onChange={event => choose({ latitude: latitude ?? null, longitude: event.target.value === '' ? null : Number(event.target.value) })} /></label>
+      <label className="text-sm font-medium text-slate-700">Vĩ độ<input aria-label={`Vĩ độ ${entityLabel}`} required={required} type="number" min={-90} max={90} step="any" placeholder="Ví dụ: 16.0614" disabled={disabled} value={latitude ?? ''} onChange={event => choose({ latitude: event.target.value === '' ? null : Number(event.target.value), longitude: longitude ?? null })} /></label>
+      <label className="text-sm font-medium text-slate-700">Kinh độ<input aria-label={`Kinh độ ${entityLabel}`} required={required} type="number" min={-180} max={180} step="any" placeholder="Ví dụ: 108.2468" disabled={disabled} value={longitude ?? ''} onChange={event => choose({ latitude: latitude ?? null, longitude: event.target.value === '' ? null : Number(event.target.value) })} /></label>
     </div>
-    {!empty && !valid && <p role="alert" className="mt-2 text-sm text-red-700">Nhập đủ vĩ độ từ −90 đến 90 và kinh độ từ −180 đến 180, hoặc xóa cả hai.</p>}
+    {!empty && !valid && <p role="alert" className="mt-2 text-sm text-red-700">Nhập đủ vĩ độ từ −90 đến 90 và kinh độ từ −180 đến 180{required ? '.' : ', hoặc xóa cả hai.'}</p>}
     {locationError && <p role="alert" className="mt-2 text-sm text-red-700">{locationError}</p>}
-    <p className="mt-2.5 text-xs leading-5 text-slate-500">{empty ? 'Chưa đặt vị trí. Khách sạn vẫn tìm được theo tên/thành phố, nhưng sẽ không xuất hiện trong “Gần tôi”.' : 'Lưu hồ sơ khách sạn để lưu thay đổi vị trí.'} Khi đổi địa chỉ, hãy kiểm tra lại ghim trên bản đồ.</p>
+    {showFooterHint && <p className="mt-2.5 text-xs leading-5 text-slate-500">{empty ? 'Chưa đặt vị trí. Khách sạn vẫn tìm được theo tên/thành phố, nhưng sẽ không xuất hiện trong “Gần tôi”.' : 'Lưu hồ sơ khách sạn để lưu thay đổi vị trí.'} Khi đổi địa chỉ, hãy kiểm tra lại ghim trên bản đồ.</p>}
   </section>
 }

@@ -15,7 +15,7 @@ input.sr-only { width: 1px; height: 1px; min-height: 0; margin: 0; padding: 0; b
 .date-input-trigger:disabled { opacity: 0.5; }
 .date-input-value[aria-invalid="true"] { border-color: #b42318; }
 textarea { min-height: 100px; resize: vertical; }
-.place-editor { width: calc(100% - 16px); height: min(510px, calc(100dvh - 16px)); max-height: none; padding: 16px; }
+.place-editor { width: calc(100% - 16px); height: min(680px, calc(100dvh - 24px)); max-height: none; padding: 16px; }
 .place-editor > div:first-child { margin-bottom: 12px; }
 .place-editor-steps button { min-height: 34px; white-space: nowrap; font-size: 13px; font-weight: 600; }
 .place-editor-panel { padding-block: 12px; }

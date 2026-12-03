@@ -109,32 +109,47 @@ export interface MapPlacePage { data: MapPlacePoint[]; meta: { returned: number;
 export type PlaceStatus = 'ACTIVE' | 'INACTIVE'
 export interface PlaceCatalogOption { code: string; name: string }
 export interface PlaceCatalogOptions { cities: string[]; categories: PlaceCatalogOption[]; topics: PlaceCatalogOption[] }
+export interface PlacePriceItem {
+  isFree: boolean; costType?: string; minPrice: number; maxPrice: number; currency: string; pricingUnit: string
+  description: string | null; priceSource?: string | null; confidenceScore?: number | null; validFrom?: string | null; validUntil?: string | null
+}
+export interface PlaceReferencePriceInput {
+  costType: string; minPrice: number; maxPrice: number; currency: string; pricingUnit: string
+  description: string; priceSource: string; confidenceScore: number | null; validFrom: string; validUntil: string
+}
+export interface PlaceReferencePricePayload {
+  costType: string; minPrice: number; maxPrice: number; currency: string; pricingUnit: string
+  description: string | null; priceSource: string | null; confidenceScore: number | null; validFrom: string | null; validUntil: string | null
+}
 export interface AdminPlace {
   id: string; name: string; city: string | null; category: string | null; address: string | null
   latitude: number | null; longitude: number | null; status: PlaceStatus; description: string | null
   countryCode: string | null; provinceCode: string | null; timezone: string | null
-  categories: PlaceCatalogOption[]; tags: string[]; amenities: string[]
+  categories: PlaceCatalogOption[]; topics?: PlaceCatalogOption[]; tags: string[]; amenities: string[]
   images: Array<{ imageUrl: string; isPrimary: boolean; altText: string | null; attributionText: string | null }>
   openingHours: { display?: string } | null; bestVisitTimes: string[]; suitableFor: string[]
   contact: { phone: string | null; website: string | null }
-  price: { isFree: boolean; minPrice: number; maxPrice: number; currency: string; pricingUnit: string; description: string | null } | null
+  price: PlacePriceItem | null
+  referencePrices?: PlacePriceItem[]
 }
 export interface PlaceAdminListItem {
   id: string; name: string; city: string | null; category: string | null; address: string | null
   latitude: number | null; longitude: number | null; status: PlaceStatus; averageRating: number
   reviewCount: number; primaryImageUrl: string | null
-  price: { isFree: boolean; minPrice: number; maxPrice: number; currency: string; pricingUnit: string; description: string | null } | null
+  price: PlacePriceItem | null
 }
 export interface PlaceAdminInput {
   name: string; city: string; description: string; address: string; countryCode: string
-  provinceCode: string; timezone: string; latitude: number; longitude: number; status: PlaceStatus
+  provinceCode: string; timezone: string; latitude: number | null; longitude: number | null; status: PlaceStatus
   openingTime: string; categoryCode: string; topicCodes: string[]; imageUrl: string | null
   imageAltText: string | null
-  referencePrice: { minPrice: number; maxPrice: number; currency: string; pricingUnit: string; description: string } | null
+  referencePrices: PlaceReferencePriceInput[]
 }
-export type PlaceAdminRequest = Omit<PlaceAdminInput, 'address' | 'description' | 'openingTime' | 'imageUrl'> & {
+export type PlaceAdminRequest = Omit<PlaceAdminInput, 'address' | 'description' | 'openingTime' | 'imageUrl' | 'latitude' | 'longitude' | 'referencePrices'> & {
   address: string | null; description: string | null; openingTime: string | null
+  latitude: number; longitude: number
   imageUrl?: string | null
+  referencePrices: PlaceReferencePricePayload[]
 }
 export interface CancellationTerms { basis?: 'HOURS_AFTER_BOOKING' | 'HOURS_BEFORE_CHECK_IN'; freeForHoursAfterBooking?: number; freeUntilHours?: number; lateFeeRate: number; checkInHour?: number }
 export interface Hotel { imageIllustrative?: boolean; id: string; name: string; city: string; area: string; address: string; description: string; stars: number; rating?: number; amenities: string[]; image?: string; partnerId: string; cancellationPolicy: string; cancellationTerms: CancellationTerms; placeId?: string; lat?: number; lng?: number }

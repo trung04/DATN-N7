@@ -17,21 +17,44 @@ import type { AdminPlace, PlaceAdminInput, PlaceAdminListItem, PlaceAdminRequest
 
 const blankForm = (): PlaceAdminInput => ({
   name: '', city: '', description: '', address: '', countryCode: 'VN', provinceCode: '',
-  timezone: 'Asia/Ho_Chi_Minh', latitude: 16.0678, longitude: 108.2208,
+  timezone: 'Asia/Ho_Chi_Minh', latitude: null, longitude: null,
   status: 'ACTIVE', openingTime: '', categoryCode: '', topicCodes: [], imageUrl: '',
-  imageAltText: '', referencePrice: { minPrice: 0, maxPrice: 0, currency: 'VND', pricingUnit: 'người', description: '' },
+  imageAltText: '',
+  referencePrices: [{
+    costType: 'ADMISSION', minPrice: 0, maxPrice: 0, currency: 'VND', pricingUnit: 'người',
+    description: '', priceSource: 'ADMIN', confidenceScore: null, validFrom: '', validUntil: '',
+  }],
 })
 
-function fromPlace(place: AdminPlace): PlaceAdminInput {
+function fromPlace(place: AdminPlace, options: PlaceCatalogOptions): PlaceAdminInput {
+  const prices = place.referencePrices?.length
+    ? place.referencePrices
+    : place.price
+      ? [place.price]
+      : []
+  const topicCodes = place.topics?.length
+    ? place.topics.map(topic => topic.code)
+    : place.tags.flatMap(tag => options.topics.filter(topic => topic.name === tag).map(topic => topic.code))
   return {
     name: place.name, city: place.city ?? '', description: place.description ?? '', address: place.address ?? '',
     countryCode: place.countryCode ?? 'VN', provinceCode: place.provinceCode ?? '', timezone: place.timezone ?? 'Asia/Ho_Chi_Minh',
-    latitude: place.latitude ?? 0, longitude: place.longitude ?? 0, status: place.status,
+    latitude: place.latitude ?? null, longitude: place.longitude ?? null, status: place.status,
     openingTime: place.openingHours?.display ?? '', categoryCode: place.categories[0]?.code ?? '',
-    topicCodes: [],
+    topicCodes,
     imageUrl: place.images.find(image => image.isPrimary)?.imageUrl ?? place.images[0]?.imageUrl ?? '',
     imageAltText: place.images.find(image => image.isPrimary)?.altText ?? place.images[0]?.altText ?? '',
-    referencePrice: place.price ? { minPrice: place.price.minPrice, maxPrice: place.price.maxPrice, currency: place.price.currency, pricingUnit: place.price.pricingUnit, description: place.price.description ?? '' } : null,
+    referencePrices: prices.map(price => ({
+      costType: price.costType ?? 'ADMISSION',
+      minPrice: price.minPrice,
+      maxPrice: price.maxPrice,
+      currency: price.currency,
+      pricingUnit: price.pricingUnit,
+      description: price.description ?? '',
+      priceSource: price.priceSource ?? 'ADMIN',
+      confidenceScore: price.confidenceScore ?? null,
+      validFrom: price.validFrom ?? '',
+      validUntil: price.validUntil ?? '',
+    })),
   }
 }
 
@@ -62,8 +85,7 @@ export function AdminPlacesPage() {
     setBusy(true); setError('')
     try {
       const detail = await api.adminPlace(item.id)
-      const initial = fromPlace(detail)
-      initial.topicCodes = detail.tags.flatMap(tag => optionData.topics.filter(topic => topic.name === tag).map(topic => topic.code))
+      const initial = fromPlace(detail, optionData)
       setEditing(detail); setForm(initial); setFormOpen(true)
     } catch (cause) { setError(errorMessage(cause)) }
     finally { setBusy(false) }
