@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError, Repository } from 'typeorm';
-import { PlaceEntity, type PlaceOpeningHours } from '../entities/place.entity';
+import { PlaceEntity, PlaceStatus, type PlaceOpeningHours } from '../entities/place.entity';
 import {
   ExternalProviderConflictException,
   InvalidPlaceCatalogValueException,
@@ -64,6 +64,19 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
     return this.toDetails(place, (await this.catalogRows([id])).get(id));
   }
 
+  async findActiveDetailsByIds(ids: string[]): Promise<PlaceDetailsData[]> {
+    const uniqueIds = Array.from(new Set(ids));
+    if (!uniqueIds.length) return [];
+    const places = await this.repository
+      .createQueryBuilder('place')
+      .where('place.id IN (:...ids)', { ids: uniqueIds })
+      .andWhere('place.status = :status', { status: PlaceStatus.ACTIVE })
+      .getMany();
+    if (!places.length) return [];
+    const catalog = await this.catalogRows(places.map((place) => place.id));
+    return places.map((place) => this.toDetails(place, catalog.get(place.id)));
+  }
+
   findByExternalProviderId(
     externalProviderId: string,
   ): Promise<PlaceEntity | null> {
@@ -75,8 +88,7 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
 
     if (options.search) {
       query.andWhere(
-        `"place"."search_document"
-          @@ websearch_to_tsquery('simple', :search)`,
+        `("place"."search_document" @@ websearch_to_tsquery('simple', :search) OR "place"."search_document" @@ websearch_to_tsquery('simple', public.immutable_unaccent_vi(:search)))`,
         { search: options.search },
       );
     }
