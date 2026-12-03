@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { useSession } from '@/stores/session'
 import { api } from '@/services/api/client'
 import { isMock, repo } from '@/services'
+import { queryKeys } from '@/services/query-keys'
 import { errorMessage } from '@/lib/utils'
 import { heroImage } from '@/lib/travel-images'
 
@@ -47,7 +48,7 @@ const adminNav = [
 function NotificationBell() {
   const user = useSession(s => s.user)
   const query = useQuery({
-    queryKey: ['notifications', user?.id],
+    queryKey: queryKeys.notifications(user?.id),
     queryFn: () => api.notifications(1, 1),
     enabled: user?.role === 'tourist' && !isMock,
     refetchInterval: 30_000,
