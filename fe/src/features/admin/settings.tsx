@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { ArrowLeft, Banknote, Bot, Building2, CreditCard, Database, Hotel, KeyRound, Mail, MapPinned, Percent, RotateCcw, Settings2 } from 'lucide-react'
+import { ArrowLeft, Banknote, Bot, Building2, CalendarClock, CreditCard, Database, Hotel, KeyRound, Mail, MapPinned, Percent, RotateCcw, Settings2 } from 'lucide-react'
 import { Card, ErrorState, Feedback, LoadingState, PageHeader } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { dateTime, errorMessage } from '@/lib/utils'
 import { mapSettingsQueryKey } from '@/lib/use-mapbox-token'
 import { api } from '@/services/api/client'
 import type { PlatformSettingSection, PlatformSettingValue } from '@/types/domain'
+import { AutomaticSettlementSettings } from './automatic-settlement-settings'
 
 const settingsKey = ['admin-booking-settings'] as const
 const integrationsKey = ['admin-platform-settings'] as const
@@ -18,6 +19,7 @@ const sections = [
   { id: 'refunds', label: 'Hoàn tiền', icon: RotateCcw },
   { id: 'payos-collection', label: 'payOS thu tiền', icon: CreditCard },
   { id: 'payos-payout', label: 'payOS chi tiền', icon: Banknote },
+  { id: 'automatic-settlements', label: 'Chi trả tự động', icon: CalendarClock },
   { id: 'google', label: 'Google', icon: KeyRound },
   { id: 'email-connection', label: 'Kết nối thư điện tử', icon: Mail },
   { id: 'email-account', label: 'Tài khoản thư điện tử', icon: Building2 },
@@ -28,7 +30,11 @@ const sections = [
 
 export function AdminSettingsPage() {
   const [selected, setSelected] = useState('commission')
-  const integrations = useQuery({ queryKey: integrationsKey, queryFn: api.platformSettings, enabled: selected !== 'commission' })
+  const integrations = useQuery({
+    queryKey: integrationsKey,
+    queryFn: api.platformSettings,
+    enabled: selected !== 'commission' && selected !== 'automatic-settlements',
+  })
   const active = integrations.data?.find(section => section.section === selected)
   return <div className="min-w-0">
     <PageHeader title="Cấu hình" description="Thiết lập đặt phòng và quản lý kết nối dịch vụ." />
@@ -50,7 +56,8 @@ export function AdminSettingsPage() {
           </button>)}
         </nav>
       </Card>
-      {selected === 'commission' ? <CommissionSettings /> : active ? <IntegrationSettings key={active.section} section={active} />
+      {selected === 'commission' ? <CommissionSettings /> : selected === 'automatic-settlements' ? <AutomaticSettlementSettings />
+        : active ? <IntegrationSettings key={active.section} section={active} />
         : integrations.isError ? <ErrorState message={errorMessage(integrations.error)} retry={() => { void integrations.refetch() }} />
           : <LoadingState label="Đang tải cấu hình…" />}
     </div>

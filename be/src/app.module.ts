@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { createObserveModule } from '@nestjs/observe';
 import { StarterModule } from './modules/app/app.module';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { validateEnvironment } from './config/environment.validation';
 import { DatabaseModule } from './database/database.module';
 import { RedisCacheModule } from './common/cache/redis-cache.module';
@@ -36,6 +37,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       cache: true,
       validate: validateEnvironment,
     }),
+    ScheduleModule.forRoot(),
     DatabaseModule,
     PlatformSettingsModule,
     RedisCacheModule,

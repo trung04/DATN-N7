@@ -177,6 +177,14 @@ export interface ServiceCategory { id: string; name: string; description: string
 export interface TravelService { id: string; name: string; categoryId: string; partnerId: string; city: string; price: number; active: boolean }
 export interface Settlement { id: string; partnerId: string; hotelId: string; periodStart: string; periodEnd: string; bookingIds: string[]; gross: number; commission: number; adjustment: number; net: number; status: SettlementStatus; revision: number; transferReference?: string }
 export interface BookingSettings { commissionRate: number; updatedAt: string | null }
+export interface AutomaticSettlementCadence { frequency: 'WEEKLY' | 'MONTHLY'; day: number; runTime: string }
+export interface AutomaticSettlementScheduleInput extends AutomaticSettlementCadence { enabled: boolean; hotelIds: string[] | null; revision: number }
+export interface AutomaticSettlementPreview { nextRunAt: string | null; nextPeriod: { periodStart: string; periodEnd: string } | null }
+export interface AutomaticSettlementSchedule extends AutomaticSettlementScheduleInput, AutomaticSettlementPreview {
+  timeZone: string
+  lastRunAt: string | null
+  lastRunIssues: Array<{ hotelId: string; hotelName: string }>
+}
 export type PlatformSettingValue = string | number | boolean
 export interface PlatformSettingField {
   key: string
@@ -198,7 +206,7 @@ export interface PlatformSettingSection {
 }
 export interface SettlementBatchItem { id: string; settlementBatchId: string; bookingId: string; bookingCodeSnapshot: string; checkOutDateSnapshot: string; paymentReferenceSnapshot: string | null; currencySnapshot: string; grossAmount: number; commissionRateSnapshot: number; commissionAmount: number; netAmount: number; createdAt: string }
 export interface SettlementBatchEvent { id: string; settlementBatchId: string; fromStatus: SettlementStatus | null; toStatus: SettlementStatus; actorUserId: string | null; note: string | null; transferReference: string | null; createdAt: string }
-export interface SettlementBatch { id: string; hotelId: string; hotelNameSnapshot: string; ownerUserId: string; periodStart: string; periodEnd: string; currency: string; bookingCount: number; grossAmount: number; commissionAmount: number; adjustmentAmount: number; netAmount: number; status: SettlementStatus; bankNameSnapshot: string; bankAccountNumberSnapshot: string; bankAccountHolderSnapshot: string; approvedBy: string | null; approvedAt: string | null; processingAt: string | null; paidAt: string | null; failedAt: string | null; failureReason: string | null; transferReference: string | null; transferMode?: 'MANUAL' | 'LEGACY_SIMULATED' | 'PAYOS'; payoutUnavailableReason?: string | null; providerTransferId?: string | null; revision: number; createdAt: string; updatedAt: string; items: SettlementBatchItem[]; events: SettlementBatchEvent[] }
+export interface SettlementBatch { id: string; hotelId: string; hotelNameSnapshot: string; ownerUserId: string; periodStart: string; periodEnd: string; currency: string; bookingCount: number; grossAmount: number; commissionAmount: number; adjustmentAmount: number; netAmount: number; status: SettlementStatus; automatic?: boolean; bankNameSnapshot: string; bankAccountNumberSnapshot: string; bankAccountHolderSnapshot: string; approvedBy: string | null; approvedAt: string | null; processingAt: string | null; paidAt: string | null; failedAt: string | null; failureReason: string | null; transferReference: string | null; transferMode?: 'MANUAL' | 'LEGACY_SIMULATED' | 'PAYOS'; payoutUnavailableReason?: string | null; providerTransferId?: string | null; revision: number; createdAt: string; updatedAt: string; items: SettlementBatchItem[]; events: SettlementBatchEvent[] }
 
 export interface AppData {
   version: number

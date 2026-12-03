@@ -66,6 +66,12 @@ Session đăng nhập dùng `AUTH_ACCESS_TTL_MS`, `AUTH_REFRESH_TTL_MS` và `FRO
 
 PostgreSQL và Redis được publish trên loopback, mặc định lần lượt 5432 và 6379. Dịch vụ backend trong container dùng tên `postgres` và `redis`; chạy trên host dùng `localhost`. Redis cache dùng namespace `tourism:cache`, session dùng `tourism:auth`.
 
+Quản trị viên thiết lập **Cấu hình → Chi trả tự động** để chọn khách sạn, ngày và giờ Việt Nam. Mặc định lịch tắt. Khi bật, backend chốt tuần trước (thứ Hai đến Chủ nhật) hoặc tháng trước, tự lập và duyệt bảng kê cho các đơn đủ điều kiện. Lịch tuần/tháng được lưu trong PostgreSQL và được đọc lại khi backend khởi động. Ngày 29–31 rơi vào tháng ngắn hơn sẽ chạy vào ngày cuối tháng.
+
+Worker BullMQ trong backend dùng Redis hiện có để gửi lệnh qua kênh chi payOS. Bảng kê đã xếp hàng được lưu trong PostgreSQL, nên backend có thể nạp lại công việc sau khi mất kết nối. Quản trị viên có thể chọn **Thử lại chi trả qua payOS** trong chi tiết bảng kê thất bại. Khi kết quả còn chờ xác nhận, worker tra cứu mã lệnh hiện tại. Bảng kê cập nhật trạng thái cho cả quản trị viên và chủ khách sạn.
+
+Quản trị viên có thể gọi `POST /api/v1/admin/settings/automatic-settlements/run-now` với `{"hotelId":"<UUID khách sạn>"}` để xử lý ngay kỳ tuần hoặc tháng trước theo chu kỳ đã cấu hình. API xử lý một khách sạn trong phạm vi đã chọn và giữ nguyên lịch định kỳ. Response trả mã bảng kê (`batchId`) cùng trạng thái tại thời điểm gọi. Nếu chưa có booking đủ điều kiện, `batchId` là `null`. Bảng kê đủ điều kiện được xếp hàng gửi lệnh chi qua payOS.
+
 Recommendation hiện chạy **Content-based + Bayesian rating**: mặc định 75% nội dung BGE-M3 + 25% chất lượng rating/số lượt đánh giá; không có nhu cầu thì xếp theo chất lượng. Không dùng ItemKNN, lịch sử tương tác, điểm khoảng cách hoặc khám phá. Tọa độ vẫn dùng để lọc bán kính. Xem [luồng và công thức](ai/README.md#recommendation).
 
 Frontend được build bằng Vite và phục vụ qua Nginx tại `http://localhost:8080`; đổi cổng bằng `FRONTEND_PORT` trong root `.env`. Nginx chuyển tiếp `/api/` đến `backend:3000` trong mạng Compose. Template `.env.example` dùng `VITE_DATA_MODE=api` và `VITE_API_BASE_URL=/api/v1` để đăng nhập và upload ảnh bằng backend thật. Nếu thay đổi các biến này, build lại frontend bằng `docker compose up -d --build frontend`. Chế độ `mock` chỉ dành cho dữ liệu demo và không tạo phiên đăng nhập backend.

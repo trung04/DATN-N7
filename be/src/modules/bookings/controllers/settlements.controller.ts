@@ -91,6 +91,7 @@ export class SettlementsController {
 export function settlementBatchResponse(batch: SettlementBatchWithItems & { payoutUnavailableReason?: string | null }) {
   return {
     id: batch.id,
+    automatic: batch.automatic,
     hotelId: batch.hotelId,
     hotelNameSnapshot: batch.hotelNameSnapshot,
     ownerUserId: batch.ownerUserId,
