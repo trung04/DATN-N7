@@ -97,6 +97,8 @@ export interface PlaceSearchPage {
 export type TravelChatIntent = 'recommendation' | 'trip_planning';
 
 export interface ChatInput {
+  actionId?: string;
+  actionValues?: { selectedIds?: string[]; start?: string; end?: string; date?: string };
   requestId?: string;
   userId: string;
   message: string;
@@ -108,7 +110,19 @@ export interface ChatInput {
   anonymous?: boolean;
 }
 
+export interface SuggestedChatAction {
+  id: string;
+  label: string;
+  kind: 'button' | 'select' | 'compare' | 'window' | 'date';
+  options: { id: string; label: string }[];
+  minSelections: number;
+  maxSelections: number;
+  start?: string;
+  end?: string;
+}
+
 interface ChatResultBase {
+  suggestedActions?: SuggestedChatAction[];
   conversationId: string;
   intent: TravelChatIntent;
   status: string;

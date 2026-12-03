@@ -1,6 +1,7 @@
 import { TravelAiException } from '../../../exceptions/travel-ai.exceptions';
 import type {
   ChatResult,
+  SuggestedChatAction,
   PlaceReviewItem,
   PlaceReviewsPage,
   PlaceSearchInput,
@@ -197,6 +198,32 @@ const plannerEnvelopeIntents = new Set([
   'restore_trip',
 ]);
 
+function readSuggestedActions(value: unknown): SuggestedChatAction[] {
+  return list(value, 4).map(raw => {
+    const item = record(raw);
+    const kind = text(item.kind, 20);
+    if (!['button', 'select', 'compare', 'window', 'date'].includes(kind)) invalid();
+    const min = number(item.minSelections), max = number(item.maxSelections);
+    if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max > 5 || min > max) invalid();
+    const clock = (value: unknown) => {
+      const result = text(value, 5);
+      if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(result)) invalid();
+      return result;
+    };
+    return {
+      id: text(item.id, 128), label: text(item.label, 200),
+      kind: kind as SuggestedChatAction['kind'],
+      options: list(item.options, 80).map(rawOption => {
+        const option = record(rawOption);
+        return {id: text(option.id, 128), label: text(option.label, 400)};
+      }),
+      minSelections: min, maxSelections: max,
+      ...(item.start === undefined ? {} : {start: clock(item.start)}),
+      ...(item.end === undefined ? {} : {end: clock(item.end)}),
+    };
+  });
+}
+
 export function readChat(
   value: unknown,
   expectedIntent: TravelChatIntent,
@@ -224,7 +251,8 @@ export function readChat(
   const common = {
     conversationId: text(envelope.conversation_id, 128),
     status: text(envelope.status, 80),
-    message: text(envelope.message, 2000),
+    message: text(envelope.message, 5000),
+    ...(envelope.suggested_actions === undefined ? {} : {suggestedActions: readSuggestedActions(envelope.suggested_actions)}),
     messageSource: source,
     degraded: boolean(envelope.degraded ?? false),
   };

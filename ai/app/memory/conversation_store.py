@@ -27,7 +27,9 @@ class ConversationStore:
     def save(self, user_id, data):
         expected=data.get('_revision')
         payload = {k:v for k,v in data.items() if k!='_revision'}
-        payload['messages']=payload['messages'][-40:]
+        # Preserve the full owned conversation. LLM understanding needs earlier
+        # requirements as well as recent clarifications; never silently discard them.
+        payload['messages']=list(payload['messages'])
         with self.store.connection() as db:
             if expected is None:
                 changed=db.execute('INSERT OR IGNORE INTO trip_conversations(id,user_id,data,revision) VALUES(?,?,?,1)',(data['conversation_id'],user_id,json.dumps(payload,ensure_ascii=False))).rowcount

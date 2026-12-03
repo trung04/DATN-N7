@@ -58,6 +58,12 @@ class ToolRegistry:
         check_selection(name)
         from app.llm.telemetry import tool_call
         tool_call(name,args)
+        from .place_consultation_tools import CONTRACTS as consultation_contracts, execute as execute_consultation
+        if name in consultation_contracts:
+            return execute_consultation(self.rec,self.user_id,name,args)
+        from .itinerary_tools import CONTRACTS as itinerary_contracts, execute as execute_itinerary
+        if name in itinerary_contracts:
+            return execute_itinerary(self.rec,self.user_id,name,args)
         name={'search_places':'semantic_search','recommend_places':'recommend'}.get(name,name)
         if name not in CONTRACTS:
             raise ValueError("Tool không được phép: "+name)

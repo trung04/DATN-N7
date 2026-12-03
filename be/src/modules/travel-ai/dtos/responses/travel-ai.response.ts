@@ -35,6 +35,7 @@ export interface PlaceReviewsResponse {
 }
 
 interface TravelChatResponseBase {
+  suggestedActions?: import('../../interfaces/travel-ai.integration').SuggestedChatAction[];
   conversationId: string;
   status: string;
   message: string;

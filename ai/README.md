@@ -4,6 +4,26 @@
 
 # AI service in DATN-N7
 
+Gợi ý nút thao tác trực tiếp FE → BE → AI: [CHAT_ACTIONS.md](CHAT_ACTIONS.md).
+
+## Ngữ cảnh chatbot
+
+AI-service đọc hội thoại thuộc người dùng từ PostgreSQL theo `conversation_id`.
+Lưu và gửi toàn bộ `conversation_history` cho bước LLM hiểu yêu cầu, không còn cắt
+40 tin khi lưu, 6 tin khi gửi hay 350 ký tự mỗi tin. Các tin đã bị cắt bỏ trước bản
+cập nhật này không tự khôi phục được. Hội thoại dài sẽ dùng nhiều token hơn.
+Yêu cầu đã xác nhận trong hội thoại ưu tiên hơn form mặc định gửi lặp lại; lịch đã
+kiểm định ưu tiên hơn bản nháp chưa áp dụng. Tin hiện tại được dùng để cập nhật.
+Chỉ lời người dùng là bằng chứng yêu cầu; lời nhắc lại của trợ lý không ghi đè chúng.
+“Đổi giờ ăn” chưa có giờ mới sẽ được hỏi rõ, không tự đổi khung giờ tham quan.
+Ngày tương đối nhận cả số và chữ (như “hai ngày nữa”), tính từ ngày hiện tại tại
+Asia/Ho_Chi_Minh và không làm đổi số ngày của chuyến đi. Ngày dạng `16/12` là câu
+trả lời lịch khi đang thu thập yêu cầu; dùng năm khởi hành đã xác nhận nếu có.
+Nếu chưa biết năm, lưu ngày/tháng đang chờ và chỉ hỏi năm, không tự đoán năm.
+Kiểm tra ngày 03/12/2026: 54 test ngày giờ/ngữ cảnh/Guardrails/native routing PASS.
+Hai lượt Gemini thật (không thực thi Planner) cũng PASS: “hai ngày nữa, 8h–21h”
+thành 05/12/2026; tiếp “16/12” thành 16/12/2026, vẫn giữ chuyến 2 ngày và giờ 08:00–21:00.
+
 ## Phân bổ thời lượng tham quan
 
 Khung giờ khách chọn được dùng làm ngân sách mặc định (`activity_budget_mode=auto`), trừ các khoảng nghỉ; ví dụ 08:00–22:00 với nghỉ 12–13h tương ứng tối đa 780 phút thay vì trần ngầm 480 phút. Khách chủ động giới hạn số giờ hoạt động thì dùng `explicit` và giữ giới hạn đó. API cũ mặc định `explicit` để tương thích. `completion_reason=activity_budget` cho biết giới hạn riêng gây dừng sớm.

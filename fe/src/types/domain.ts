@@ -249,6 +249,8 @@ export interface ExploreChatInput { message: string; conversationId?: string; pr
 export interface CurrentTripDraftStopSnapshot { placeId: string; start: string; end: string; note?: string }
 export interface CurrentTripDraftSnapshot { city: string; startDate: string; endDate: string; adults: number; children: number; budget?: number; note?: string; interests?: string[]; stops: CurrentTripDraftStopSnapshot[] }
 export interface TravelChatInput {
+  actionId?: string
+  actionValues?: ChatActionValues
   requestId?: string
   message: string
   intent: 'recommendation' | 'trip_planning'
@@ -282,7 +284,13 @@ export interface SaveItineraryPlanInput {
   activities: TravelActivity[]
   expectedUpdatedAt?: string
 }
-interface TravelChatResponseBase { conversationId: string; status: string; message: string; messageSource: 'gemini' | 'template_fallback' | 'template' | 'workflow'; degraded: boolean }
+export interface ChatActionValues { selectedIds?: string[]; start?: string; end?: string; date?: string }
+export interface SuggestedChatAction {
+  id: string; label: string; kind: 'button' | 'select' | 'compare' | 'window' | 'date'
+  options: { id: string; label: string }[]
+  minSelections: number; maxSelections: number; start?: string; end?: string
+}
+interface TravelChatResponseBase { conversationId: string; status: string; message: string; messageSource: 'gemini' | 'template_fallback' | 'template' | 'workflow'; degraded: boolean; suggestedActions?: SuggestedChatAction[] }
 export type TravelChatResponse =
   | (TravelChatResponseBase & { intent: 'recommendation'; result: { type: 'recommendation'; pois: TravelRecommendation[] } })
   | (TravelChatResponseBase & { intent: 'trip_planning'; result: { type: 'trip_preview'; preview: PlannerResult | null } })

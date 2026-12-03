@@ -24,6 +24,7 @@ class DraftPlanningWorkflow:
                                                      'version':old['version']},day,edit)
         return self.repo.put(request,result,draft_id,edit.expected_version)
     def chat(self,body,understanding=None,strict_fields_override=False,extraction_message=None):
+        from app.tools.tool_registry import ToolRegistry
         conv=self.memory.get(body.conversation_id,body.user_id)
         if body.draft_id and conv.get('draft_plan_id') and body.draft_id!=conv['draft_plan_id']:
             return {'conversation_id':conv['conversation_id'],'status':'needs_clarification','message':'Bản lịch gửi lên khác với lịch đang mở trong cuộc trò chuyện. Bạn mở lại đúng bản lịch muốn sửa nhé.','trip':None}
@@ -33,11 +34,14 @@ class DraftPlanningWorkflow:
         if old and readonly_edit_request(body.message) and not strict_fields_override:
             return {'conversation_id':conv['conversation_id'],'status':'preview_viewed','trip':old['result'],
                     'message':'Mình giữ nguyên lịch để cùng bạn tham khảo phương án; chưa áp dụng thay đổi.'}
-        context={**(old['request'] if old else {}),**conv.get('draft',{}),**body.context}
+        # Form snapshots seed missing values only. Repeated frontend defaults must
+        # never overwrite requirements collected in this conversation.
+        context={**body.context,**(old['request'] if old else {}),**conv.get('draft',{})}
         if old and not strict_fields_override:
             # A rejected edit never becomes the requirements of the active plan.
-            context={**conv.get('draft',{}),**old['request'],**body.context}
+            context={**body.context,**conv.get('draft',{}),**old['request']}
         context.pop('user_id',None)
+        calendar_context={**context,**({'pending_start_date':conv['pending_start_date']} if conv.get('pending_start_date') else {})}
         overrides=understanding.fields.model_dump(mode='json',exclude_none=True) if understanding else None
         if conv.get('pending_fields')==['duration_focus'] and 'duration_focus' not in (overrides or {}):
             text=folded(body.message)
@@ -45,7 +49,7 @@ class DraftPlanningWorkflow:
             automatic=text in ('khong','khong co') or any(s in text for s in ('tu phan bo','mac dinh','khong uu tien','bo qua','tuy ban'))
             if automatic or matched:
                 overrides={**(overrides or {}),'duration_focus':[] if automatic else matched,'preferences':context.get('preferences',[])}
-        extracted=RequirementExtractor(self.rec.store).extract(extraction_message or body.message,context,body.use_llm,fields_override=overrides,strict_fields_override=strict_fields_override)
+        extracted=RequirementExtractor(self.rec.store).extract(extraction_message or body.message,calendar_context,body.use_llm,fields_override=overrides,strict_fields_override=strict_fields_override)
         recovered_edit=False
         if old:
             from app.modules.trip_planner.edit_references import resolve_fields,find_targets
@@ -93,6 +97,24 @@ class DraftPlanningWorkflow:
                 extracted['draft']['visit_duration_mode']='adaptive'
             recovered_edit=len(find_targets(fields.get('remove_text'),old['result']['days'],fields.get('modification_day')))==1
         response={'conversation_id':conv['conversation_id'],'trip':None,'extraction':extracted,'preview_only':True}
+        from app.modules.trip_planner.temporal_requirements import temporal_evidence
+        calendar=temporal_evidence(extraction_message or body.message,context=calendar_context)
+        if calendar['partial_date']:
+            partial=calendar['partial_date'];conv['pending_start_date']=partial
+            conv['pending_fields']=['start_date']
+            conv['draft']=extracted['draft']
+            message=f"Bạn muốn khởi hành ngày {partial['day']:02d}/{partial['month']:02d} năm nào?"
+            conv['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':message}])
+            self.memory.save(body.user_id,conv)
+            return {**response,'status':'needs_clarification','message':message}
+        if calendar['start_date']:conv.pop('pending_start_date',None)
+        if extracted.get('meal_time_to_clarify'):
+            meal={'lunch':'ăn trưa','dinner':'ăn tối','unspecified':'ăn trưa hay ăn tối'}[extracted['meal_time_to_clarify']]
+            message=f'Bạn muốn đổi giờ {meal} sang lúc mấy giờ? Mình giữ nguyên khung giờ tham quan và các thông tin đã có.'
+            conv['draft']=context
+            conv['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':message}])
+            self.memory.save(body.user_id,conv)
+            return {**response,'status':'needs_clarification','message':message,'trip':old['result'] if old else None}
         if extracted['draft'].get('unresolved_constraints'):
             message=check_inputs(body.message,extracted['draft'],conv)
             conv['draft']={k:v for k,v in old['request'].items() if k!='user_id'} if old else extracted['draft']
@@ -139,7 +161,7 @@ class DraftPlanningWorkflow:
             if body.expected_version is not None and old['version']!=body.expected_version:raise Conflict('Bản xem trước đã đổi')
             target_day=focus_targets[0][0]
             edit=DayEdit(user_id=body.user_id,expected_version=old['version'],duration_focus=[focus_targets[0][2]])
-            changed=ToolRegistry(self.rec,body.user_id).execute('update_trip',{'draft_id':draft_id,'day':target_day,'edit':edit.model_dump(mode='json')})
+            changed=ToolRegistry(self.rec,body.user_id).execute('modify_itinerary',{'draft_id':draft_id,'day':target_day,'edit':edit.model_dump(mode='json')})
             response.update(status='preview_updated',message='Mình đã phân bổ lại thời gian ngày '+str(target_day)+' theo ưu tiên mới; giữ nguyên các ngày khác.',trip=changed['result'])
         elif old and extracted['fields'].get('excluded_preferences') and not any(extracted['fields'].get(k) for k in ('add_text','remove_text','replacement_query')):
             import json
@@ -194,7 +216,7 @@ class DraftPlanningWorkflow:
                         edit=DayEdit(user_id=body.user_id,expected_version=old['version'],target_stops=target,window=window,remove_place_ids=[a['place_id'] for a in removable[:remove_count]])
                         keep_all=bool(re.search(r'\b(giu nguyen|giu lai|giu|khong bo|khong bot|khong loai)\b.{0,60}\b(tat ca|toan bo|moi|cac diem|cac dia diem)\b',folded(body.message)))
                         edit.allow_optional_removal=bool(window and not keep_all)
-                        changed=ToolRegistry(self.rec,body.user_id).execute('update_trip',{'draft_id':draft_id,'day':day,'edit':edit.model_dump(mode='json')})
+                        changed=ToolRegistry(self.rec,body.user_id).execute('modify_itinerary',{'draft_id':draft_id,'day':day,'edit':edit.model_dump(mode='json')})
                         response.update(status='preview_updated',message='Mình đã chỉnh riêng ngày '+str(day)+' và giữ nguyên các ngày còn lại.',trip=changed['result'])
                         omitted=changed['result'].get('last_edit',{}).get('omitted_optional_places',[])
                         if omitted:response['message']+=' Để vừa khung giờ mới, mình đã bỏ các điểm tùy chọn: '+', '.join(omitted)+'. Các điểm bắt buộc vẫn được giữ.'
@@ -223,7 +245,7 @@ class DraftPlanningWorkflow:
                     remove=[targets[0][1]]
                 count=len(old['result']['days'][day-1]['activities'])
                 edit=DayEdit(user_id=body.user_id,expected_version=old['version'],remove_place_ids=remove,add_place_ids=[candidates[0]['place_id']],target_stops=min(30,count+1-len(remove)))
-                changed=ToolRegistry(self.rec,body.user_id).execute('update_trip',{'draft_id':draft_id,'day':day,'edit':edit.model_dump(mode='json')})
+                changed=ToolRegistry(self.rec,body.user_id).execute('modify_itinerary',{'draft_id':draft_id,'day':day,'edit':edit.model_dump(mode='json')})
                 response.update(status='preview_updated',message='Đã thêm địa điểm và kiểm tra lại thời gian ngày '+str(day)+'. Chưa lưu thay đổi.',trip=changed['result'])
         elif regenerate:
             if body.expected_version is not None and old['version']!=body.expected_version:raise Conflict('Bản xem trước đã đổi')
@@ -231,7 +253,7 @@ class DraftPlanningWorkflow:
                 response.update(status='needs_clarification',message='Bạn nêu rõ địa điểm bắt buộc: '+', '.join(extracted['unresolved_place_names']))
             else:
                 request=TripRequest.model_validate({**extracted['draft'],'user_id':body.user_id})
-                preview=self.create(request);conv['draft_plan_id']=preview['draft_id']
+                preview=ToolRegistry(self.rec,body.user_id).execute('create_itinerary',{'request':request.model_dump(mode='json')});conv['draft_plan_id']=preview['draft_id']
                 response.update(status='preview_created',message=preview['result']['summary']+' Đây là bản xem trước mới; lịch đã lưu chưa thay đổi.',trip=preview['result'])
         elif old:
             if body.expected_version is not None and old['version']!=body.expected_version:raise Conflict('Bản xem trước đã đổi')
@@ -263,7 +285,7 @@ class DraftPlanningWorkflow:
                     from app.tools.tool_registry import ToolRegistry
                     edit=DayEdit(user_id=body.user_id,expected_version=old['version'],remove_place_ids=[pid],
                                  add_place_ids=[named[0]['place_id']] if named else [],replacement_query=None if named else replacement)
-                    changed=ToolRegistry(self.rec,body.user_id).execute('update_trip',{'draft_id':draft_id,'day':day,'edit':edit.model_dump(mode='json')})
+                    changed=ToolRegistry(self.rec,body.user_id).execute('modify_itinerary',{'draft_id':draft_id,'day':day,'edit':edit.model_dump(mode='json')})
                     response.update(status='preview_updated',message='Đã tính lại ngày '+str(day)+'. Đây là bản xem trước; bấm Lưu khi bạn đồng ý.',trip=changed['result'])
         elif extracted['missing_fields'] or extracted.get('unresolved_place_names'):
             labels={'city':'thành phố','start_date':'ngày khởi hành','days':'số ngày'}
@@ -274,7 +296,7 @@ class DraftPlanningWorkflow:
             data={**extracted['draft'],'user_id':body.user_id}
             data.setdefault('routing_provider','ors');data.setdefault('allow_estimated_routes',False)
             request=TripRequest.model_validate(data)
-            preview=self.create(request);conv['draft_plan_id']=preview['draft_id']
+            preview=ToolRegistry(self.rec,body.user_id).execute('create_itinerary',{'request':request.model_dump(mode='json')});conv['draft_plan_id']=preview['draft_id']
             response.update(status='preview_created',message=preview['result']['summary']+' Đây là bản xem trước, chưa lưu lịch trình.',trip=preview['result'])
         if old and response.get('status')=='preview_updated':
             canonical=self.repo.get(draft_id,body.user_id)

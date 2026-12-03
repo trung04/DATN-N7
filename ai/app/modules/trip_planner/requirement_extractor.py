@@ -171,13 +171,22 @@ class RequirementExtractor:
             fields['max_daily_activity_minutes']=int(match[1])*60
         if (match:=re.search(r'(?:tham quan|hoat dong)\s*(?:khoang|toi da)?\s*(\d{1,2})\s*(?:tieng|gio)',text)):
             fields['max_daily_activity_minutes']=int(match[1])*60
-        from .time_parser import parse_daily_window,parse_clock_ranges
+        from .time_parser import parse_daily_window,parse_clock_ranges,MISSING_WINDOW_CONSTRAINT
         # Exact clocks need user evidence; a vague period or "later" is not one.
-        clock_evidence=re.search(r'\d{1,2}\s*(?:h\b|h(?=\d)|gio\b|:|tieng\b)|\b(?:mot|hai|ba|tu|bon|nam|sau|bay|tam|chin|muoi)\s+(?:gio|tieng)\b',text)
+        # folded() removes punctuation, including the colon in HH:MM. Inspect
+        # complete ranges on the original message before judging model evidence.
+        explicit_ranges=parse_clock_ranges(message)
+        clock_evidence=explicit_ranges or re.search(r'\d{1,2}\s*(?:h\b|h(?=\d)|gio\b|:|tieng\b)|\b(?:mot|hai|ba|tu|bon|nam|sau|bay|tam|chin|muoi)\s+(?:gio|tieng)\b',text)
+        meal_time_missing=bool(not clock_evidence and re.search(r'\b(?:doi|dieu chinh)\b.*\b(?:gio an|bua an|an trua|an toi)\b',text))
+        if meal_time_missing:
+            # Asking to change a meal without supplying a clock is not a new
+            # daily window. Keep all confirmed times until the user supplies it.
+            for key in ('daily_window','day_windows','meal_windows','meal_start_times'):
+                fields.pop(key,None)
         if fields.get('daily_window') and not clock_evidence and 'dung mac dinh' not in text:
             if fields['daily_window']!=(context or {}).get('daily_window'):
                 fields.pop('daily_window',None)
-                fields['unresolved_constraints']=list(dict.fromkeys([*fields.get('unresolved_constraints',[]),'Cần xác định giờ bắt đầu và kết thúc cụ thể trước khi đổi khung giờ.']))
+                fields['unresolved_constraints']=list(dict.fromkeys([*fields.get('unresolved_constraints',[]),MISSING_WINDOW_CONSTRAINT]))
         meal=re.search(r'\b(?:an|bua)\s+(trua|toi)\b',text)
         meal_only=meal and not re.search(r'\b(khung gio|tham quan|moi ngay|lap lich|lich trinh)\b',text)
         rest_only=bool(re.search(r'\bnghi\s+(?:trua|tu|luc)\b',text)) and len(parse_clock_ranges(message))==1
@@ -241,6 +250,16 @@ class RequirementExtractor:
         if 'stops_per_day' in cleared:draft['fill_day']=True
         if 'breaks' in cleared:draft.pop('meal_break_is_rest',None)
         draft.update({k:v for k,v in fields.items() if k in allowed})
+        if explicit_ranges and fields.get('daily_window') and not meal_only and not rest_only:
+            # Recover conversations already carrying this exact parser-generated
+            # blocker. Never clear unrelated user constraints or infer missing clocks.
+            draft['unresolved_constraints']=[c for c in draft.get('unresolved_constraints',[]) if c!=MISSING_WINDOW_CONSTRAINT]
+            if fields.get('unresolved_constraints') is not None:
+                fields['unresolved_constraints']=[c for c in fields['unresolved_constraints'] if c!=MISSING_WINDOW_CONSTRAINT]
+        elif (context or {}).get('daily_window') and MISSING_WINDOW_CONSTRAINT not in (context or {}).get('unresolved_constraints',[]) and not re.search(r'\b(?:khung gio|gio tham quan|gio di choi|tham quan muon|tham quan som)\b',text):
+            # A model echo of an old assistant error cannot create a new missing-
+            # window constraint during an unrelated preference/venue update.
+            draft['unresolved_constraints']=[c for c in draft.get('unresolved_constraints',[]) if c!=MISSING_WINDOW_CONSTRAINT]
         if resolved:
             draft['unresolved_constraints']=[c for c in draft.get('unresolved_constraints',[]) if c not in resolved]
         if fields.get('daily_window') and 'max_daily_activity_minutes' not in fields and 'activity_budget_mode' not in (context or {}):
@@ -299,4 +318,5 @@ class RequirementExtractor:
         missing=[key for key in ("city","start_date","days") if not draft.get(key)]
         return {"extractor":"gemini_structured" if use_llm else "vietnamese_rules_v1","draft":draft,
                 "fields":fields,"missing_fields":missing,"needs_clarification":bool(missing or unresolved),
+                'meal_time_to_clarify':('lunch' if re.search(r'\b(?:an|bua) trua\b',text) else 'dinner' if re.search(r'\b(?:an|bua) toi\b',text) else 'unspecified') if meal_time_missing else None,
                 'unresolved_place_names':unresolved,"warnings":warnings}

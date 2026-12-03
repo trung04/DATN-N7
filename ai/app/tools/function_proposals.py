@@ -6,20 +6,25 @@ resolver merges state, binds identity, resolves targets and validates before exe
 from app.llm.client import generation_schema
 from .llm_selection import bind_selection
 
-INSTRUCTION='''Select exactly one declared function. This is a proposal, not successful execution.
-Function-call proposals are not interaction_mode=propose: execute means the USER requests creation/change,
-even when details are still missing. consult is advice only; propose is an alternative not yet to apply.
-Never claim a tool completed. Do not invent IDs, dates or missing requirements.
-optimize_trip proposes creation or global requirement changes; it may carry partial requirements,
-which the service will merge and clarify before deciding whether execution is possible.
-Any new trip requirement, including a short date/day answer, goes to optimize_trip with fields;
-a short answer resolving an existing pending edit goes to update_trip. Do not discard supplied
-requirements by choosing continue_conversation; that function has no requirement-update arguments.
-update_trip proposes an edit to the current plan; retain consult/propose mode for read-only requests.
-get_trip_details reads the current plan. continue_conversation answers, clarifies or handles existing
-conversation controls. It cannot request hidden business tools. Caller identity, draft IDs and
-expected versions are supplied only by the server. For saving, explain the UI Save button; do not claim saved.
-When accepting a pending edit proposal, choose update_trip with interaction_mode=confirm. Do not expose internal function names in prose.'''
+INSTRUCTION = """Select one declared function as a proposal, never claim execution succeeded.
+create_itinerary collects partial requirements too; backend validates completeness before planning.
+modify_itinerary requests an actual change; propose_itinerary_change requests an alternative without applying.
+Use get_current_plan only for reading/explaining the itinerary as a whole, not individual venue details.
+For accepting an unchanged pending proposal
+choose confirm_pending_change with empty arguments; cancel_pending_change rejects it.
+undo_last_change restores the previous draft. reoptimize_itinerary rearranges current stops only,
+optionally in one day, without changing requirements or destinations. For new requirements use
+create_itinerary before a plan exists, modify_itinerary after it exists. Short replies continue the
+active collection/pending edit. Resolve ambiguity by clarification, never invented IDs or dates.
+Identity, active draft, conversation and version are server-bound, never model arguments.
+Use continue_conversation for ordinary conversation/new trip. Saving uses the UI Save button.
+Use get_place_details to read a venue's catalog facts for trip consultation. Use compare_places
+to compare 2-5 named venues without changing the itinerary. Do not invent missing facts or IDs.
+An explicit venue-details request is already authorization to read: call get_place_details now,
+never ask confirmation or merely announce that you will look it up. Keep ordinal/day references
+as structured day and position arguments for the server to resolve; do not guess the venue from a shortened trip summary.
+Short acknowledgements after an unfinished read continue that same read, not a full-plan summary.
+Never expose internal tool names in user-facing prose."""
 
 def declarations(understanding,has_trip):
     schema=generation_schema(understanding.model_json_schema())
@@ -27,30 +32,60 @@ def declarations(understanding,has_trip):
     schema['required']=[key for key in schema.get('required',[]) if key!='intent']
     def function(name,description,args):
         return {'name':name,'description':description,'parametersJsonSchema':args}
-    items=[function('optimize_trip','Propose creating a trip or updating its global requirements; validation and the existing Planner run server-side.',schema)]
+    empty={'type':'object','properties':{},'additionalProperties':False}
+    items=[function('create_itinerary','Collect requirements and create a validated draft when complete; does not save a booking.',schema)]
+    from .place_consultation_tools import CONTRACTS as consultation_contracts
+    for name,contract in consultation_contracts.items():
+        arguments=generation_schema(contract.model_json_schema())
+        arguments['properties'].pop('draft_id',None)
+        items.append(function(name,'Read verified catalog facts for itinerary consultation; never change a plan. Resolve names/references; ask if ambiguous. No cost support.' if name=='get_place_details' else 'Compare 2-5 named venues to advise a trip; only supplied catalog criteria, no costs, no automatic replacement.',arguments))
     if has_trip:
         items.extend([
-            function('update_trip','Propose adding/removing/replacing/reordering places or editing one day. Use names/day references; service resolves IDs. consult/propose never commits.',schema),
-            function('get_trip_details','Read or explain the current itinerary without modifying it.',{'type':'object','properties':{'answer':{'type':'string'}},'additionalProperties':False}),
+            function('modify_itinerary','Execute an explicit plan/requirement change. Clarify ambiguous targets before writing.',schema),
+            function('propose_itinerary_change','Dry-run a replacement alternative, without changing the active plan. Supply target and replacement description.',schema),
+            function('get_current_plan','Read or explain the itinerary as a whole. Not for venue details or comparisons; use their dedicated tools. Do not compose an answer before reading.',empty),
+            function('confirm_pending_change','Apply exactly the pending proposal if owner, expiry and current version match.',empty),
+            function('cancel_pending_change','Discard pending proposal/edit and keep current itinerary.',empty),
+            function('undo_last_change','Restore previous preview as a new version, without changing saved trips.',empty),
+            function('reoptimize_itinerary','Reorder current stops while preserving each day and all requirements. Not for new requirements.',{'type':'object','properties':{'day':{'type':'integer','minimum':1,'maximum':14}},'additionalProperties':False}),
         ])
-    items.append(function('continue_conversation','Respond or ask clarification without executing a planning tool; preserve existing conversation controls.',
-        {'type':'object','properties':{'intent':{'type':'string','enum':['general_chat','out_of_scope','new_trip','cancel_action','restore_trip']},
+    items.append(function('continue_conversation','Respond or clarify without business execution, or begin a new conversation.',
+        {'type':'object','properties':{'intent':{'type':'string','enum':['general_chat','out_of_scope','new_trip']},
            'answer':{'type':'string'}},'required':['intent'],'additionalProperties':False}))
     return items
 
 def interpret_proposal(call,understanding,has_trip):
     name=call['name'];args=dict(call['args'])
-    if name in ('optimize_trip','update_trip'):
+    allowed={item['name'] for item in declarations(understanding,has_trip)}
+    if name not in allowed:raise ValueError('Undeclared function')
+    if name in ('get_place_details','compare_places'):
+        from .place_consultation_tools import CONTRACTS as consultation_contracts
+        if 'draft_id' in args:raise ValueError('Draft identity is server-bound')
+        parsed=consultation_contracts[name].model_validate(args)
+        decision=understanding(intent='view_trip',interaction_mode='consult')
+        decision._tool_arguments=parsed.model_dump(exclude_none=True,exclude={'draft_id'})
+    elif name in ('create_itinerary','modify_itinerary','propose_itinerary_change'):
         if 'intent' in args:raise ValueError('Tool arguments cannot override routing')
-        if name=='update_trip' and not has_trip:raise ValueError('No active itinerary')
-        decision=understanding.model_validate({**args,'intent':'trip_planning' if name=='optimize_trip' else 'replanning'})
-    elif name=='get_trip_details' and has_trip:
-        if set(args)-{'answer'}:raise ValueError('Unexpected details arguments')
-        decision=understanding(intent='view_trip',answer=args.get('answer',''),interaction_mode='consult')
+        if name=='propose_itinerary_change':args['interaction_mode']='propose'
+        decision=understanding.model_validate({**args,'intent':'trip_planning' if name=='create_itinerary' else 'replanning'})
+    elif name=='get_current_plan':
+        if args:raise ValueError('Current-plan reads take no model-authored answer')
+        decision=understanding(intent='view_trip',interaction_mode='consult')
     elif name=='continue_conversation':
-        if set(args)-{'intent','answer'} or args.get('intent') not in ('general_chat','out_of_scope','new_trip','cancel_action','restore_trip'):
+        if set(args)-{'intent','answer'} or args.get('intent') not in ('general_chat','out_of_scope','new_trip'):
             raise ValueError('Unexpected conversation control')
         decision=understanding.model_validate(args)
-    else:raise ValueError('Undeclared function')
+    elif name=='reoptimize_itinerary':
+        from .itinerary_tools import ReoptimizeArguments
+        # Validate model arguments without allowing model-supplied identity/version.
+        if set(args)-{'day'}:raise ValueError('Unexpected reoptimization arguments')
+        ReoptimizeArguments(draft_id='server-bound',expected_version=1,**args)
+        decision=understanding(intent='replanning',fields={'modification_day':args.get('day')},interaction_mode='execute')
+    else:
+        if args:raise ValueError('Control tool takes no arguments')
+        intent,mode={'confirm_pending_change':('replanning','confirm'),
+                     'cancel_pending_change':('cancel_action','cancel'),
+                     'undo_last_change':('restore_trip','execute')}[name]
+        decision=understanding(intent=intent,interaction_mode=mode)
     bind_selection(name,decision.interaction_mode)
     return decision

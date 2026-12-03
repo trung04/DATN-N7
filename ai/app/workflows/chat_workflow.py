@@ -20,7 +20,7 @@ class ChatWorkflow:
         from app.memory.chat_execution import ChatExecution
         from app.tools.llm_selection import selection_scope
         try:
-            with selection_scope():return ChatExecution(self.rec.store).run(body,lambda:self._execute(body))
+            with selection_scope():return ChatExecution(self.rec.store).run(body,lambda:self._with_actions(body,self._execute(body)))
         except Conflict:return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Yêu cầu trước đang xử lý hoặc dữ liệu đã thay đổi. Bạn đợi hoàn tất rồi mở lại lịch mới nhất nhé.'}
         except (sqlite3.Error,OSError,TimeoutError,ConnectionError):return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa kết nối được dữ liệu lúc này. Bạn thử lại sau nhé; lịch đã lưu vẫn được giữ.'}
 
@@ -31,6 +31,13 @@ class ChatWorkflow:
             conversation=memory.get(body.conversation_id,body.user_id)
             if type(self) is ChatWorkflow and conversation.get('chat_variant')=='planner_v2':
                 raise Conflict('Experimental conversations use the v2 endpoint')
+            if body.action_id:
+                from app.tools.suggested_actions import SuggestedActions
+                output=SuggestedActions(self.rec).execute(body)
+                if not safe_output(output.get('message','')):
+                    output['message']='Mình chưa thể hiển thị thông tin này an toàn. Lịch hiện tại vẫn được giữ nguyên.'
+                    output.pop('result',None)
+                return output
             state={**conversation,'has_trip':bool(body.draft_id or body.trip_id or conversation.get('draft_plan_id') or conversation.get('trip_id'))}
             verdict=for_service(self.rec).decide(body.message,state)
             from app.llm.telemetry import record
@@ -65,6 +72,10 @@ class ChatWorkflow:
         except (KeyError,TypeError,IndexError,RuntimeError) as exc:
             logging.getLogger(__name__).warning('Chat tool/contract failure: %s',type(exc).__name__)
             return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa xử lý được dữ liệu trả về lúc này. Bạn thử lại sau nhé; lịch đã lưu được giữ nguyên.'}
+
+    def _with_actions(self,body,output):
+        from app.tools.suggested_actions import SuggestedActions
+        return SuggestedActions(self.rec).attach(body,output)
 
     def _present(self,body,output):
         # Presentation can change prose only, never the tool's places, ordering, times or persisted plan.
@@ -104,6 +115,8 @@ class ChatWorkflow:
     def _run(self,body):
         memory=ConversationStore(self.rec.store)
         conversation=memory.get(body.conversation_id,body.user_id)
+        from app.modules.trip_planner.time_parser import recover_collecting_window
+        recover_collecting_window(conversation)
         if conversation.get('draft_plan_id'):
             from app.database.repositories.trip_draft_repository import TripDraftRepository
             active=TripDraftRepository(self.rec.store).get(conversation['draft_plan_id'],body.user_id)
@@ -130,7 +143,8 @@ class ChatWorkflow:
         intent=body.intent or IntentRouter().classify(body.message,has_trip)
         understanding=None
         direct=GeneralChatAgent().run(body.message)
-        if conversation.get('draft') and re.fullmatch(r'\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}',body.message.strip()):
+        if conversation.get('draft') and (re.fullmatch(r'(?:(?:ngày|ngay|ngày khởi hành|ngay khoi hanh|khởi hành|khoi hanh)\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}(?:/\d{4})?)',body.message.strip(),re.I)
+                or conversation.get('pending_start_date') and re.fullmatch(r'(?:năm\s+|nam\s+)?\d{4}',body.message.strip(),re.I)):
             direct={'status':'needs_llm','answer':''}
         pending=conversation.get('pending_fields',[])
         from app.core.config import env
@@ -162,6 +176,47 @@ class ChatWorkflow:
             text=folded(body.message)
             if intent in ('general_chat','place_search','travel_qa') and not re.search(r'\b(?:tim|goi y|dia chi|mo cua)\b',text) and (re.search(r'\b(ngay|nguoi|gio|di bo|o to|xe dap|mac dinh|xac nhan|doi|chuyen|thich)\b',text) or re.search(r'\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2}',body.message)):intent='trip_planning'
         if intent=='provide_requirements':intent='replanning' if has_trip and conversation.get('pending_edit') else 'trip_planning'
+        from app.tools.llm_selection import current_selection
+        selected=(current_selection() or (None,None))[0]
+        if selected in ('get_place_details','compare_places'):
+            from app.tools.tool_registry import ToolRegistry
+            draft_id=body.draft_id or conversation.get('draft_plan_id')
+            if body.draft_id and conversation.get('draft_plan_id') and body.draft_id!=conversation['draft_plan_id']:
+                raise Conflict('Active plan mismatch')
+            args={**understanding._tool_arguments}
+            if draft_id:args['draft_id']=draft_id
+            if not args.get('city') and conversation.get('draft',{}).get('city'):
+                args['city']=conversation['draft']['city']
+            output=ToolRegistry(self.rec,body.user_id).execute(selected,args)
+            conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':output['message']}])
+            memory.save(body.user_id,conversation)
+            return {'conversation_id':conversation['conversation_id'],'intent':'view_trip',**output}
+        if body.preview_only and selected in ('propose_itinerary_change','confirm_pending_change','cancel_pending_change','reoptimize_itinerary'):
+            from app.tools.tool_registry import ToolRegistry
+            registry=ToolRegistry(self.rec,body.user_id)
+            draft_id=body.draft_id or conversation.get('draft_plan_id')
+            if body.draft_id and conversation.get('draft_plan_id')!=body.draft_id:
+                raise Conflict('Active plan mismatch')
+            memory.save(body.user_id,conversation)
+            if selected=='reoptimize_itinerary':
+                old=registry.execute('get_current_plan',{'draft_id':draft_id})
+                changed=registry.execute(selected,{'draft_id':draft_id,'expected_version':body.expected_version or old['version'],
+                                                  'day':understanding.fields.modification_day})
+                output={'status':'preview_updated','message':'Mình đã tối ưu lại thứ tự tham quan, giữ nguyên địa điểm và các điều kiện của chuyến đi.','trip':changed['result']}
+            else:
+                request=body.model_dump(exclude={'intent'})
+                request['conversation_id']=conversation['conversation_id']
+                output=registry.execute(selected,{'body':request,'fields':understanding.fields.model_dump(exclude_none=True)})
+            conversation=memory.get(conversation['conversation_id'],body.user_id)
+            if output.get('trip'):
+                active=registry.execute('get_current_plan',{'draft_id':draft_id})
+                conversation['draft']={k:v for k,v in active['request'].items() if k!='user_id'}
+                conversation['trip_summary']=[{'day':d['day'],'places':[a['name'][:70] for a in d['activities'][:4]],'total_places':len(d['activities'])} for d in active['result']['days']]
+                conversation.pop('pending_edit',None)
+                conversation.pop('edit_proposal',None)
+            conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':output['message']}])
+            memory.save(body.user_id,conversation)
+            return {'conversation_id':conversation['conversation_id'],'intent':intent,**output}
         from app.modules.trip_planner.edit_references import readonly_edit_request
         mode=understanding.interaction_mode if understanding else None
         readonly=has_trip and (readonly_edit_request(body.message,include_proposals=mode!='confirm') or mode in ('consult','propose'))
@@ -202,14 +257,17 @@ class ChatWorkflow:
             repo=TripDraftRepository(self.rec.store)
             if intent=='view_trip':
                 from app.tools.tool_registry import ToolRegistry
-                draft=ToolRegistry(self.rec,body.user_id).execute('get_trip_details',{'trip_id':draft_id})
+                draft=ToolRegistry(self.rec,body.user_id).execute('get_current_plan',{'draft_id':draft_id})
             else: draft=repo.get(draft_id,body.user_id)
             conv['draft_plan_id']=draft_id
             conv['draft']={k:v for k,v in draft['request'].items() if k!='user_id'}
             if intent=='restore_trip':
-                draft=repo.restore(draft_id,body.user_id,body.expected_version or draft['version'])
+                from app.tools.tool_registry import ToolRegistry
+                draft=ToolRegistry(self.rec,body.user_id).execute('undo_last_change',{'draft_id':draft_id,'expected_version':body.expected_version or draft['version']})
                 conv['draft']={k:v for k,v in draft['request'].items() if k!='user_id'}
                 conv.pop('pending_edit',None)
+                conv.pop('edit_proposal',None)
+            conv['trip_summary']=[{'day':d['day'],'places':[a['name'][:70] for a in d['activities'][:4]],'total_places':len(d['activities'])} for d in draft['result']['days']]
             answer=('Mình đã khôi phục bản lịch trước lần chỉnh gần nhất.' if intent=='restore_trip' else 'Đây là lịch trình hiện tại. '+draft['result']['summary'])
             if readonly:
                 answer=(understanding.answer if understanding and understanding.answer else 'Mình chưa áp dụng thay đổi nào. Bạn muốn mình phân tích thời gian hay đề xuất điểm thay thế cho phần nào của lịch?')

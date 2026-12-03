@@ -13,10 +13,20 @@ def selection_scope():
 
 def bind_selection(name,mode):_selection.set((name,mode))
 
+def current_selection():return _selection.get()
+
 def check_selection(name):
-    if name=='get_trip_details':return # Owner-checked reads also support consultation/edit validation.
+    if name in ('get_trip_details','get_current_plan'):return # Owner checked reads.
     selected=_selection.get()
-    if selected is None or name not in ('optimize_trip','update_trip','get_trip_details','save_trip'):return
+    guarded={'optimize_trip','update_trip','save_trip','create_itinerary','modify_itinerary',
+             'propose_itinerary_change','confirm_pending_change','cancel_pending_change',
+             'undo_last_change','reoptimize_itinerary','get_place_details','compare_places'}
+    if selected is None or name not in guarded:return
     proposed,mode=selected
-    if name!=proposed or (name in ('optimize_trip','update_trip','save_trip') and mode in ('consult','propose','cancel')):
+    aliases={'create_itinerary':{'create_itinerary','optimize_trip'},
+             'modify_itinerary':{'modify_itinerary','update_trip','create_itinerary','optimize_trip'},
+             'confirm_pending_change':{'confirm_pending_change','modify_itinerary','update_trip'}}
+    allowed=aliases.get(proposed,{proposed})
+    readonly=name in ('propose_itinerary_change','cancel_pending_change','get_place_details','compare_places')
+    if name not in allowed or (not readonly and mode in ('consult','propose','cancel')):
         raise Conflict('Tool execution differs from validated model proposal')

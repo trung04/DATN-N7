@@ -10,6 +10,7 @@ export interface AssistantMessage {
   resultTurnId?: string
   resultLabel?: string
   resultCount?: number
+  suggestedActions?: import('@/types/domain').SuggestedChatAction[]
 }
 
 export interface ExploreResultTurn {

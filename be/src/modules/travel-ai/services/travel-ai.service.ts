@@ -299,6 +299,8 @@ export class TravelAiService {
     const result = await this.ai.chat({
       userId,
       requestId: input.requestId,
+      actionId: input.actionId,
+      actionValues: input.actionValues,
       message: input.message,
       intent: input.intent,
       conversationId: input.conversationId,
@@ -308,6 +310,7 @@ export class TravelAiService {
     });
     const common = {
       conversationId: result.conversationId,
+      suggestedActions: result.suggestedActions,
       status: result.status,
       message: result.message,
       messageSource: result.messageSource,

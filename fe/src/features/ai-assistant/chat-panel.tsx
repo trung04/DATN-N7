@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { ArrowUp, RotateCcw, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { AssistantMessage } from './types'
+import { ActionSuggestions } from './action-suggestions'
+import type { ChatActionValues, SuggestedChatAction } from '@/types/domain'
 
 interface Props {
   title?: string
@@ -15,6 +17,8 @@ interface Props {
   emptyGuide?: ReactNode
   footerNote?: ReactNode
   onSend: (message: string) => Promise<void> | void
+  onAction?: (action: SuggestedChatAction, values: ChatActionValues) => Promise<void> | void
+  actionDisabledReason?: string
   onReset: () => void
   onClose?: () => void
   onOpenResultTurn?: (turnId: string) => void
@@ -33,6 +37,8 @@ export function TravelAssistantChatPanel({
   emptyGuide,
   footerNote,
   onSend,
+  onAction,
+  actionDisabledReason,
   onReset,
   onClose,
   onOpenResultTurn,
@@ -80,6 +86,7 @@ export function TravelAssistantChatPanel({
   }
 
   const hasContentToReset = messages.length > 0 || Boolean(draft.trim()) || busy
+  const latestAssistantId = [...messages].reverse().find(item => item.role === 'assistant')?.id
 
   return (
     <aside
@@ -201,7 +208,13 @@ export function TravelAssistantChatPanel({
                             : 'border border-slate-200/80 bg-[#F8FAFC] text-slate-800')
                         }
                       >
-                        <p className="whitespace-pre-wrap break-words">{item.text}</p>
+                        <p className="whitespace-pre-wrap break-words">
+                          {item.text.split(/(\*\*[^*\n]+\*\*)/g).map((part, index) =>
+                            /^\*\*[^*\n]+\*\*$/.test(part)
+                              ? <strong key={index}>{part.slice(2, -2)}</strong>
+                              : part,
+                          )}
+                        </p>
                         {item.degraded && !item.error && (
                           <p className="mt-1.5 text-[11px] text-slate-500">
                             Phản hồi nhanh từ hệ thống gợi ý (AI diễn giải đang tạm bận).
@@ -209,6 +222,7 @@ export function TravelAssistantChatPanel({
                         )}
                       </div>
 
+                      {onAction && item.id === latestAssistantId && item.suggestedActions && <ActionSuggestions actions={item.suggestedActions} busy={busy} disabledReason={actionDisabledReason} onAction={onAction} />}
                       {item.resultTurnId && onOpenResultTurn && (
                         <button
                           type="button"
@@ -234,7 +248,7 @@ export function TravelAssistantChatPanel({
                 className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-slate-600"
               >
                 <span className="h-2 w-2 animate-pulse rounded-full bg-[#1E3A5F]" />
-                Đang tìm địa điểm phù hợp trong danh mục...
+                Đang xử lý yêu cầu của bạn…
               </div>
             )}
             <div ref={bottomRef} />

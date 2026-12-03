@@ -150,6 +150,8 @@ class ExtractRequest(Contract):
 
 
 class ChatRequest(Contract):
+    action_id: Identifier | None = None
+    action_values: dict = Field(default_factory=dict,max_length=5)
     request_id: Identifier | None = None
     user_id: Identifier
     message: str = Field(min_length=1, max_length=4000)

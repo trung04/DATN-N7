@@ -43,7 +43,7 @@ def handle(rec,body,conversation,fields,readonly,mode=None):
             conversation.pop('edit_proposal',None)
             return {'status':'needs_clarification','message':'Lịch đã thay đổi từ lúc đề xuất. Mình cần kiểm tra lại phương án trước khi áp dụng; lịch hiện tại được giữ nguyên.'}
         # Do not let new user/model fields alter the exact proposal being confirmed.
-        changed=ToolRegistry(rec,body.user_id).execute('update_trip',{'draft_id':draft_id,'day':pending['day'],'edit':pending['edit']})
+        changed=ToolRegistry(rec,body.user_id).execute('modify_itinerary',{'draft_id':draft_id,'day':pending['day'],'edit':pending['edit']})
         conversation.pop('edit_proposal',None)
         conversation['draft']={k:v for k,v in changed['request'].items() if k!='user_id'}
         conversation['trip_summary']=[{'day':d['day'],'places':[a['name'][:70] for a in d['activities'][:4]],'total_places':len(d['activities'])} for d in changed['result']['days']]

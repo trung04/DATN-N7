@@ -220,7 +220,22 @@ export class CurrentTripDraftRequest {
   stops: CurrentTripDraftStopRequest[] = [];
 }
 
+export class ChatActionValues {
+  @IsOptional() @IsArray() @ArrayMaxSize(5) @IsUUID('4', { each: true })
+  selectedIds?: string[];
+  @IsOptional() @Matches(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+  start?: string;
+  @IsOptional() @Matches(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+  end?: string;
+  @IsOptional() @IsDateString() @MaxLength(10)
+  date?: string;
+}
+
 export class ChatTravelRequest {
+  @IsOptional() @IsUUID('4')
+  actionId?: string;
+  @IsOptional() @ValidateNested() @Type(() => ChatActionValues)
+  actionValues?: ChatActionValues;
   @IsOptional()
   @IsUUID('4')
   requestId?: string;

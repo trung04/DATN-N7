@@ -1,5 +1,5 @@
 """V1 edit acceptance: actual planner/storage, mocked LLM and ORS, invariant assertions."""
-import copy,json,unittest
+import copy,json,unittest,os
 from unittest.mock import patch
 from app.agents.chat_understanding import Understanding
 from app.agents.response_agent import GroundedResponse
@@ -16,6 +16,55 @@ class ItineraryEditAcceptance(unittest.TestCase):
     setUp=fixtures.APITests.setUp
     tearDown=fixtures.APITests.tearDown
     seed=fixtures.APITests.seed
+
+    def native_turn(self,name,args=None):
+        with patch.dict(os.environ,{'GEMINI_TOOL_CALLING':'true'}),patch('app.llm.client.GeminiClient.propose_tool',return_value={'name':name,'args':args or {}}):
+            return self.turn('Itinerary action',draft_id=self.old['draft_id'],expected_version=self.snapshot()['version'])
+
+    def test_native_read_reoptimize_and_undo_preserve_days_and_constraints(self):
+        self.plan();before=self.snapshot()
+        data=self.native_turn('get_current_plan')
+        self.assertEqual(data['status'],'preview_viewed')
+        self.assertEqual(self.snapshot(),before)
+        data=self.native_turn('reoptimize_itinerary',{'day':2})
+        self.unchanged_except(data,2)
+        after=self.snapshot()
+        self.assertEqual(after['request'],before['request'])
+        for a,b in zip(before['result']['days'],after['result']['days']):
+            self.assertEqual({x['place_id'] for x in a['activities']},{x['place_id'] for x in b['activities']})
+        restored=self.native_turn('undo_last_change')
+        self.assertEqual(restored['status'],'preview_updated')
+        self.assertEqual(self.snapshot()['version'],after['version']+1)
+        self.assertEqual(self.snapshot()['result']['days'],before['result']['days'])
+        self.assertEqual(self.state()['trip_summary'][1]['places'],[a['name'][:70] for a in before['result']['days'][1]['activities'][:4]])
+
+    def test_native_reoptimization_retains_fill_day_count_above_default(self):
+        self.plan()
+        repo=TripDraftRepository(self.app.state.recommendation.store)
+        request=TripRequest.model_validate({**self.old['request'],'stops_per_day':1,'fill_day':True})
+        self.old=repo.put(request,self.old['result'],self.old['draft_id'],self.old['version'])
+        before=self.snapshot()
+        data=self.native_turn('reoptimize_itinerary',{'day':2})
+        self.unchanged_except(data,2)
+        self.assertEqual(len(data['trip']['days'][1]['activities']),3)
+        self.assertEqual(self.snapshot()['request'],before['request'])
+
+    def test_native_propose_confirm_cancel_are_separate_actions(self):
+        self.plan();before=self.snapshot();target=self.first(2)
+        args={'fields':{'modification_day':2,'remove_text':target['name'],'replacement_query':'Chùa Nam Hải'}}
+        data=self.native_turn('propose_itinerary_change',args)
+        self.assertEqual(data['status'],'proposal_ready',data)
+        self.assertEqual(self.snapshot(),before)
+        data=self.native_turn('cancel_pending_change')
+        self.assertEqual(data['status'],'cancelled',data)
+        self.assertEqual(self.snapshot(),before)
+        data=self.native_turn('confirm_pending_change')
+        self.assertEqual(data['status'],'needs_clarification',data)
+        self.assertEqual(self.snapshot(),before)
+        self.assertEqual(self.native_turn('propose_itinerary_change',args)['status'],'proposal_ready')
+        data=self.native_turn('confirm_pending_change')
+        self.unchanged_except(data,2)
+        self.assertEqual(self.snapshot()['version'],before['version']+1)
 
     @staticmethod
     def matrix(points,*args):
@@ -128,13 +177,13 @@ class ItineraryEditAcceptance(unittest.TestCase):
         self.plan();before=self.snapshot()
         data=self.turn('Nếu bỏ điểm đầu ngày 1 thì có nhẹ hơn không? Chỉ hỏi, chưa sửa.',
             {'modification_day':1,'remove_text':'điểm đầu'},intent='view_trip')
-        self.assertEqual(self.snapshot(),before);self.assertFalse(self.calls)
+        self.assertEqual(self.snapshot(),before);self.assertEqual(self.calls,['get_current_plan'])
 
     def test_negated_remove_does_not_write(self):
         self.plan();before=self.snapshot()
         self.turn('Đừng bỏ điểm đầu ngày 1, tôi chỉ muốn xem lại lịch.',
             {'modification_day':1,'remove_text':'điểm đầu'},intent='view_trip')
-        self.assertEqual(self.snapshot(),before);self.assertFalse(self.calls)
+        self.assertEqual(self.snapshot(),before);self.assertEqual(self.calls,['get_current_plan'])
 
     def test_two_day_edits_do_not_partially_apply(self):
         self.plan();before=self.snapshot();a=self.first();b=self.first(2)
@@ -194,11 +243,11 @@ class ItineraryEditAcceptance(unittest.TestCase):
         data=self.turn('Đề xuất thay '+target['name']+' bằng một điểm tâm linh, chưa áp dụng nhé.',
             {'modification_day':2,'remove_text':target['name'],'replacement_query':'tâm linh'})
         self.assertEqual(data['status'],'proposal_ready',data)
-        self.assertEqual(self.snapshot(),before);self.assertNotIn('update_trip',self.calls)
+        self.assertEqual(self.snapshot(),before);self.assertNotIn('modify_itinerary',self.calls)
         proposal=self.state()['edit_proposal'];self.assertIn(proposal['new_name'],data['message'])
         self.assertEqual(proposal['new_name'],'Chùa Nam Hải')
         data=self.turn('Đồng ý áp dụng phương án đó.')
-        self.unchanged_except(data,2);self.assertEqual(self.calls.count('update_trip'),1)
+        self.unchanged_except(data,2);self.assertEqual(self.calls.count('modify_itinerary'),1)
         ids=[a['place_id'] for a in data['trip']['days'][1]['activities']]
         self.assertNotIn(target['place_id'],ids);self.assertIn(proposal['edit']['add_place_ids'][0],ids)
         self.assertNotIn('edit_proposal',self.state())
@@ -210,12 +259,12 @@ class ItineraryEditAcceptance(unittest.TestCase):
         self.turn('Ngày 1 bỏ '+self.first()['name'],{'modification_day':1,'remove_text':self.first()['name']})
         before=self.snapshot();data=self.turn('Đồng ý áp dụng phương án đó.')
         self.assertEqual(data['status'],'needs_clarification');self.assertEqual(self.snapshot(),before)
-        self.assertNotIn('update_trip',self.calls)
+        self.assertNotIn('modify_itinerary',self.calls)
 
     def test_confirm_without_proposal_does_not_edit(self):
         self.plan();before=self.snapshot();data=self.turn('Đồng ý áp dụng phương án đó.')
         self.assertEqual(data['status'],'needs_clarification');self.assertEqual(self.snapshot(),before)
-        self.assertNotIn('update_trip',self.calls)
+        self.assertNotIn('modify_itinerary',self.calls)
 
     def test_proposal_without_eligible_candidate_keeps_plan(self):
         self.plan();before=self.snapshot();target=self.first(2)
@@ -223,7 +272,7 @@ class ItineraryEditAcceptance(unittest.TestCase):
             data=self.turn('Đề xuất thay '+target['name']+' bằng điểm tâm linh, chưa áp dụng.',
                 {'modification_day':2,'remove_text':target['name'],'replacement_query':'tâm linh'})
         self.assertEqual(data['status'],'needs_clarification');self.assertEqual(self.snapshot(),before)
-        self.assertNotIn('edit_proposal',self.state());self.assertNotIn('update_trip',self.calls)
+        self.assertNotIn('edit_proposal',self.state());self.assertNotIn('modify_itinerary',self.calls)
 
     def test_saved_snapshot_unchanged_by_preview_edit(self):
         self.plan();repo=DemoTripRepository(self.app.state.recommendation.store)

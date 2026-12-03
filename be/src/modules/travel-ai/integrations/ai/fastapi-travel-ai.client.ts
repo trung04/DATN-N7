@@ -107,6 +107,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
       {
         user_id: input.userId,
         message: input.message,
+        ...(input.actionId ? { action_id: input.actionId, action_values: input.actionValues ?? {} } : {}),
         ...(input.intent === 'recommendation' ? { intent: 'recommendation' } : {}),
         conversation_id: input.conversationId ?? null,
         ...(input.requestId ? {request_id: input.requestId} : {}),

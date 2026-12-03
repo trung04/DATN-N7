@@ -69,7 +69,7 @@ def rule_verdict(message,state):
     # State protects terse answers, never an arbitrary unrelated full question.
     pending=state.get('pending_fields',[])
     short=len(text.split())<=8
-    calendar=bool(re.fullmatch(r'\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2}',message.strip()))
+    calendar=bool(re.fullmatch(r'(?:(?:ngày|ngay|ngày khởi hành|ngay khoi hanh|khởi hành|khoi hanh)\s+)?(?:\d{1,2}/\d{1,2}(?:/\d{4})?|\d{4}-\d{2}-\d{2})',message.strip(),re.I))
     if calendar and not active:return Verdict(Decision.UNCERTAIN,'date_without_context')
     if calendar and active:return Verdict(Decision.ALLOW,'state_reply',domain='IN_DOMAIN')
     if active and re.fullmatch(r'\d{1,2}\s*[-–]\s*\d{1,2}',message.strip()):return Verdict(Decision.UNCERTAIN,'possible_time_range')

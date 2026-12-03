@@ -158,6 +158,14 @@ describe('Travel AI facade (local HTTP upstream)', () => {
       return;
     }
     if (req.url === '/api/v1/chat') {
+      if ((body as {action_id?: string}).action_id) {
+        reply(res, 200, {
+          conversation_id: 'conversation-plan', intent: 'view_trip', status: 'answered',
+          message: 'Thông tin địa điểm đã chọn.', message_source: 'workflow', degraded: false, trip: null,
+          suggested_actions: [{id: draftId, label: 'Chi tiết địa điểm', kind: 'select', options: [{id: placeId, label: 'Ngày 1 · Địa điểm'}], minSelections: 1, maxSelections: 1}],
+        });
+        return;
+      }
       if ((body as { intent?: string }).intent !== 'recommendation') {
         const msg = String((body as { message?: string }).message ?? '');
         if (msg === 'chat temporarily unavailable') {
@@ -938,5 +946,16 @@ describe('Travel AI facade (local HTTP upstream)', () => {
       .send({ intent: 'trip_planning', message: 'chat temporarily unavailable' })
       .expect(503);
     expect(response.body.code).toBe('AI_UNAVAILABLE');
+  });
+
+  it('forwards an issued action and selections with server-owned identity and preserves next actions', async () => {
+    const response = await request(app.getHttpServer()).post('/api/v1/ai/chat').set('Cookie', cookie)
+      .send({intent: 'trip_planning', message: 'Chi tiết địa điểm', conversationId: 'conversation-plan',
+        draftId, expectedVersion: 1, actionId: draftId, actionValues: {selectedIds: [placeId]}}).expect(200);
+    expect(outbound[0]?.body).toMatchObject({user_id: userId, action_id: draftId,
+      action_values: {selectedIds: [placeId]}, draft_id: draftId, expected_version: 1, conversation_id: 'conversation-plan'});
+    expect(response.body.result.preview).toBeNull();
+    expect(response.body.suggestedActions[0]).toMatchObject({id: draftId, kind: 'select'});
+    expect(response.body).not.toHaveProperty('user_id');
   });
 });

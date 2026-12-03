@@ -442,7 +442,9 @@ export function TripDetailPage() {
     }
   }
 
-  const sendChatMessage = async (text: string) => {
+  const sendChatMessage = async (text: string, action?: { id: string; values: import('@/types/domain').ChatActionValues }) => {
+    if (chatBusy) return
+    if (action && dirtySinceAi) { showToast('Bạn vừa chỉnh lịch thủ công. Gửi tin nhắn để đồng bộ trước khi dùng gợi ý.', 'error'); return }
     const requestSeq = ++requestSeqRef.current
     appendMessage({
       id: uid('msg'),
@@ -466,6 +468,7 @@ export function TripDetailPage() {
         requestId: crypto.randomUUID(),
         intent: 'trip_planning',
         message: text,
+        ...(action ? {actionId: action.id, actionValues: action.values} : {}),
         ...(conversationId ? { conversationId } : {}),
         ...(aiDraftId ? { draftId: aiDraftId } : {}),
         ...(aiDraftVersion ? { expectedVersion: aiDraftVersion } : {}),
@@ -499,6 +502,7 @@ export function TripDetailPage() {
         text: response.message,
         createdAt: Date.now(),
         degraded: response.degraded,
+        suggestedActions: response.suggestedActions,
       })
 
       if (response.result.preview) {
@@ -602,6 +606,8 @@ export function TripDetailPage() {
             messages={messages}
             busy={chatBusy}
             onSend={sendChatMessage}
+            onAction={(action, values) => sendChatMessage(action.label, {id: action.id, values})}
+            actionDisabledReason={dirtySinceAi ? 'Bạn vừa chỉnh lịch thủ công. Gửi tin nhắn để đồng bộ trước khi dùng gợi ý.' : undefined}
             onReset={handleResetChat}
             onClose={() => setChatOpen(false)}
             emptyGuide={

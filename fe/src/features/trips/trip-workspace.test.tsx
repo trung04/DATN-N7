@@ -249,6 +249,7 @@ describe('Unified trip draft editor & chatbot flow', () => {
       intent: 'trip_planning',
       status: 'preview_created',
       message: 'Mình đã xếp 2 ngày ở Đà Nẵng.',
+      suggestedActions: [{id: 'issued-action', label: 'Xem điểm đầu tiên', kind: 'button', options: [], minSelections: 1, maxSelections: 1}],
       messageSource: 'template',
       degraded: false,
       result: {
@@ -295,5 +296,14 @@ describe('Unified trip draft editor & chatbot flow', () => {
       })
     })
     expect(await screen.findByText('Bảo tàng Chăm')).toBeInTheDocument()
+    chatMock.mockResolvedValueOnce({conversationId: 'conv-blank-1', intent: 'trip_planning', status: 'answered',
+      message: 'Thông tin Bảo tàng Chăm.', messageSource: 'workflow', degraded: false, suggestedActions: [],
+      result: {type: 'trip_preview', preview: null}})
+    await user.click(await screen.findByRole('button', {name: 'Xem điểm đầu tiên'}))
+    await waitFor(() => expect(chatMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      actionId: 'issued-action', actionValues: {}, conversationId: 'conv-blank-1', draftId: 'draft-ai-1', expectedVersion: 1,
+    })))
+    expect(await screen.findByText('Thông tin Bảo tàng Chăm.')).toBeInTheDocument()
+    expect(screen.getByText('Bảo tàng Chăm')).toBeInTheDocument()
   })
 })

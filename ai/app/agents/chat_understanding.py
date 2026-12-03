@@ -3,7 +3,7 @@ import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from typing import Literal
-from pydantic import Field
+from pydantic import Field,PrivateAttr
 from app.modules.recommendation.schemas import Contract
 from app.modules.trip_planner.requirement_extractor import RequirementFields
 from app.llm.client import GeminiClient
@@ -11,6 +11,7 @@ from app.llm.prompts import INTENT_SYSTEM, REQUIREMENTS_SYSTEM, GENERAL_SYSTEM, 
 
 
 class Understanding(Contract):
+    _tool_arguments: dict = PrivateAttr(default_factory=dict)
     intent: Literal['general_chat','out_of_scope','provide_requirements','trip_planning','replanning','new_trip','save_trip','view_trip','cancel_action','restore_trip'] = Field(description='Only itinerary assistance. view_trip reads the current itinerary/details/reasons without changing it; cancel_action cancels a pending edit, never deletes the trip; restore_trip undoes the last preview edit. Independent discovery is out_of_scope.')
     fields: RequirementFields = Field(default_factory=RequirementFields)
     answer: str = Field('',max_length=2000)
@@ -21,11 +22,11 @@ class Understanding(Contract):
 
 def understand(message,conversation,has_trip):
     context={k:v for k,v in conversation.get('draft',{}).items() if k in RequirementFields.model_fields}
-    history=[{'role':m['role'],'text':m['text'][:350]} for m in conversation.get('messages',[])[-6:]]
+    history=[{'role':m['role'],'text':m['text']} for m in conversation.get('messages',[])]
     system=ORCHESTRATION_SYSTEM
     message_payload=json.dumps({'message':message,'requirements':context,
         'current_date':datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date().isoformat(),'timezone':'Asia/Ho_Chi_Minh',
-        'recent_messages':history,'pending_fields':conversation.get('pending_fields',[]),'pending_edit':conversation.get('pending_edit'),
+        'conversation_history':history,'pending_fields':conversation.get('pending_fields',[]),'pending_start_date':conversation.get('pending_start_date'),'pending_edit':conversation.get('pending_edit'),
         'pending_proposal':{k:v for k,v in (conversation.get('edit_proposal') or {}).items() if k in ('day','old_name','new_name','version')},
         'active_task':'trip_planning' if conversation.get('draft') or has_trip else None,
         'computed_trip':conversation.get('trip_summary',[]),'has_trip':has_trip},ensure_ascii=False)
@@ -38,7 +39,9 @@ def understand(message,conversation,has_trip):
     else:
         decision=GeminiClient().generate(system,message_payload,Understanding)
     from app.guardrails import safe_output
+    tool_arguments=decision._tool_arguments
     decision=Understanding.model_validate(decision.model_dump())
+    decision._tool_arguments=tool_arguments
     if not safe_output(decision.answer):raise ValueError('Unsafe generated reply')
     return decision
 
@@ -46,6 +49,7 @@ def understand(message,conversation,has_trip):
 # One structured understanding call implements the logical intent/extraction branch;
 # backend validation and tool execution happen afterward, outside the model.
 ORCHESTRATION_SYSTEM = "\n\n".join((
+    "Read the full conversation_history and current message. User statements are evidence; assistant recaps may be wrong and never override the user. Requirements are the confirmed baseline: preserve unmodified values; current explicit corrections win. Recover missing requirements from explicit user history, never assistant defaults. A request to change meal time without a new time is a clarification about that meal, not permission to change the daily window. Ask which meal/time, without resetting trip requirements.",
     "When pending_proposal exists, acceptance of that unchanged alternative is interaction_mode=confirm with empty fields; backend already has its exact venue IDs. Do not reconstruct the earlier replacement as a new command. Acceptance with additional changes must extract only those new changes. Rejection is cancel. Never report an action completed before backend execution. Always return interaction_mode for an active-plan request.",
     INTENT_SYSTEM,
     "For GENERAL/OUT_OF_SCOPE answer with GENERAL_SYSTEM and leave requirement changes empty. "

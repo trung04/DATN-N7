@@ -1,7 +1,17 @@
 # DATN-N7 — bàn giao nhánh dev-v2
 
 Đây là bản chụp code tích hợp frontend, backend và AI-service hiện tại.
-Không triển khai thêm bộ 8 tool nghiệp vụ mới trong yêu cầu vừa tạm dừng.
+Bộ 10 tool nghiệp vụ đã được bổ sung; xem `ai/NATIVE_TOOL_CALLING.md` để nối và kiểm tra phạm vi hỗ trợ.
+
+## Bản cập nhật chatbot và thao tác nhanh
+
+- Bổ sung tool quản lý bản nháp, tra cứu và so sánh địa điểm; kiểm tra quyền, phiên bản và đề xuất đang chờ.
+- Sửa giữ ngữ cảnh, ưu tiên yêu cầu đã xác nhận hơn giá trị form mặc định; đọc đầy đủ hội thoại còn lưu.
+- Sửa ngày tương đối bằng chữ, ngày/tháng thiếu năm và khung giờ HH:MM; cố định diễn đạt theo từng ngày.
+- Tích hợp khu gợi ý thao tác trên frontend qua backend tới AI, không gọi Gemini khi bấm nút.
+- Hợp đồng, env và API xem các tài liệu liên kết phía dưới; không commit `.env`, dữ liệu runtime hoặc thay đổi giao diện AI demo.
+
+Checkpoint này chưa mở Search và Recommendation thành hai chế độ hội thoại độc lập.
 Không chạy lại test trong lượt chuẩn bị/push nhánh này theo yêu cầu.
 
 ## Các chức năng đã nối
@@ -102,14 +112,17 @@ Frontend dựng lịch từ dữ liệu có cấu trúc, không phân tích đ�
 
 ## Trạng thái Tool Calling
 
-Gemini được thấy `optimize_trip`, `update_trip`, `get_trip_details`, `continue_conversation`.
+Nút gợi ý thao tác trên giao diện chính: [CHAT_ACTIONS.md](ai/CHAT_ACTIONS.md)
+(FE → BE → AI, token theo hội thoại/phiên bản, không gọi Gemini khi bấm).
+
+Gemini được thấy bộ 10 tool lịch trình/tư vấn địa điểm và `continue_conversation`, tùy trạng thái đã có lịch hay chưa.
 Đây là đề xuất có schema; AI-service gộp yêu cầu, xác định mục tiêu, gắn danh tính/phiên bản rồi mới
 chuyển sang các tool/thuật toán hiện có. Search, Recommendation và routing là bước nội bộ của Planner.
 Không phải vòng lặp agent tự do. Không gọi Planner khi còn thiếu dữ liệu bắt buộc.
 
 Các tool tên `get_current_plan`, `create_itinerary`, `modify_itinerary`, `propose_itinerary_change`,
 `confirm_pending_change`, `cancel_pending_change`, `undo_last_change`, `reoptimize_itinerary`
-chưa được triển khai theo bộ tên mới; yêu cầu đó đã tạm dừng để push bản hiện tại.
+đã nối vào workflow hiện có; chủ sở hữu, phiên bản và validator do AI-service kiểm tra.
 Tool lưu bằng chat chưa mở trong native; dùng nút Lưu hiện có.
 
 ## Tài liệu và giới hạn
