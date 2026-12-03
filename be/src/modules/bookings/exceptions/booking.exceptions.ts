@@ -99,7 +99,7 @@ export class BookingRoomNotOperationalException extends DomainException {
 export class BookingCapacityExceededException extends DomainException {
   constructor() {
     super(
-      'The number of guests exceeds the total capacity of the selected rooms.',
+      'The number of adults or children exceeds the limit for the selected rooms.',
       'BOOKING_CAPACITY_EXCEEDED',
       'validation',
     );
@@ -172,6 +172,16 @@ export class InvalidBookingTransitionException extends DomainException {
   }
 }
 
+export class BookingCheckoutNotReachedException extends DomainException {
+  constructor() {
+    super(
+      'A booking can only be completed at or after the scheduled checkout time.',
+      'BOOKING_CHECKOUT_NOT_REACHED',
+      'conflict',
+    );
+  }
+}
+
 export class InvalidQrExpiryException extends DomainException {
   constructor() {
     super(
@@ -192,32 +202,22 @@ export class BookingPaymentAlreadyInitializedException extends DomainException {
   }
 }
 
-export class SePayCurrencyNotSupportedException extends DomainException {
+export class PayosCurrencyNotSupportedException extends DomainException {
   constructor() {
     super(
-      'SePay Sandbox payments require VND currency.',
-      'SEPAY_CURRENCY_NOT_SUPPORTED',
+      'payOS payments require VND currency.',
+      'PAYOS_CURRENCY_NOT_SUPPORTED',
       'validation',
     );
   }
 }
 
-export class SePayAmountNotSupportedException extends DomainException {
+export class PayosAmountNotSupportedException extends DomainException {
   constructor() {
     super(
-      'SePay Sandbox payments require a whole-number amount greater than zero VND.',
-      'SEPAY_AMOUNT_NOT_SUPPORTED',
+      'payOS requires a positive whole-number amount in VND.',
+      'PAYOS_AMOUNT_NOT_SUPPORTED',
       'validation',
-    );
-  }
-}
-
-export class SePayNotConfiguredException extends DomainException {
-  constructor() {
-    super(
-      'SePay Sandbox is not configured.',
-      'SEPAY_NOT_CONFIGURED',
-      'service_unavailable',
     );
   }
 }
@@ -291,6 +291,13 @@ export class BookingActionNotAllowedException extends DomainException {
 export class BookingCancellationNotAllowedException extends DomainException {
   constructor(reason: string) {
     super(reason, 'BOOKING_CANCELLATION_NOT_ALLOWED', 'conflict');
+  }
+}
+
+export class BookingCancellationPreviewChangedException extends DomainException {
+  constructor() {
+    super('Cancellation terms have changed. Review the updated preview before confirming.',
+      'BOOKING_CANCELLATION_PREVIEW_CHANGED', 'conflict');
   }
 }
 

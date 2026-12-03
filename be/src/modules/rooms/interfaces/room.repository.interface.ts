@@ -8,6 +8,7 @@ export type RoomSortField =
 export interface RoomWithAmenityIds {
   room: RoomEntity;
   amenityIds: string[];
+  roomImageId?: string | null;
 }
 
 export interface RoomPage {
@@ -19,7 +20,9 @@ export interface FindRoomsOptions {
   page: number;
   limit: number;
   search?: string;
+  matchingHotelIds?: string[];
   hotelId?: string;
+  hotelIds?: string[];
   roomType?: string;
   operationalStatus?: RoomOperationalStatus;
   sortBy: RoomSortField;
@@ -30,11 +33,17 @@ export interface CreateRoomData {
   hotelId: string;
   roomNumber: string;
   maxOccupancy: number;
+  areaM2: number | null;
   pricePerNight: number;
   currency: string;
   description: string | null;
   operationalStatus: RoomOperationalStatus;
   roomType: string;
+}
+
+export interface CreateRoomBatchData extends Omit<CreateRoomData, 'roomNumber'> {
+  roomNumbers: string[];
+  guestPolicy: { maxChildren: number; adultAgeFrom: number };
 }
 
 export interface RoomRepository {
@@ -50,6 +59,14 @@ export interface RoomRepository {
     data: CreateRoomData,
     amenityIds: string[],
   ): Promise<RoomWithAmenityIds>;
+  createBatch(data: CreateRoomBatchData, amenityIds: string[]): Promise<RoomWithAmenityIds[]>;
+  copyBatch(
+    sourceRoomId: string,
+    hotelId: string,
+    roomType: string,
+    roomNumbers: string[],
+    operationalStatus: RoomOperationalStatus,
+  ): Promise<RoomWithAmenityIds[]>;
   save(room: RoomEntity, amenityIds?: string[]): Promise<RoomWithAmenityIds>;
   delete(room: RoomEntity): Promise<void>;
 }

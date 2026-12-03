@@ -31,8 +31,9 @@ class EvaluationRepository:
                 if grade is None:data['labels'].pop(pid,None)
                 else:data['labels'][pid]=grade
             data['version']+=1
-            db.execute('UPDATE search_evaluations SET version=?,data=? WHERE id=?',
-                       (data['version'],json.dumps(data,ensure_ascii=False),evaluation_id))
+            changed=db.execute('UPDATE search_evaluations SET version=?,data=? WHERE id=? AND version=?',
+                       (data['version'],json.dumps(data,ensure_ascii=False),evaluation_id,version)).rowcount
+            if not changed:raise Conflict('Evaluation changed. Reload before saving labels.')
         return data
 
     def evaluation_list(self):

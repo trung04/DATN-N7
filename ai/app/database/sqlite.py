@@ -30,6 +30,10 @@ class Store(PlaceRepository, RecommendationRepository, UserRepository, Interacti
                     ON recommendation_interactions(user_id,occurred_at,id);
                 CREATE TABLE IF NOT EXISTS search_evaluations (
                     id TEXT PRIMARY KEY, created_at TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS place_vectors (
+                    place_id TEXT NOT NULL, model TEXT NOT NULL, vector TEXT NOT NULL,
+                    PRIMARY KEY (place_id, model));
+                CREATE INDEX IF NOT EXISTS place_vectors_model ON place_vectors(model);
             """)
 
     @contextmanager

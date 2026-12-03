@@ -35,6 +35,13 @@ class StandaloneOrs:
         if parsed.scheme!='https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ('','/'):
             raise ValueError('ORS_BASE_URL must be an HTTPS origin without credentials')
         self.base=base+('/openrouteservice' if parsed.hostname=='api.heigit.org' else '')
+        self.pg_store = None
+        if env('AI_DATABASE_URL'):
+            from app.database.factory import create_store
+            self.pg_store = create_store()
+            return
+        if not env('TRIP_ORS_CACHE_PATH'):
+            raise RuntimeError('PostgreSQL routing cache requires AI_DATABASE_URL')
         self.path=env('TRIP_ORS_CACHE_PATH',str(Path(env('RECOMMENDATION_DB_PATH','data/recommendation.sqlite3')).parent/'route_matrix_cache.sqlite3'))
         Path(self.path).parent.mkdir(parents=True,exist_ok=True)
         with self.connection() as db:
@@ -43,6 +50,9 @@ class StandaloneOrs:
 
     @contextmanager
     def connection(self):
+        if self.pg_store is not None:
+            with self.pg_store.connection() as db: yield db
+            return
         db=sqlite3.connect(self.path,timeout=5)
         try:
             with db:yield db
@@ -113,10 +123,10 @@ class StandaloneOrs:
                         if seconds is None or meters is None:seconds=meters=None
                         hits[keys[i][j]]=(seconds,meters);values.append((keys[i][j],seconds,meters,time.time()+ttl))
                 with self.connection() as db:
-                    db.executemany('INSERT OR REPLACE INTO route_pairs VALUES(?,?,?,?)',values)
+                    db.executemany('INSERT INTO route_pairs VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET seconds=excluded.seconds,meters=excluded.meters,expires_at=excluded.expires_at',values)
                     db.execute('DELETE FROM route_pairs WHERE expires_at<?',(time.time(),))
         durations=[[0 if i==j else hits[keys[i][j]][0] for j in range(n)] for i in range(n)]
         distances=[[0 if i==j else hits[keys[i][j]][1] for j in range(n)] for i in range(n)]
         return {'source':'ors','estimated':False,'transport':transport,'minutes':[[v/60 if v is not None else None for v in row] for row in durations],
             'kilometers':[[v/1000 if v is not None else None for v in row] for row in distances], 'place_ids':[p.get('place_id') for p in locations],
-            'cached_pairs':cached,'warnings':['ORS cung cấp đường bộ, không phải giao thông thời gian thực.','AI demo dùng tọa độ catalog AI và cache cục bộ; không xác minh tọa độ qua backend.']}
+            'cached_pairs':cached,'warnings':['ORS cung cấp đường bộ, không phải giao thông thời gian thực.',('Tọa độ và cache định tuyến lấy từ PostgreSQL chính.' if self.pg_store is not None else 'AI demo dùng tọa độ catalog AI và cache cục bộ; không xác minh tọa độ qua backend.')]}

@@ -54,6 +54,7 @@ export function validateStopSchedule(trip: Itinerary, stop: Stopover, stops: Sto
 
 export function validateActivitySchedule(stop: Stopover, activity: TravelActivity, activities: TravelActivity[]) {
   if (!activity.name.trim()) return 'Vui lòng nhập tên hoạt động.'
+  if (!Number.isFinite(activity.cost) || activity.cost < 0) return 'Chi phí hoạt động phải là số không âm.'
   if (activity.start >= activity.end) return 'Thời gian kết thúc hoạt động phải sau thời gian bắt đầu.'
   if (activity.start < stop.start || activity.end > stop.end) return 'Hoạt động phải nằm trong thời gian của điểm dừng.'
   if (activities.some(item => item.stopId === stop.id && item.id !== activity.id && overlaps(activity.start, activity.end, item.start, item.end))) return 'Hoạt động bị trùng thời gian với một hoạt động khác.'

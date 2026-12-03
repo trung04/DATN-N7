@@ -72,11 +72,14 @@ def apply(command: IndexCommand, request: Request):
             if svc.content.qdrant.collection_exists(svc.content.collection):
                 with measure(timings, "QDRANT_WRITE"):
                     svc.content.qdrant.delete(svc.content.collection, models.PointIdsList(points=[svc.content.point_id(command.resource_id)]), wait=True)
-            with svc.store.connection() as db:
-                row = db.execute("SELECT data FROM places WHERE id=?", (command.resource_id,)).fetchone()
-                if row:
-                    data = json.loads(row[0]); data["active"] = False
-                    db.execute("UPDATE places SET data=?,indexed=0 WHERE id=?", (json.dumps(data, ensure_ascii=False), command.resource_id))
+            if hasattr(svc.store, 'deactivate_index'):
+                svc.store.deactivate_index(command.resource_id)
+            else:
+                with svc.store.connection() as db:
+                    row = db.execute("SELECT data FROM places WHERE id=?", (command.resource_id,)).fetchone()
+                    if row:
+                        data = json.loads(row[0]); data["active"] = False
+                        db.execute("UPDATE places SET data=?,indexed=0 WHERE id=?", (json.dumps(data, ensure_ascii=False), command.resource_id))
         else:
             point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "tourism-image:" + command.resource_id))
             if command.kind == "IMAGE_DELETE":

@@ -108,6 +108,19 @@ currency code, defaulting to `VND`. Operational statuses are `AVAILABLE`,
 Room list query parameters are `page`, `limit`, `search`, `hotelId`, `roomType`,
 `operationalStatus`, `sortBy`, and `sortOrder`.
 
+For an active hotel, use `POST /api/v1/rooms/batches` to create the first
+rooms of a type with a shared `guestPolicy`. Use
+`POST /api/v1/rooms/:roomId/copies` with `hotelId`, `roomType` and
+`roomNumbers` to copy the template's settings, amenities and gallery. Both
+operations take 1–50 room codes and commit the entire batch together. Rules
+are shared per hotel and room type. The type remains a field on each room.
+
+To save the gallery for a new room, send `POST /api/v1/rooms/:roomId/images/batch`
+with 1–5 multipart `files` (JPEG, PNG, or WebP, up to 5 MiB each), an optional
+zero-based `primaryIndex`, and a UUID v4 `Idempotency-Key` header. A retry with
+the same key and payload reuses the existing gallery links. The Nginx limit
+for this endpoint is 26 MiB to accommodate multipart overhead.
+
 ## Users API
 
 User management is available at `/api/v1/users` with create, paginated list,
@@ -174,7 +187,20 @@ current owner's hotels in every workflow state. `ownerUserId` is not accepted
 when creating a hotel. Admin review requires `ADMIN`, and `reviewerUserId` is
 derived from the active session rather than the request body.
 
+### Hotel map coordinates
+
+Hotel create/update requests accept optional `latitude` and `longitude` numbers.
+Send both together (`-90..90`, `-180..180`), or send both as `null` to remove a
+position. Hotel responses include both fields. Editing follows the existing
+owner/admin authorization and pending-approval lock. A hotel's `placeId` is an
+association, and is never used as its map position. Existing records keep a null
+position until the owner confirms it; the migration does not copy attraction
+coordinates. Run migration `AddHotelCoordinates1794500013000` before deploying
+the new backend. Hotels without their own coordinates are excluded from nearby
+search, and the owner can set coordinates in the hotel editing form.
+
 ## Places API
+
 
 Place management is available at `/api/v1/places` with create, paginated list,
 detail, partial update, and delete operations. Coordinates are optional but

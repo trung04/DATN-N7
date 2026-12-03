@@ -1,4 +1,24 @@
+> Native Gemini tool proposals: [NATIVE_TOOL_CALLING.md](NATIVE_TOOL_CALLING.md). Enable GEMINI_TOOL_CALLING=true.
+
+> Production persistence: see [POSTGRES.md](POSTGRES.md). AI_DATABASE_URL is required; SQLite paths below apply only to legacy/offline tests.
+
 # AI service in DATN-N7
+
+## Phân bổ thời lượng tham quan
+
+Khung giờ khách chọn được dùng làm ngân sách mặc định (`activity_budget_mode=auto`), trừ các khoảng nghỉ; ví dụ 08:00–22:00 với nghỉ 12–13h tương ứng tối đa 780 phút thay vì trần ngầm 480 phút. Khách chủ động giới hạn số giờ hoạt động thì dùng `explicit` và giữ giới hạn đó. API cũ mặc định `explicit` để tương thích. `completion_reason=activity_budget` cho biết giới hạn riêng gây dừng sớm.
+
+Chợ đêm chỉ xếp từ 18:00 và phải nằm trong giờ mở cửa có trong catalog; nếu thiếu giờ mở cửa thì vẫn cảnh báo chưa xác minh. Khi yêu cầu hoàng hôn, planner chọn tối đa một ứng viên phù hợp mỗi ngày và ràng buộc hoạt động bao phủ thời điểm mặt trời lặn ước tính (NOAA, ngày/tọa độ, UTC+7), không dùng giờ 16h cố định. API trả `time_intent`/`estimated_sunset_time`; giờ mặt trời lặn không xác nhận hướng nhìn/thời tiết. Nếu khách đặt `visit_windows` cụ thể, giữ ràng buộc đó và cảnh báo nếu chưa đạt yêu cầu hoàng hôn. Nguồn công thức: https://gml.noaa.gov/grad/solcalc/solareqns.PDF.
+
+Nhà hàng mặc định chỉ nằm trong bữa trưa **11:30–13:30** hoặc bữa tối **18:00–20:00**, tối đa một nhà hàng mỗi bữa. Lịch kết thúc 18:00 không tự thêm ăn tối lúc 16–17h. `meal_windows` thay khung từng bữa; `meal_start_times` đặt giờ bắt đầu chính xác khi khách yêu cầu, ví dụ `{"lunch":"14:00"}`. Giữ khung đi chơi: nếu giờ ăn mới nằm ngoài khung thì hỏi lại. `visit_windows` cụ thể theo địa điểm là yêu cầu ưu tiên của khách. Bữa trưa được phép thay phần nghỉ mặc định 12–13h, còn khoảng nghỉ khách chủ động đặt vẫn là ràng buộc cứng. `meal_slot` trong hoạt động cho biết bữa trưa/tối, `meal_pause_minutes` ghi phần bữa trưa thay khoảng nghỉ để không tính hai lần.
+
+Chat dùng `visit_duration_mode=adaptive`: nếu có nhiều sở thích, hỏi một lần muốn dành nhiều thời gian cho trải nghiệm nào. `duration_focus=["ẩm thực"]` ưu tiên thời gian theo embedding BGE của nhóm đó; `duration_focus=[]` hoặc bỏ qua dùng content similarity hiện có, không dùng rating để chia phút. Giữ nguyên sở thích ban đầu. API cấu trúc mặc định `fixed` để tương thích; gửi `adaptive` để bật.
+
+Các mục 60 phút hoặc thiếu thời lượng được coi là mốc tham khảo và điều chỉnh 45–90 phút theo độ phù hợp. Sau khi chọn tuyến, phân bổ thời gian còn khả thi theo trọng số, bước 5 phút, trần thông thường 120 phút/nhà hàng và 180 phút/điểm tham quan. Thời lượng catalog dài hơn 180 phút giữ nguyên; `duration_overrides` của khách luôn cố định. Mỗi bước kiểm tra lại di chuyển, nghỉ, giờ mở cửa, khung giờ và ngân sách hoạt động. Không đảm bảo kết thúc đúng giờ cuối nếu hết phương án khả thi.
+
+Hoạt động trả thêm `duration_source` (`explicit`, `catalog`, `type_estimate`, `focus_estimate`, `similarity_estimate`). Phút tự chia là ước tính lịch trình, không ghi đè catalog và không phải thời lượng thực tế đã xác minh.
+
+Chat lập lịch mặc định tận dụng khung giờ (`fill_day=true`), không tự dừng ở 3 điểm/ngày. Tiếp tục chèn điểm khả thi, cân bằng buổi sáng giữa các ngày và tối ưu tuyến/thời gian chờ; giữ giờ mở cửa và giới hạn thời lượng đã công bố. Ngân sách mặc định theo khung khách chọn; giới hạn riêng của khách vẫn được giữ. Nếu user giới hạn số điểm thì tắt fill_day và giữ trần đó. API cũ mặc định fill_day=false để tương thích; muốn tận dụng thời gian gửi fill_day=true, activity_budget_mode=auto. Mỗi ngày có thêm total_elapsed_minutes, remaining_window_minutes và completion_reason; nếu còn nhiều giờ nhưng không xếp thêm được, response kèm cảnh báo, kể cả khoảng trống đầu ngày.
 
 ## So sánh tìm kiếm BM25 / BGE
 
@@ -17,20 +37,25 @@ Hai báo cáo ghi hash corpus/query/nhãn để kiểm tra cùng bộ test, xu�
 
 Kết quả chạy thử ngày 23/11/2026, 36 query × 3 lần, Top K tối đa 20, không lỗi; hash bộ test hai lần chạy giống nhau. Đây là kết quả tạm trên nhãn silver, chưa phải kết luận chọn phương pháp:
 
-| Phương pháp | Recall@10 | MRR@10 | nDCG@10 | HTTP latency trung bình |
-| --- | --- | --- | --- | --- |
-| BM25 | 0.5141 | 0.9352 | 0.8822 | 234 ms |
-| BGE thuần | 0.5164 | 0.9676 | 0.9184 | 741 ms |
-| BGE + BM25 (RRF) | 0.5204 | 1.0000 | 0.9590 | 748 ms |
+| Phương pháp | Mô hình | Số chiều (dim) | Recall@10 | MRR@10 | nDCG@10 | HTTP latency trung bình | Latency p50 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| BM25 | BM25 (k1=1.2, b=0.75) | 0 | 0.5141 | 0.9352 | 0.8822 | 234.2 ms | 212.4 ms |
+| MiniLM thuần | Multilingual MiniLM-L12-v2 | 384 | 0.3827 | 0.6949 | 0.6638 | 255.1 ms | 220.3 ms |
+| MiniLM + BM25 (RRF) | MiniLM + BM25 | 384 | 0.4854 | 0.9778 | 0.8947 | 289.3 ms | 260.5 ms |
+| BGE thuần | BAAI/bge-m3 | 1024 | 0.5164 | 0.9676 | 0.9184 | 741.2 ms | 702.1 ms |
+| BGE + BM25 (RRF) | BGE-M3 + BM25 | 1024 | 0.5204 | 1.0000 | 0.9590 | 747.7 ms | 713.1 ms |
 
-Chi tiết CSV/JSON ở `evaluation/results/{bm25,bge,hybrid}`. RSS peak toàn process lần lượt 998/2203/2183 MiB; BGE nạp model khi truy vấn nên các số này không phải bộ nhớ riêng từng thuật toán. Cần chạy process tách biệt nếu báo cáo so sánh footprint độc lập. Hybrid được đo là pipeline hiện tại: RRF k=60 cộng ưu tiên tên khớp chính xác, BM25 tăng trọng số tên trong văn bản; không phải thí nghiệm chỉ thay riêng phép gộp trên hai ranking thuần. Kết quả tốt hơn trên nhãn silver chưa chứng minh hiệu quả trên nhãn người dùng thực.
+Chi tiết CSV/JSON ở `evaluation/results/{bm25,minilm,hybrid_minilm,bge,hybrid}`. Trên cùng tập kiểm thử 36 query × 3 lần lặp (108 requests), 2.159 địa điểm và 19.948 nhãn silver:
+- **Multilingual MiniLM-L12-v2** nhẹ (~470MB, 384 chiều), latency CPU rất nhanh (~255 ms, nhanh gấp gần 3 lần BGE-M3 ~741 ms). Khi chạy đơn lẻ, khả năng bắt ngữ nghĩa tiếng Việt của MiniLM thấp hơn BGE (Recall@10: 0.3827 vs 0.5164).
+- **Tuy nhiên, khi kết hợp Hybrid MiniLM + BM25 (RRF)**: hiệu năng cải thiện vượt bậc (Recall@10 đạt 0.4854, MRR@10 đạt 0.9778, nDCG@10 đạt 0.8947) trong khi độ trễ trung bình chỉ 289 ms. Đây là phương án rất khả thi khi cần triển khai trên server tài nguyên thấp/CPU giá rẻ.
+- **BGE-M3** (1024 chiều) mang lại độ chính xác ngữ nghĩa cao nhất (nDCG@10: 0.9590, MRR: 1.0), đổi lại chi phí tính toán và latency cao hơn (~748 ms).
 
 ## Luồng đang hoàn thiện: chatbot trong AI demo độc lập
 
 Mở **http://localhost:9002/demo**, nhập service key trong **Cài đặt kết nối**, chọn tab **Chat & lịch trình**. Chỉ AI service được dùng cho luồng này; không cần đăng nhập frontend/backend.
 
 1. Nhắn “Lập lịch Đà Nẵng 3 ngày, thích biển và ẩm thực.”
-2. Bổ sung ngày khởi hành, số người, phương tiện và khung giờ mỗi ngày; sở thích cũng bắt buộc. Có thể nhắn “dùng mặc định” để chọn 1 người, ô tô, 09:00–18:00. Chatbot hiển thị tóm tắt, chỉ sau tin nhắn “xác nhận” mới tạo lịch. Thay đổi đầu vào cần xác nhận lại. Ngày đã qua không được chấp nhận. Gemini chỉ hiểu yêu cầu và giải thích; địa điểm, thời gian và tuyến do công cụ/thuật toán tính từ dữ liệu có sẵn.
+2. Chatbot hỏi tối đa hai thông tin còn thiếu mỗi lượt, giữ những gì đã biết và tự tạo lịch khi đủ dữ liệu hợp lệ, không cần nhắn xác nhận. Có thể nhắn “dùng mặc định” để chọn 1 người, ô tô, 09:00–18:00. Ngày đã qua không được chấp nhận. Mỗi lượt dùng LLM gộp hiểu ý định/thông tin mới vào một lần; lịch sử gửi tối đa 6 tin gần nhất (350 ký tự/tin), kèm yêu cầu đã lưu và tóm tắt địa điểm. Phép tính đơn giản không gọi LLM/tool. Chỉ tool/thuật toán tạo lịch từ dữ liệu thật; LLM không tự tạo địa điểm hay giờ di chuyển.
 3. Xem bản xem trước theo ngày, thời gian tham quan/di chuyển, cảnh báo dữ liệu thiếu và giới hạn 480 phút/ngày.
 4. Nhắn “Ngày 2 bỏ [tên], thay bằng quán cà phê”, hoặc “Ngày 1 thêm [tên địa điểm chính xác]”. Nếu không xác định duy nhất ngày/địa điểm, trợ lý hỏi lại.
 5. Có thể **Bỏ điểm này**, **Lên trước**, tìm địa điểm để thêm vào từng ngày, **Tối ưu lại**, hoặc **Xuất JSON**. Thêm điểm tăng mục tiêu số điểm riêng ngày đó; không tự tăng giới hạn thời gian.
@@ -781,3 +806,74 @@ Nguồn tích hợp: [OSRM Table API](https://project-osrm.org/docs/v5.24.0/api/
 ## Indexing từ backend
 
 Luồng RabbitMQ/outbox, upload S3 và bảng đo thời gian được mô tả tập trung trong [README gốc](../README.md#indexing). AI nhận lệnh nội bộ `POST /api/v1/indexing/apply`, yêu cầu service key; hỗ trợ revision, tombstone, retry và trả `timings_ms`. Các API embedding cũ không có revision, chỉ dùng cho dữ liệu ngoài backend. Chạy một API process trên SQLite hiện tại; không tăng replicas trước khi bổ sung coordination dùng chung.
+
+## Chatbot: năm vai trò prompt
+
+Luồng logic: tin nhắn + trạng thái → nhận diện ý định → hội thoại thường hoặc trích xuất thay đổi → code kiểm tra/gộp yêu cầu → tool nghiệp vụ → Gemini diễn đạt kết quả thật.
+
+- `INTENT_SYSTEM`: phân biệt hội thoại, ngoài phạm vi, tìm kiếm, gợi ý, lập/chỉnh lịch, cung cấp thông tin còn thiếu. Tên intent API cũ vẫn được giữ; `provide_requirements` tiếp tục tác vụ đang chờ, `out_of_scope` trả về luồng hội thoại.
+- `REQUIREMENTS_SYSTEM`: trích xuất thay đổi; null/không gửi = KEEP, giá trị mới = SET, `clear_fields` = CLEAR ràng buộc tùy chọn. Python kiểm tra danh sách được xóa, ngày, trường bắt buộc và tên địa điểm. Ngày tương đối dùng ngày server theo `Asia/Ho_Chi_Minh`.
+- `GENERAL_SYSTEM`: trả lời tự nhiên, hỏi đúng phần thiếu, không ép mọi câu hỏi thành lập lịch.
+- `TOOL_CALLING_SYSTEM`: chính sách chọn công cụ. `ChatWorkflow` và `ToolRegistry` thực thi bằng schema, whitelist và danh tính do ứng dụng cung cấp; LLM không tự chạy code hay tự cấp quyền.
+- `RESPONSE_SYSTEM`: viết phần giải thích từ kết quả đã tính. Chỉ gửi tối đa 5 địa điểm hoặc highlights của 3 ngày, cùng tổng số và cảnh báo; không gửi vector, ID hay dữ liệu tài khoản. Danh sách/lịch đầy đủ vẫn nằm trong JSON gốc, không bị cắt.
+
+Nhận diện ý định, trích xuất và câu trả lời thường dùng chung **một** lượt structured output. Sau tool có tối đa **một** lượt diễn đạt bổ sung. Đây là năm vai trò logic, không phải năm lần gọi Gemini. Phép tính đơn giản không gọi LLM; thiếu dữ liệu không gọi planner; `use_llm=false` giữ chế độ theo luật.
+
+Thử trên AI demo với Gemini được bật, hoặc gọi `POST /api/v1/chat` bằng service key (`X-API-Key`):
+
+```json
+{"user_id":"demo-user","message":"Gợi ý địa điểm thiên nhiên ở Đà Nẵng","use_llm":true,"preview_only":true}
+```
+
+Cần `GEMINI_API_KEY`, `GEMINI_MODEL` hợp lệ và `RECOMMENDATION_API_KEY`. Frontend đọc `message`; `result.answer` vẫn được giữ để tương thích. `result.results`, `result.recommendations` hoặc `trip.days` là kết quả nghiệp vụ gốc. Backend sản phẩm phải lấy `user_id` từ phiên đăng nhập, không từ LLM.
+
+Nếu bước diễn đạt lỗi hoặc sinh giờ/thứ tự khác dữ liệu, AI giữ kết quả tool và thông báo dự phòng. Bộ lọc này không thay thế đánh giá hallucination bằng người gán nhãn; không được coi một mẫu test nhỏ là bằng chứng chatbot đúng mọi tình huống.
+
+## Phạm vi chatbot: chỉ lập lịch trình (03/12/2026)
+
+`POST /api/v1/chat` hiện phục vụ thu thập yêu cầu, tạo lịch, chỉnh sửa, bắt đầu chuyến mới và lưu bản nháp. Chatbot không trả danh sách tìm kiếm hoặc Recommendation độc lập. Yêu cầu ngoài phạm vi được phản hồi ngắn gọn và không gọi công cụ nghiệp vụ.
+
+- LLM chỉ nhận các intent `general_chat`, `out_of_scope`, `provide_requirements`, `trip_planning`, `replanning`, `new_trip`, `save_trip`.
+- Thông tin chuyến đi được giữ trong `draft`; loại bỏ các khóa discovery cũ khỏi trạng thái sử dụng của chat. Không tự xóa lịch hoặc ràng buộc chuyến đi đã lưu.
+- Đủ thông tin hợp lệ thì tạo lịch; chỉnh sửa có kiểm tra ngày/địa điểm, quyền sở hữu và phiên bản. Chỉ lưu khi người dùng yêu cầu rõ ràng.
+- Tìm ứng viên, chấm điểm phù hợp và ORS vẫn là bước nội bộ của Trip Planner. API Search và Recommendation độc lập không bị xóa.
+- Demo chat chỉ hiển thị hội thoại và lịch trình; không đính kèm danh sách Search/Recommendation. Nên bắt đầu hội thoại mới khi chuyển từ phiên bản chat đa chức năng cũ.
+- Các kịch bản discovery cũ được giữ trong `tests/legacy_discovery_scenarios.py` để tham khảo, không thuộc bộ test phạm vi chatbot mới. Kiểm thử hiện hành: `tests/test_planner_only_chat.py` và các test lập lịch liên quan.
+
+## Kiểm thử và bảo vệ chatbot lập lịch (03/12/2026)
+
+- Xác định điểm cần sửa từ chính lịch hiện có; nhận tên không dấu và lỗi gõ gần đúng chỉ khi kết quả duy nhất. Nếu còn mơ hồ, trả các tên thật để chọn, không tự xóa.
+- Lưu thao tác đang chờ trong `pending_edit`; câu trả lời bổ sung ngày/tên tiếp tục thao tác đó. Ưu tiên thời gian mới thay thế thao tác xóa đang chờ.
+- Hỗ trợ xem lịch, hủy thao tác chờ và hoàn tác bản xem trước gần nhất. Hoàn tác tạo phiên bản mới và kiểm tra lại với catalog; lưu tối đa 5 phiên bản trước. Không tự hoàn tác lịch đã lưu ở backend.
+- Mỗi bản xem trước phải qua `output_validation.py` trước khi lưu; bản sửa lỗi không ghi đè lịch cũ. API lịch cũ vẫn có thể trả `status=partial` với danh sách điểm bắt buộc chưa xếp, không được coi là lịch hoàn thành.
+- Hội thoại có revision nội bộ để chặn lost update; mỗi hội thoại chỉ xử lý một lượt tại một thời điểm bằng khóa SQLite. Khóa có hạn 10 phút; cần timeout reverse proxy phù hợp.
+- Thêm `request_id` tùy chọn cho `POST /api/v1/chat`. Gửi lại cùng ID với đúng payload để lấy lại phản hồi trong 24 giờ; đổi payload phải dùng ID mới. Lỗi tạm thời không được cache. Demo tự gửi ID; frontend/backend chính cần truyền trường này khi tích hợp retry.
+- `CHAT_REQUESTS_PER_MINUTE` tùy chọn, mặc định 60 lượt/người/phút. Chống spam theo ID người dùng do backend tin cậy cung cấp; AI API phải đặt sau backend, không công khai khóa service cho trình duyệt.
+- Giới hạn 20 lượt gọi tool mỗi lượt chat, chặn thao tác ghi trùng hoàn toàn trong cùng lượt. Không tự retry thao tác ghi.
+
+Chạy regression từ thư mục gốc:
+
+```powershell
+python ai/scripts/audit_planner.py --phase final
+python ai/scripts/assess_llm_pipeline.py
+```
+
+Kiểm thử Gemini thật (có chi phí; tối đa 12 requests/lần):
+
+```powershell
+python ai/scripts/audit_planner_llm.py --phase after
+```
+
+Kết quả và giới hạn nghiệm thu: `evaluation/planner-audit/REPORT.md`. Không suy ra chất lượng LLM hoặc hiệu quả trên dữ liệu thật từ tỷ lệ PASS của test mock.
+
+## Guardrails chatbot lập lịch trình
+
+Luồng trước Gemini kết hợp rule, conversation state và BGE-M3 local đã hiệu chỉnh; trả ALLOW/BLOCK/DIRECT_RESPONSE/UNCERTAIN. Không hỗ trợ nghiệp vụ chi phí. Xem [cơ chế, calibration, số đo và cách chạy kiểm thử](app/guardrails/README.md).
+
+## Kiểm thử hội thoại V1
+
+Kiểm thử và tối ưu hội thoại **V1**: [bộ ca, nguyên nhân FAIL, kết quả trước/sau và giới hạn](evaluation/conversation-safety/README.md). Chế độ tư vấn/đề xuất/xác nhận/hủy dùng chung endpoint V1; không yêu cầu thay đổi frontend/backend.
+
+## Chatbot lập lịch V2 — thử nghiệm song song
+
+Trang /planner-v2, API POST /api/v2/planner/chat: intent theo mục tiêu nghiệp vụ, tư vấn/đề xuất tách thực thi, xác nhận có version, yêu cầu và snapshot lịch riêng. Không thay thế endpoint V1. Xem [thiết kế, cách thử, số đo và giới hạn](evaluation/planner-v2/README.md).

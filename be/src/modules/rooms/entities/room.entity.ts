@@ -16,8 +16,8 @@ export enum RoomOperationalStatus {
 }
 
 const decimalNumberTransformer: ValueTransformer = {
-  to: (value: number) => value,
-  from: (value: string) => Number(value),
+  to: (value: number | null) => value,
+  from: (value: string | null) => value === null ? null : Number(value),
 };
 
 @Entity({ name: 'rooms' })
@@ -39,6 +39,16 @@ export class RoomEntity {
 
   @Column({ name: 'max_occupancy', type: 'integer' })
   maxOccupancy: number;
+
+  @Column({
+    name: 'area_m2',
+    type: 'numeric',
+    precision: 8,
+    scale: 2,
+    nullable: true,
+    transformer: decimalNumberTransformer,
+  })
+  areaM2: number | null;
 
   @Column({
     name: 'price_per_night',

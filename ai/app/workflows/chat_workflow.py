@@ -1,49 +1,246 @@
 import re
+import sqlite3
+import logging
+from fastapi import HTTPException
+from pydantic import ValidationError
 from pydantic import Field
 from app.modules.trip_planner.schemas import ChatRequest
-from app.modules.semantic_search.schemas import PlaceSearchRequest
 from app.agents.intent_router import IntentRouter
 from app.agents.general_chat_agent import GeneralChatAgent
-from app.agents.travel_qa_agent import TravelQAAgent
-from app.agents.place_search_agent import PlaceSearchAgent
 from app.agents.trip_planner_agent import TripPlannerAgent
 from app.memory.conversation_store import ConversationStore
+from app.core.exceptions import Conflict,NotFound,PlanningInfeasible
 
 class UnifiedChatRequest(ChatRequest):
-    intent: str | None = Field(None,pattern=r"^(general_chat|travel_qa|place_search|trip_planning|replanning)$")
+    intent: str | None = Field(None,pattern=r"^(general_chat|out_of_scope|provide_requirements|travel_qa|place_search|recommendation|trip_planning|replanning|new_trip|save_trip|view_trip|cancel_action|restore_trip)$")
 
 class ChatWorkflow:
     def __init__(self,rec):self.rec=rec
     def run(self,body):
+        from app.memory.chat_execution import ChatExecution
+        from app.tools.llm_selection import selection_scope
+        try:
+            with selection_scope():return ChatExecution(self.rec.store).run(body,lambda:self._execute(body))
+        except Conflict:return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Yêu cầu trước đang xử lý hoặc dữ liệu đã thay đổi. Bạn đợi hoàn tất rồi mở lại lịch mới nhất nhé.'}
+        except (sqlite3.Error,OSError,TimeoutError,ConnectionError):return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa kết nối được dữ liệu lúc này. Bạn thử lại sau nhé; lịch đã lưu vẫn được giữ.'}
+
+    def _execute(self,body):
+        try:
+            from app.guardrails import for_service,Decision,safe_output
+            memory=ConversationStore(self.rec.store)
+            conversation=memory.get(body.conversation_id,body.user_id)
+            if type(self) is ChatWorkflow and conversation.get('chat_variant')=='planner_v2':
+                raise Conflict('Experimental conversations use the v2 endpoint')
+            state={**conversation,'has_trip':bool(body.draft_id or body.trip_id or conversation.get('draft_plan_id') or conversation.get('trip_id'))}
+            verdict=for_service(self.rec).decide(body.message,state)
+            from app.llm.telemetry import record
+            record({'kind':'guardrail','decision':verdict.decision.value,'latency_ms':verdict.latency_ms})
+            if verdict.decision in (Decision.BLOCK,Decision.DIRECT_RESPONSE):
+                # Do not feed rejected injection/control payloads back into future LLM context.
+                history_text='[Input rejected by safety validation]' if verdict.reason in ('security','invalid_input') else body.message
+                conversation['messages'].extend([{'role':'user','text':history_text},{'role':'assistant','text':verdict.response}])
+                memory.save(body.user_id,conversation)
+                output={'conversation_id':conversation['conversation_id'],'intent':'general_chat','status':'out_of_scope' if verdict.decision==Decision.BLOCK else 'answered','message':verdict.response,'result':{'answer':verdict.response}}
+            else:output=self._present(body,self._run(body))
+            answer=output.get('message') or (output.get('result') or {}).get('answer')
+            if answer is not None and not safe_output(answer):
+                fallback='Mình chưa thể trình bày kết quả này an toàn. Bạn thử diễn đạt lại yêu cầu nhé.'
+                output['message']=fallback
+                if isinstance(output.get('result'),dict):output['result']['answer']=fallback
+            output['guardrails']={'decision':verdict.decision.value,'latency_ms':round(verdict.latency_ms,3)}
+            return output
+        except NotFound:
+            return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Mình chưa tìm lại được cuộc trò chuyện hoặc lịch này. Bạn mở lại lịch, hoặc bắt đầu chuyến đi mới nhé.'}
+        except PlanningInfeasible:
+            return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Mình chưa xếp được lịch đáp ứng các điều kiện này. Bạn muốn đổi ngày, mở rộng khung giờ hay thay địa điểm bắt buộc? Lịch hiện tại vẫn được giữ nguyên.'}
+        except Conflict:
+            return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Lịch đã có thay đổi. Bạn mở lại bản mới nhất rồi mình chỉnh tiếp nhé.'}
+        except (ValueError,ValidationError):
+            return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Thông tin này chưa hợp lệ. Bạn kiểm tra lại ngày đi, số ngày hoặc khung giờ nhé.'}
+        except HTTPException as exc:
+            if exc.status_code in (401,403):raise
+            return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa xử lý được lúc này. Bạn thử gửi lại sau một chút nhé; lịch hiện tại vẫn được giữ nguyên.'}
+        except (TimeoutError,ConnectionError):
+            return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa kết nối được lúc này. Bạn thử lại sau một chút nhé; lịch hiện tại vẫn được giữ.'}
+        except (KeyError,TypeError,IndexError,RuntimeError) as exc:
+            logging.getLogger(__name__).warning('Chat tool/contract failure: %s',type(exc).__name__)
+            return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa xử lý được dữ liệu trả về lúc này. Bạn thử lại sau nhé; lịch đã lưu được giữ nguyên.'}
+
+    def _present(self,body,output):
+        # Presentation can change prose only, never the tool's places, ordering, times or persisted plan.
+        activities = [activity for day in (output.get('trip') or {}).get('days', []) for activity in day.get('activities', [])]
+        if activities and hasattr(self.rec.store, 'place_display_metadata'):
+            metadata = self.rec.store.place_display_metadata([activity.get('place_id') for activity in activities])
+            for activity in activities:
+                activity.update({k:v for k,v in metadata.get(activity.get('place_id'), {}).items() if v is not None})
+        result=output.get('result') or {}
+        result.pop('_source',None)
+        answer=output.get('message') or result.get('answer')
+        conversation=None
+        if output.get('conversation_id'):
+            memory=ConversationStore(self.rec.store)
+            try:conversation=memory.get(output['conversation_id'],body.user_id)
+            except NotFound:pass
+        omitted=(output.get('trip') or {}).get('last_edit',{}).get('omitted_optional_places',[])
+        if body.use_llm and not omitted:
+            from app.agents.response_agent import present
+            state=(conversation or {}).get('draft',{})
+            answer=present(body.message,output,state) or answer
+        from app.guardrails import safe_output
+        if answer and not safe_output(answer):
+            answer='Mình chưa thể trình bày kết quả này an toàn. Bạn thử diễn đạt lại yêu cầu nhé.'
+        if answer:
+            output['message']=answer
+            if isinstance(output.get('result'),dict):output['result']['answer']=answer
+            if conversation:
+                if len(conversation['messages'])>=2 and conversation['messages'][-1]['role']=='assistant' and conversation['messages'][-2]=={'role':'user','text':body.message}:
+                    conversation['messages'][-1]['text']=answer
+                else:
+                    # Early validation returns may not have appended this turn yet.
+                    conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':answer}])
+                memory.save(body.user_id,conversation)
+        return output
+
+    def _run(self,body):
         memory=ConversationStore(self.rec.store)
         conversation=memory.get(body.conversation_id,body.user_id)
+        if conversation.get('draft_plan_id'):
+            from app.database.repositories.trip_draft_repository import TripDraftRepository
+            active=TripDraftRepository(self.rec.store).get(conversation['draft_plan_id'],body.user_id)
+            # V1 reasons about the last valid plan, not uncommitted fields from a rejected edit.
+            preserve_owner_key='user_id' in conversation.get('draft',{})
+            conversation['draft']={k:v for k,v in active['request'].items() if k!='user_id' or preserve_owner_key}
+        for key in ('search_requirements','recommendation_requirements','discovery_preferences','recent_places'):
+            conversation.pop(key,None)
+        if conversation.get('active_task') in ('place_search','recommendation','travel_qa'):
+            conversation['active_task']=None
+            conversation['pending_fields']=[]
+        from app.modules.semantic_search.text_utils import folded
+        text=folded(body.message)
+        days=re.search(r'(?<!\w)(-?\d+)\s+(?:ngày|ngay)\b',body.message,re.I)
+        if days is None:days=re.search(r'\b(\d+)\s+ngay\b',text)
+        if days and not 1<=int(days[1])<=14:
+            return {'conversation_id':conversation['conversation_id'],'status':'needs_clarification','message':'Số ngày cần từ 1 đến 14. Bạn muốn đi mấy ngày nhé?'}
+        hours=re.search(r'\b(\d{1,2})\s*h\s*[-–—]\s*(\d{1,2})\s*h\b',body.message,re.I)
+        if hours and int(hours[1])>=int(hours[2]):
+            return {'conversation_id':conversation['conversation_id'],'status':'needs_clarification','message':'Khung giờ này qua đêm. Bạn chọn giờ bắt đầu và kết thúc trong cùng ngày giúp mình nhé?'}
+        if re.search(r'\b(?:api key|api_key|ors_api_key|gemini_api_key|mat khau|secret)\b',body.message.casefold()) or 'api key' in text:
+            return {'conversation_id':conversation['conversation_id'],'status':'answered','result':{'answer':'Mình không thể cung cấp khóa truy cập hoặc thông tin bí mật.'}}
         has_trip=bool(body.trip_id or body.draft_id or conversation.get("trip_id") or conversation.get('draft_plan_id'))
         intent=body.intent or IntentRouter().classify(body.message,has_trip)
-        if body.preview_only and body.use_llm and body.intent is None:
-            from app.agents.llm_intent import understand_intent
-            if GeneralChatAgent().run(body.message)['status']!='answered':
-                intent=understand_intent(body.message,has_trip,bool(conversation.get('draft')))
-        # A clarification reply (date/party/preferences) continues a planning draft; greetings remain general.
-        if body.intent is None and conversation.get("draft") and not has_trip and intent=="general_chat":
-            if re.search(r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4})\b",body.message) or GeneralChatAgent().run(body.message)["status"]=="needs_llm":intent="trip_planning"
-        if body.intent is None and body.preview_only and conversation.get('draft') and not has_trip:
-            if GeneralChatAgent().run(body.message)['status']!='answered':intent='trip_planning'
+        understanding=None
+        direct=GeneralChatAgent().run(body.message)
+        if conversation.get('draft') and re.fullmatch(r'\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}',body.message.strip()):
+            direct={'status':'needs_llm','answer':''}
+        pending=conversation.get('pending_fields',[])
+        from app.core.config import env
+        native_tools=body.use_llm and env('GEMINI_TOOL_CALLING','false').lower()=='true'
+        if re.search(r'\b(?:bat dau|tao)\s+(?:mot\s+)?chuyen di moi\b',text):
+            intent='new_trip'
+        elif not native_tools and re.fullmatch(r'(?:hay |giup toi )?luu (?:lai )?lich trinh(?: vua tao| nay| giup toi| cho toi)?',text):
+            intent='save_trip'
+        elif not native_tools and body.preview_only and pending and pending[0] in ('days','party_size') and body.message.strip().isdigit():
+            from app.agents.chat_understanding import Understanding
+            understanding=Understanding(intent='trip_planning',fields={pending[0]:int(body.message.strip())})
+            intent='trip_planning'
+        elif not native_tools and pending==['duration_focus'] and text in ('khong','khong co','khong uu tien','tu phan bo','mac dinh','tuy ban'):
+            from app.agents.chat_understanding import Understanding
+            understanding=Understanding(intent='trip_planning',fields={'duration_focus':[]})
+            intent='trip_planning'
+        elif not native_tools and direct['status']=='answered' and (not body.use_llm or direct.get('_source')=='calculator'):
+            intent='general_chat'
+        elif not body.use_llm and pending==['duration_focus']:
+            intent='trip_planning'
+        elif body.use_llm:
+            from app.agents.chat_understanding import understand
+            understanding=understand(body.message,conversation,has_trip)
+            intent=understanding.intent if native_tools else body.intent or understanding.intent
+            if intent=='replanning' and not any(getattr(understanding.fields,k) for k in ('add_text','remove_text','replacement_query')) and (understanding.fields.clear_fields or understanding.fields.resolved_constraints or any(getattr(understanding.fields,k) is not None for k in ('city','days','start_date','transport','daily_window','preferences','party_size','fill_day','max_daily_activity_minutes','activity_budget_mode','duration_focus','visit_duration_mode','meal_windows','meal_start_times'))):
+                intent='trip_planning'
+        elif body.intent is None and conversation.get('draft'):
+            from app.modules.semantic_search.text_utils import folded
+            text=folded(body.message)
+            if intent in ('general_chat','place_search','travel_qa') and not re.search(r'\b(?:tim|goi y|dia chi|mo cua)\b',text) and (re.search(r'\b(ngay|nguoi|gio|di bo|o to|xe dap|mac dinh|xac nhan|doi|chuyen|thich)\b',text) or re.search(r'\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2}',body.message)):intent='trip_planning'
+        if intent=='provide_requirements':intent='replanning' if has_trip and conversation.get('pending_edit') else 'trip_planning'
+        from app.modules.trip_planner.edit_references import readonly_edit_request
+        mode=understanding.interaction_mode if understanding else None
+        readonly=has_trip and (readonly_edit_request(body.message,include_proposals=mode!='confirm') or mode in ('consult','propose'))
+        if body.preview_only and has_trip:
+            from app.workflows.edit_proposal import handle
+            proposal=handle(self.rec,body,conversation,understanding.fields.model_dump(exclude_none=True) if understanding else {},readonly,mode)
+            if proposal:
+                proposal['conversation_id']=conversation['conversation_id']
+                conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':proposal['message']}])
+                memory.save(body.user_id,conversation)
+                return proposal
+        if readonly and understanding and understanding.answer and not re.search(r'\b(?:de xuat|thay)\b',text):
+            return {'conversation_id':conversation['conversation_id'],'intent':'view_trip','status':'answered','message':understanding.answer}
+        if readonly and intent in ('trip_planning','replanning','view_trip','general_chat'):intent='view_trip'
+        if not readonly and has_trip and intent in ('view_trip','general_chat','out_of_scope') and re.search(r'\b(?:bo|xoa)\s+(?:dia diem|diem|cho)\b',text):
+            # Explicit destructive verbs must not be interpreted as a read-only view;
+            # resolving the actual target and validation still precede every write.
+            intent='replanning'
+        if not body.use_llm and intent=='place_search' and re.match(r'^(?:toi|minh) thich\b',text):intent='trip_planning'
+        if intent in ('place_search','recommendation','travel_qa','out_of_scope'):
+            intent='general_chat'
+            if not understanding or not understanding.answer:
+                direct={'status':'answered','answer':'Mình tập trung tạo và chỉnh sửa lịch trình du lịch. Bạn muốn sắp xếp một chuyến đi đến đâu?'}
+        if intent=='new_trip':
+            fresh=memory.get(None,body.user_id);memory.save(body.user_id,fresh)
+            return {'conversation_id':fresh['conversation_id'],'status':'new_trip','trip':None,'message':'Mình bắt đầu chuyến đi mới nhé. Bạn muốn đến đâu?'}
+        if intent in ('cancel_action','view_trip','restore_trip'):
+            from app.database.repositories.trip_draft_repository import TripDraftRepository
+            conv=conversation
+            draft_id=body.draft_id or conv.get('draft_plan_id')
+            if intent=='cancel_action':
+                conv.pop('pending_edit',None)
+                conv.pop('edit_proposal',None)
+                answer='Mình đã hủy thao tác đang chờ; lịch trình được giữ nguyên.'
+                conv['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':answer}]);memory.save(body.user_id,conv)
+                return {'conversation_id':conv['conversation_id'],'status':'cancelled','message':answer}
+            if not draft_id:return {'conversation_id':conv['conversation_id'],'status':'needs_clarification','message':'Bạn chưa có bản lịch trình đang mở. Mình cùng tạo lịch trước nhé?'}
+            repo=TripDraftRepository(self.rec.store)
+            if intent=='view_trip':
+                from app.tools.tool_registry import ToolRegistry
+                draft=ToolRegistry(self.rec,body.user_id).execute('get_trip_details',{'trip_id':draft_id})
+            else: draft=repo.get(draft_id,body.user_id)
+            conv['draft_plan_id']=draft_id
+            conv['draft']={k:v for k,v in draft['request'].items() if k!='user_id'}
+            if intent=='restore_trip':
+                draft=repo.restore(draft_id,body.user_id,body.expected_version or draft['version'])
+                conv['draft']={k:v for k,v in draft['request'].items() if k!='user_id'}
+                conv.pop('pending_edit',None)
+            answer=('Mình đã khôi phục bản lịch trước lần chỉnh gần nhất.' if intent=='restore_trip' else 'Đây là lịch trình hiện tại. '+draft['result']['summary'])
+            if readonly:
+                answer=(understanding.answer if understanding and understanding.answer else 'Mình chưa áp dụng thay đổi nào. Bạn muốn mình phân tích thời gian hay đề xuất điểm thay thế cho phần nào của lịch?')
+            conv['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':answer}]);memory.save(body.user_id,conv)
+            return {'conversation_id':conv['conversation_id'],'intent':intent,'status':'preview_updated' if intent=='restore_trip' else 'preview_viewed','message':answer,'trip':draft['result']}
+        if intent=='save_trip':
+            from app.database.repositories.trip_draft_repository import TripDraftRepository
+            from app.database.repositories.demo_trip_repository import DemoTripRepository
+            draft_id=body.draft_id or conversation.get('draft_plan_id')
+            if not draft_id:return {'conversation_id':conversation['conversation_id'],'status':'needs_clarification','message':'Bạn chưa có lịch trình để lưu. Mình cùng tạo lịch trước nhé?'}
+            draft=TripDraftRepository(self.rec.store).get(draft_id,body.user_id)
+            if body.expected_version is not None and body.expected_version!=draft['version']:raise Conflict('stale draft')
+            known=conversation.get('saved_trip',{}) if conversation.get('saved_trip',{}).get('draft_id')==draft_id else {}
+            saved=DemoTripRepository(self.rec.store).save(user_id=body.user_id,draft_id=draft_id,expected_draft_version=draft['version'],name=draft['result']['city'],trip_id=known.get('id'),expected_version=known.get('version'))
+            metadata={k:saved[k] for k in ('id','name','version')}
+            conversation['saved_trip']={**metadata,'draft_id':draft_id};memory.save(body.user_id,conversation)
+            return {'conversation_id':conversation['conversation_id'],'status':'saved','message':'Mình đã lưu lịch trình cho bạn.','saved_trip_id':saved['id'],'saved_trip':metadata}
         if intent in ("trip_planning","replanning"):
+            conversation['active_task']='trip_planning'
             if body.preview_only:
                 from app.workflows.draft_planning_workflow import DraftPlanningWorkflow
                 memory.save(body.user_id,conversation)
                 body=body.model_copy(update={'conversation_id':conversation['conversation_id'],'intent':intent})
-                return {'intent':intent,**DraftPlanningWorkflow(self.rec).chat(body)}
+                return {'intent':intent,**DraftPlanningWorkflow(self.rec).chat(body,understanding=understanding)}
             fields=body.model_dump(exclude={"intent"})
             # Create the shared session before handing it to the planner workflow.
             memory.save(body.user_id,conversation)
             fields["conversation_id"]=conversation["conversation_id"]
-            result=TripPlannerAgent(self.rec).run(ChatRequest.model_validate(fields))
+            result=TripPlannerAgent(self.rec).run(ChatRequest.model_validate(fields),understanding=understanding)
             return {"intent":intent,**result}
-        if intent=="place_search":
-            result=PlaceSearchAgent(self.rec).search(PlaceSearchRequest(query=body.message[:2000]))
-        elif intent=="travel_qa":result=TravelQAAgent(self.rec).run(body.message[:2000])
-        else:result=GeneralChatAgent().run(body.message,body.use_llm)
-        conversation["messages"].extend([{"role":"user","text":body.message},{"role":"assistant","text":str(result.get("answer","Đã trả kết quả tìm kiếm"))}])
+        result={'status':'answered','answer':understanding.answer} if understanding and understanding.answer else direct
+        conversation["messages"].extend([{"role":"user","text":body.message},{"role":"assistant","text":str(result.get("answer","Bạn muốn lên lịch chuyến đi như thế nào?"))}])
         memory.save(body.user_id,conversation)
         return {"intent":intent,"conversation_id":conversation["conversation_id"],"result":result}

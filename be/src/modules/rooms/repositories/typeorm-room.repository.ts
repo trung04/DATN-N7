@@ -10,8 +10,14 @@ import {
 } from 'typeorm';
 import { RoomAmenityEntity } from '../entities/room-amenity.entity';
 import { RoomEntity, RoomOperationalStatus } from '../entities/room.entity';
-import { RoomNumberConflictException } from '../exceptions/room.exceptions';
+import {
+  RoomNotFoundException,
+  RoomNumberConflictException,
+  RoomTemplateChangedException,
+  RoomTypeConflictException,
+} from '../exceptions/room.exceptions';
 import type {
+  CreateRoomBatchData,
   CreateRoomData,
   FindRoomsOptions,
   RoomPage,
@@ -43,7 +49,12 @@ export class TypeOrmRoomRepository implements RoomRepository {
     const room = await this.roomRepository.findOneBy({ id });
     if (!room) return null;
     const amenityIds = await this.findAmenityIds([id]);
-    return { room, amenityIds: amenityIds.get(id) ?? [] };
+    const imageIds = await this.findPrimaryImageIds([id]);
+    return {
+      room,
+      amenityIds: amenityIds.get(id) ?? [],
+      roomImageId: imageIds.get(id) ?? null,
+    };
   }
 
   findByIds(ids: string[]): Promise<RoomEntity[]> {
@@ -62,21 +73,27 @@ export class TypeOrmRoomRepository implements RoomRepository {
   }
 
   async findPage(options: FindRoomsOptions): Promise<RoomPage> {
+    if (options.hotelIds?.length === 0) return { items: [], total: 0 };
     const query = this.roomRepository.createQueryBuilder('room');
+
+    if (options.hotelIds) {
+      query.andWhere('room.hotelId IN (:...hotelIds)', { hotelIds: options.hotelIds });
+    }
 
     if (options.search) {
       const escapedSearch = options.search.replace(/[\\%_]/g, '\\$&');
+      const hotelMatch = options.matchingHotelIds?.length ? ' OR room.hotelId IN (:...matchingHotelIds)' : '';
       query.andWhere(
-        "(room.roomNumber ILIKE :search ESCAPE '\\' OR room.roomType ILIKE :search ESCAPE '\\')",
-        { search: `%${escapedSearch}%` },
+        "(room.roomNumber ILIKE :search ESCAPE '\\' OR room.roomType ILIKE :search ESCAPE '\\'" + hotelMatch + ')',
+        { search: `%${escapedSearch}%`, matchingHotelIds: options.matchingHotelIds },
       );
     }
     if (options.hotelId) {
       query.andWhere('room.hotelId = :hotelId', { hotelId: options.hotelId });
     }
     if (options.roomType) {
-      query.andWhere('LOWER(room.roomType) = LOWER(:roomType)', {
-        roomType: options.roomType,
+      query.andWhere("lower(regexp_replace(btrim(room.roomType), '[[:space:]]+', ' ', 'g')) = lower(:roomType)", {
+        roomType: options.roomType.trim().replace(/\s+/g, ' '),
       });
     }
     if (options.operationalStatus) {
@@ -103,10 +120,14 @@ export class TypeOrmRoomRepository implements RoomRepository {
     const amenityIdsByRoom = await this.findAmenityIds(
       rooms.map((room) => room.id),
     );
+    const imageIdsByRoom = await this.findPrimaryImageIds(
+      rooms.map((room) => room.id),
+    );
     return {
       items: rooms.map((room) => ({
         room,
         amenityIds: amenityIdsByRoom.get(room.id) ?? [],
+        roomImageId: imageIdsByRoom.get(room.id) ?? null,
       })),
       total,
     };
@@ -126,6 +147,124 @@ export class TypeOrmRoomRepository implements RoomRepository {
     } catch (error) {
       this.rethrowRoomNumberConflict(error, data.hotelId, data.roomNumber);
     }
+  }
+
+  createBatch(data: CreateRoomBatchData, amenityIds: string[]): Promise<RoomWithAmenityIds[]> {
+    const { roomNumbers, guestPolicy, ...shared } = data;
+    return this.withBatchTransaction(shared.hotelId, roomNumbers, async (manager) => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext(lower($2)))', [
+        shared.hotelId, shared.roomType,
+      ]);
+      const [existing] = await manager.query<{ exists: boolean }[]>(
+        `SELECT EXISTS (
+           SELECT 1 FROM rooms WHERE hotel_id = $1 AND deleted_at IS NULL
+             AND lower(regexp_replace(btrim(room_type), '[[:space:]]+', ' ', 'g')) = lower($2)
+         ) AS "exists"`,
+        [shared.hotelId, shared.roomType],
+      );
+      if (existing?.exists) throw new RoomTypeConflictException(shared.roomType);
+      const rooms = await this.insertBatch(manager, shared, roomNumbers, amenityIds);
+      await manager.query(
+        `INSERT INTO room_guest_policies
+           (hotel_id, room_type, max_adults, max_children, adult_age_from, free_child_max_age, child_surcharge_per_night)
+         VALUES ($1, $2, $3, $4, $5, LEAST(11, $5::integer - 1), 0)
+         ON CONFLICT (hotel_id, lower(btrim(room_type))) DO UPDATE SET
+           room_type = EXCLUDED.room_type, max_adults = EXCLUDED.max_adults,
+           max_children = EXCLUDED.max_children, adult_age_from = EXCLUDED.adult_age_from,
+           free_child_max_age = EXCLUDED.free_child_max_age, child_surcharge_per_night = 0, updated_at = now()`,
+        [shared.hotelId, shared.roomType, shared.maxOccupancy, guestPolicy.maxChildren, guestPolicy.adultAgeFrom],
+      );
+      return rooms.map((room) => ({ room, amenityIds }));
+    });
+  }
+
+  copyBatch(
+    sourceRoomId: string,
+    hotelId: string,
+    expectedRoomType: string,
+    roomNumbers: string[],
+    operationalStatus: RoomOperationalStatus,
+  ): Promise<RoomWithAmenityIds[]> {
+    return this.withBatchTransaction(hotelId, roomNumbers, async (manager) => {
+      const source = await manager.getRepository(RoomEntity).findOne({
+        where: { id: sourceRoomId, hotelId },
+        lock: { mode: 'pessimistic_read' },
+      });
+      if (!source) throw new RoomNotFoundException(sourceRoomId);
+      const { maxOccupancy, areaM2, pricePerNight, currency, description, roomType } = source;
+      const sourceType = roomType.trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi-VN');
+      if (sourceType !== expectedRoomType.toLocaleLowerCase('vi-VN')) throw new RoomTemplateChangedException();
+      const links = await manager.getRepository(RoomAmenityEntity).findBy({ roomId: sourceRoomId });
+      const amenityIds = links.map(({ amenityId }) => amenityId);
+      const rooms = await this.insertBatch(manager, {
+        hotelId, maxOccupancy, areaM2, pricePerNight, currency, description, roomType, operationalStatus,
+      }, roomNumbers, amenityIds);
+
+      // Image ordering and unlinking use the same per-room advisory lock.
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`room-images:${sourceRoomId}`]);
+      const covers = await manager.query<{ roomId: string; id: string }[]>(
+        `WITH copied AS (
+           INSERT INTO room_images (id, room_id, image_id, image_order)
+           SELECT gen_random_uuid(), target.room_id, original.image_id, original.image_order
+           FROM room_images original CROSS JOIN unnest($2::uuid[]) AS target(room_id)
+           WHERE original.room_id = $1 AND original.deleted_at IS NULL
+           RETURNING room_id, id, image_order
+         )
+         SELECT DISTINCT ON (room_id) room_id AS "roomId", id FROM copied
+         ORDER BY room_id, image_order`,
+        [sourceRoomId, rooms.map(({ id }) => id)],
+      );
+      const coverByRoom = new Map(covers.map(({ roomId, id }) => [roomId, id]));
+      return rooms.map((room) => ({ room, amenityIds, roomImageId: coverByRoom.get(room.id) ?? null }));
+    });
+  }
+
+  private async insertBatch(
+    manager: EntityManager,
+    shared: Omit<CreateRoomData, 'roomNumber'>,
+    roomNumbers: string[],
+    amenityIds: string[],
+  ): Promise<RoomEntity[]> {
+    const repository = manager.getRepository(RoomEntity);
+    await this.assertBatchNumbersAvailable(repository, shared.hotelId, roomNumbers);
+    const rooms = await repository.save(repository.create(
+      [...roomNumbers].sort().map((roomNumber) => ({ ...shared, roomNumber })),
+    ));
+    if (amenityIds.length) {
+      await manager.getRepository(RoomAmenityEntity).insert(
+        rooms.flatMap(({ id: roomId }) => amenityIds.map((amenityId) => ({ roomId, amenityId }))),
+      );
+    }
+    return rooms;
+  }
+
+  private async withBatchTransaction(
+    hotelId: string,
+    roomNumbers: string[],
+    operation: (manager: EntityManager) => Promise<RoomWithAmenityIds[]>,
+  ): Promise<RoomWithAmenityIds[]> {
+    try {
+      return await this.dataSource.transaction(operation);
+    } catch (error) {
+      if (error instanceof QueryFailedError &&
+          (error.driverError as { constraint?: string }).constraint === 'UQ_rooms_hotel_room_number') {
+        await this.assertBatchNumbersAvailable(this.roomRepository, hotelId, roomNumbers);
+        throw new RoomNumberConflictException(hotelId, roomNumbers.join(', '));
+      }
+      throw error;
+    }
+  }
+
+  private async assertBatchNumbersAvailable(
+    repository: Repository<RoomEntity>,
+    hotelId: string,
+    roomNumbers: string[],
+  ): Promise<void> {
+    const used = await repository.find({
+      where: { hotelId, roomNumber: In(roomNumbers) },
+      select: { roomNumber: true },
+    });
+    if (used.length) throw new RoomNumberConflictException(hotelId, used.map((room) => room.roomNumber).join(', '));
   }
 
   async save(
@@ -176,6 +315,21 @@ export class TypeOrmRoomRepository implements RoomRepository {
       result.set(link.roomId, ids);
     }
     return result;
+  }
+
+  private async findPrimaryImageIds(
+    roomIds: string[],
+  ): Promise<Map<string, string>> {
+    if (roomIds.length === 0) return new Map();
+    const rows = (await this.dataSource.query(
+      `SELECT DISTINCT ON (room_id)
+         room_id AS "roomId", id AS "roomImageId"
+       FROM room_images
+       WHERE room_id = ANY($1::uuid[]) AND deleted_at IS NULL
+       ORDER BY room_id, image_order ASC, id ASC`,
+      [roomIds],
+    )) as Array<{ roomId: string; roomImageId: string }>;
+    return new Map(rows.map((row) => [row.roomId, row.roomImageId]));
   }
 
   private async replaceAmenities(

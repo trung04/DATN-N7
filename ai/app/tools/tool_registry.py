@@ -54,6 +54,10 @@ class ToolRegistry:
         self.save_authorized=save_authorized
 
     def execute(self,name,args):
+        from .llm_selection import check_selection
+        check_selection(name)
+        from app.llm.telemetry import tool_call
+        tool_call(name,args)
         name={'search_places':'semantic_search','recommend_places':'recommend'}.get(name,name)
         if name not in CONTRACTS:
             raise ValueError("Tool không được phép: "+name)

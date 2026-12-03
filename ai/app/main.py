@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from app.core.config import Settings
 from app.core.logging import configure_logging
 from app.core.exceptions import install_exception_handlers
-from app.database.sqlite import Store
+from app.database.factory import create_store
 from app.modules.recommendation.service import RecommendationService
 from app.modules.semantic_search.image_search import ClipEmbeddingService,ImageSearchService
 from app.api.router import router
@@ -18,7 +18,9 @@ def create_app(*,embedding=None,qdrant=None,db_path=None,ranking_config=None,cli
         configure_logging()
         settings=Settings.from_env()
         owned_qdrant=None
+        store=None
         try:
+            store=create_store(db_path)
             if embedding is None:
                 from app.modules.semantic_search.embedding_service import EmbeddingService
                 encoder=EmbeddingService()
@@ -34,10 +36,16 @@ def create_app(*,embedding=None,qdrant=None,db_path=None,ranking_config=None,cli
             application.state.image_search=ImageSearchService(clip_embedding or ClipEmbeddingService(),client)
             try:application.state.image_search.ensure_collection()
             except Exception:logger.warning("Image collection pending; image API will retry initialization",exc_info=True)
-            application.state.recommendation=RecommendationService(Store(db_path or settings.db_path),encoder,client,
+            application.state.recommendation=RecommendationService(store,encoder,client,
                 settings.recommendation_collection,settings.vector_name,ranking_config)
+            from app.guardrails import for_service,PROTOTYPE_HASH
+            guard=for_service(application.state.recommendation)
+            if guard.calibration.get('model')==encoder.model_name and guard.calibration.get('prototype_hash')==PROTOTYPE_HASH:
+                try:guard.warmup()
+                except Exception:logger.warning('Guardrail prototype warmup unavailable; uncertain requests remain eligible for LLM')
             yield
         finally:
+            if store is not None and hasattr(store,'close'):store.close()
             if owned_qdrant is not None:owned_qdrant.close()
     application=FastAPI(title="AI Embedding & Tourism Recommendation Service",version="2.0.0",lifespan=lifespan)
     application.include_router(router)

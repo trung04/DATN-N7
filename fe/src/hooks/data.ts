@@ -2,9 +2,95 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '@/services/api/client'
 import { isMock, repo } from '@/services'
 import { useSession } from '@/stores/session'
-import type { Booking, Payment, Refund, TravelPreference } from '@/types/domain'
+import type { Booking, Destination, MapPlaceQuery, Payment, PreferenceOptions, Refund, TravelPreference } from '@/types/domain'
+import type { PublicPlacePage, PublicPlaceQuery } from '@/services/api/client'
+import { loadMapPois } from '@/lib/mapbox-pois'
+
+async function mockPublicPlaces(query: PublicPlaceQuery): Promise<PublicPlacePage<Destination>> {
+  const catalog = await repo.publicData()
+  const search = query.search?.toLocaleLowerCase('vi')
+  const filtered = catalog.destinations.filter(place =>
+    (!search || [place.name, place.city, place.region, place.description, ...place.tags].join(' ').toLocaleLowerCase('vi').includes(search))
+    && (!query.city || place.city === query.city)
+    && (!query.categoryCode || place.category === query.categoryCode),
+  )
+  const sorted = [...filtered].sort((left, right) => query.sortBy === 'averageRating'
+    ? ((right.rating ?? 0) - (left.rating ?? 0))
+    : left.name.localeCompare(right.name, 'vi'))
+  const start = (query.page - 1) * query.limit
+  return { data: sorted.slice(start, start + query.limit), meta: { page: query.page, limit: query.limit, total: sorted.length } }
+}
 
 export const useCatalog = () => useQuery({ queryKey: ['catalog'], queryFn: repo.publicData })
+export function usePublicPlaces(query: PublicPlaceQuery) {
+  return useQuery({
+    queryKey: ['public-places', query],
+    queryFn: ({ signal }) => isMock ? mockPublicPlaces(query) : api.publicPlaces(query, signal),
+    placeholderData: previous => previous,
+  })
+}
+export function useExploreRecommendations(
+  input: { query?: string; city?: string; preferences?: string[]; categoryCode?: string; excludePlaceIds?: string[] },
+  enabled = true,
+) {
+  const userId = useSession(s => s.user?.id ?? 'guest')
+  return useQuery({
+    queryKey: ['explore-recommendations', userId, input],
+    queryFn: ({ signal }) => (isMock ? repo.exploreRecommendations(input) : api.exploreRecommendations(input, signal)),
+    enabled,
+    staleTime: 2 * 60 * 1000,
+    retry: 1,
+  })
+}
+export function usePublicPlaceOptions() {
+  return useQuery({
+    queryKey: ['public-place-options'],
+    queryFn: async ({ signal }) => {
+      if (!isMock) return api.publicPlaceOptions(signal)
+      const destinations = (await repo.publicData()).destinations
+      return {
+        cities: [...new Set(destinations.map(place => place.city).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'vi')),
+        categories: [...new Set(destinations.map(place => place.category).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'vi')).map(name => ({ code: name, name })),
+        topics: [...new Set(destinations.flatMap(place => place.tags).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'vi')).map(name => ({ code: name, name })),
+      }
+    },
+    staleTime: 5 * 60 * 1000,
+  })
+}
+export function usePublicPlace(placeId: string | undefined) {
+  return useQuery({
+    queryKey: ['public-place', placeId],
+    queryFn: async ({ signal }) => {
+      if (!placeId) return null
+      if (!isMock) return api.publicPlace(placeId, signal)
+      return (await repo.publicData()).destinations.find(place => place.id === placeId) ?? null
+    },
+    enabled: Boolean(placeId),
+  })
+}
+export function usePlaceReviews(placeId: string | undefined) {
+  return useQuery({
+    queryKey: ['place-reviews', placeId],
+    queryFn: async ({ signal }) => {
+      if (!placeId || isMock) return { total: 0, items: [] }
+      return api.placeReviews(placeId, signal)
+    },
+    enabled: Boolean(placeId) && !isMock,
+    staleTime: 5 * 60 * 1000,
+  })
+}
+export function useMapPois(query: MapPlaceQuery | null, mapboxToken: string | undefined) {
+  return useQuery({
+    queryKey: ['map-pois', query],
+    queryFn: ({ signal }) => {
+      if (!query || !mapboxToken) throw new Error('Map viewport and Mapbox token are required')
+      return loadMapPois(query, mapboxToken, signal, () => api.mapPlaces(query, signal))
+    },
+    enabled: !isMock && Boolean(query && mapboxToken),
+    placeholderData: previous => previous,
+    staleTime: 30_000,
+  })
+}
 export function useFavorites() {
   const user = useSession(s => s.user)
   return useQuery({
@@ -61,6 +147,26 @@ export function useMyPreference() {
     enabled: user?.role === 'tourist',
   })
 }
+export function usePreferenceOptions() {
+  const user = useSession(s => s.user)
+  return useQuery({
+    queryKey: ['preference-options'],
+    queryFn: async (): Promise<PreferenceOptions> => {
+      if (!isMock) return api.preferenceOptions()
+      const destinations = (await repo.publicData()).destinations
+      return {
+        categories: [...new Set(destinations.map(place => place.category).filter(Boolean))]
+          .sort((left, right) => left.localeCompare(right, 'vi'))
+          .map(name => ({ code: name, name })),
+        topics: [...new Set(destinations.flatMap(place => place.tags).filter(Boolean))]
+          .sort((left, right) => left.localeCompare(right, 'vi'))
+          .map(name => ({ code: name, name })),
+      }
+    },
+    enabled: user?.role === 'tourist',
+    staleTime: 5 * 60 * 1000,
+  })
+}
 export function usePartnerData() {
   const user = useSession(s => s.user)
   return useQuery({ queryKey: ['partner', user?.id], queryFn: () => repo.partnerData(user?.id ?? ''), enabled: user?.role === 'partner' })
@@ -101,7 +207,8 @@ export function useBooking(bookingId: string | undefined) {
     enabled: user?.role === 'tourist' && Boolean(bookingId),
     refetchInterval: query => {
       const result = query.state.data
-      return result?.booking.status === 'PENDING_PAYMENT' && result.payment?.status !== 'FAILED' && result.payment?.status !== 'EXPIRED' ? 5000 : false
+      if (result?.booking.status === 'PENDING_PAYMENT') return 5000
+      return !isMock && (result?.refund?.status === 'PENDING' || result?.refund?.status === 'PROCESSING') ? 10000 : false
     },
   })
 }

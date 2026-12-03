@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { migrationFiles } from './migration-files';
 
 @Module({
   imports: [
@@ -18,7 +19,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
           : false,
         autoLoadEntities: true,
         synchronize: false,
-        migrationsRun: false,
+        migrations: [migrationFiles],
+        migrationsRun: true,
         logging: false,
         poolSize: config.getOrThrow<number>('DATABASE_POOL_SIZE'),
         connectTimeoutMS: config.getOrThrow<number>(

@@ -15,11 +15,15 @@ export class RoomMapper {
       hotelId: room.hotelId,
       roomNumber: room.roomNumber,
       maxOccupancy: room.maxOccupancy,
+      areaM2: room.areaM2 ?? null,
       pricePerNight: room.pricePerNight,
       currency: room.currency,
       description: room.description,
       operationalStatus: room.operationalStatus,
       roomType: room.roomType,
+      imageUrl: result.roomImageId
+        ? `/api/v1/rooms/${room.id}/images/${result.roomImageId}/file`
+        : null,
       amenities: amenities.map((amenity) => ({
         id: amenity.id,
         code: amenity.code,

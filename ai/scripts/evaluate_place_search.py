@@ -39,7 +39,7 @@ def main():
     parser.add_argument('--dataset',default='ai/evaluation/datasets/place-search-v1')
     parser.add_argument('--base-url',default='http://127.0.0.1:9002')
     parser.add_argument('--output',required=True)
-    parser.add_argument('--method',choices=['hybrid','bge','bm25'],default='hybrid')
+    parser.add_argument('--method',choices=['hybrid','bge','bm25','minilm','hybrid_minilm'],default='hybrid')
     parser.add_argument('--ks',default='5,10,20')
     parser.add_argument('--repeats',type=int,default=3)
     parser.add_argument('--warmup',type=int,default=2)

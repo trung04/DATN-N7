@@ -26,6 +26,8 @@ class Settings:
 
     @classmethod
     def from_env(cls):
+        if env('GEMINI_TOOL_CALLING','false').lower() not in ('true','false'):
+            raise ValueError('GEMINI_TOOL_CALLING must be true or false')
         backend=env('TRIP_BACKEND_URL')
         if backend:
             from urllib.parse import urlsplit

@@ -4,6 +4,14 @@ class Conflict(ValueError):
 class NotFound(ValueError):
     pass
 
+class PlanningInfeasible(ValueError):
+    """Valid input whose mandatory visits cannot be scheduled; never a malformed date."""
+    pass
+
+class EditInfeasible(PlanningInfeasible,Conflict):
+    """Keep HTTP 409 edit compatibility, but distinguish infeasibility from stale versions."""
+    pass
+
 def install_exception_handlers(application):
     from fastapi.responses import JSONResponse
     async def not_found(request, exc):

@@ -26,7 +26,7 @@ class EngineCompletionTests(unittest.TestCase):
         # The benchmark is executable without search/model/provider dependencies.
         import importlib.util
         from pathlib import Path
-        path=Path('/app/scripts/benchmark_trip_planner.py')
+        path=Path(__file__).resolve().parents[1]/'scripts'/'benchmark_trip_planner.py'
         if not path.exists():self.skipTest('Mount scripts/ to run benchmark integration')
         spec=importlib.util.spec_from_file_location('benchmark',path);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         results=module.run()
@@ -116,9 +116,7 @@ class PreviewAPITests(unittest.TestCase):
         with patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=routing):
             second=self.client.post('/api/v1/chat',json={**body,'conversation_id':first.json()['conversation_id'],'message':'Ngày đi là 2026-12-10'})
             self.assertEqual(second.status_code,200,second.text)
-            self.assertEqual(second.json()['status'],'needs_clarification');self.assertIsNone(second.json()['trip'])
-            confirmed=self.client.post('/api/v1/chat',json={**body,'conversation_id':first.json()['conversation_id'],'message':'xác nhận'})
-            self.assertEqual(confirmed.status_code,200,confirmed.text);trip=confirmed.json()['trip']
+            self.assertEqual(second.json()['status'],'preview_created');trip=second.json()['trip']
             edited=self.client.post('/api/v1/chat',json={'user_id':'u','preview_only':True,'intent':'replanning',
                 'conversation_id':first.json()['conversation_id'],'draft_id':trip['trip_id'],'expected_version':1,
                 'message':'Ngày 1 bỏ Bãi biển A, thay bằng Cà phê C'})

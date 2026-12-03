@@ -13,7 +13,7 @@ import {
   Query,
   Res,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiCreatedResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../../authorization/decorators/public.decorator';
 import { Roles } from '../../authorization/decorators/roles.decorator';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
@@ -27,6 +27,7 @@ import {
   ApiUpdateOperation,
 } from '../../../common/openapi/api-crud.decorator';
 import { CreateRoomRequest } from '../dtos/requests/create-room.request';
+import { CopyRoomsRequest, CreateRoomsBatchRequest } from '../dtos/requests/create-rooms-batch.request';
 import {
   ListRoomGuestPoliciesRequest,
   RoomGuestPolicyResponse,
@@ -59,11 +60,48 @@ export class RoomsController {
     return RoomMapper.toResponse(room);
   }
 
+  @Post('batches')
+  @ApiOperation({ summary: 'Create the first rooms of a new room type' })
+  @ApiCreatedResponse({ type: RoomResponse, isArray: true })
+  async createBatch(
+    @CurrentUser() user: UserEntity,
+    @Body() input: CreateRoomsBatchRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<RoomResponse[]> {
+    const rooms = await this.roomsService.createBatch(input, user);
+    response.setHeader('Location', `/api/v1/rooms/${rooms[0].room.id}`);
+    return rooms.map(RoomMapper.toResponse);
+  }
+
+  @Post(':roomId/copies')
+  @ApiOperation({ summary: 'Add rooms using the configuration and gallery of a managed room' })
+  @ApiCreatedResponse({ type: RoomResponse, isArray: true })
+  async copyBatch(
+    @CurrentUser() user: UserEntity,
+    @Param('roomId', new ParseUUIDPipe({ version: '4' })) roomId: string,
+    @Body() input: CopyRoomsRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<RoomResponse[]> {
+    const rooms = await this.roomsService.copyBatch(roomId, input, user);
+    response.setHeader('Location', `/api/v1/rooms/${rooms[0].room.id}`);
+    return rooms.map(RoomMapper.toResponse);
+  }
+
   @Get()
   @Public()
   @ApiListOperation('List rooms', RoomListResponse)
   async findPage(@Query() query: ListRoomsRequest): Promise<RoomListResponse> {
     const page = await this.roomsService.findPage(query);
+    return RoomMapper.toListResponse(page, query.page, query.limit);
+  }
+
+  @Get('mine')
+  @ApiListOperation('List rooms managed by the current user', RoomListResponse)
+  async findManagedPage(
+    @CurrentUser() user: UserEntity,
+    @Query() query: ListRoomsRequest,
+  ): Promise<RoomListResponse> {
+    const page = await this.roomsService.findManagedPage(query, user);
     return RoomMapper.toListResponse(page, query.page, query.limit);
   }
 
@@ -84,7 +122,7 @@ export class RoomsController {
       maxChildren: policy.maxChildren,
       adultAgeFrom: policy.adultAgeFrom,
       freeChildMaxAge: policy.freeChildMaxAge,
-      childSurchargePerNight: policy.childSurchargePerNight,
+      childSurchargePerNight: 0,
       createdAt: policy.createdAt.toISOString(),
       updatedAt: policy.updatedAt.toISOString(),
     }));
@@ -104,7 +142,7 @@ export class RoomsController {
       maxChildren: policy.maxChildren,
       adultAgeFrom: policy.adultAgeFrom,
       freeChildMaxAge: policy.freeChildMaxAge,
-      childSurchargePerNight: policy.childSurchargePerNight,
+      childSurchargePerNight: 0,
       createdAt: policy.createdAt.toISOString(),
       updatedAt: policy.updatedAt.toISOString(),
     };

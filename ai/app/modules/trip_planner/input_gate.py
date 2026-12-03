@@ -1,44 +1,67 @@
-"""Collect and confirm chat constraints before any search/routing work."""
-import json
+"""Ask only missing constraints; automatically plan once valid."""
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from app.modules.semantic_search.text_utils import folded
+import re
 
 
-def check_inputs(message, draft, conversation):
-    text=folded(message).strip(' .!')
-    if text in ('dung mac dinh', 'su dung mac dinh'):
-        for key,value in {'party_size':1,'transport':'driving','daily_window':{'start':'09:00','end':'18:00'},
-                          'stops_per_day':3,'max_daily_activity_minutes':480}.items():
+def validated_followup(understanding,missing,fallback):
+    """Use a natural question only for genuinely missing slots, never unvalidated recaps."""
+    if not understanding or not understanding.answer:return fallback
+    if understanding.ask_fields and not set(understanding.ask_fields)<=set(missing):return fallback
+    questions=re.findall(r'[^.!?\n]+\?',understanding.answer)
+    if len(questions)!=1:return fallback
+    question=questions[0].strip()
+    # Collecting a slot needs no invented numeric recap or execution claim.
+    if re.search(r'\d|\b(?:da|dang)\s+(?:tao|lap|xep|tien hanh|bat dau)\b',folded(question)):return fallback
+    return question
+
+
+def check_inputs(message,draft,conversation):
+    conversation.pop('input_confirmation',None)
+    if draft.get('unresolved_constraints'):
+        conversation['pending_fields']=[]
+        suffix=' Lịch hiện tại vẫn được giữ nguyên.' if conversation.get('draft_plan_id') or conversation.get('trip_id') else ' Mình chưa tạo lịch trình khi điều kiện này còn chặn.'
+        return 'Mình chưa bảo đảm được yêu cầu: '+ '; '.join(draft['unresolved_constraints'][:3])+'. Bạn muốn bỏ điều kiện này hay giữ lại để điều chỉnh yêu cầu?'+suffix
+    if (draft.get('return_to_start') or draft.get('max_origin_minutes')) and not draft.get('start_location'):
+        conversation['pending_fields']=[]
+        return 'Bạn gửi vị trí chính xác của khách sạn để mình tính cả chặng đi và về nhé?'
+    if 'dung mac dinh' in folded(message):
+        for key,value in {'party_size':1,'transport':'driving','daily_window':{'start':'09:00','end':'18:00'}}.items():
             draft.setdefault(key,value)
-    labels={'city':'thành phố đến','start_date':'ngày khởi hành (dd/mm/yyyy)', 'days':'số ngày (1–14)',
-            'preferences':'sở thích/trải nghiệm muốn ưu tiên', 'party_size':'số người',
-            'transport':'phương tiện (ô tô, đi bộ hoặc xe đạp)', 'daily_window':'khung giờ đi chơi mỗi ngày (ví dụ: từ 9 đến 18 giờ)'}
-    missing=[key for key in labels if not draft.get(key)]
-    if missing:
-        conversation.pop('input_confirmation',None)
-        return 'Bạn bổ sung: '+ '; '.join(labels[key] for key in missing)+'. Có thể nhắn “dùng mặc định” cho số người, phương tiện và khung giờ; điểm đến, ngày đi, số ngày và sở thích vẫn cần bạn cung cấp.'
-    if str(draft['start_date']) < datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date().isoformat():
-        conversation.pop('input_confirmation',None)
-        return 'Ngày khởi hành đã qua. Bạn chọn ngày hôm nay hoặc một ngày trong tương lai nhé.'
-    # Defaults are disclosed before approval, never silently treated as user input.
-    draft.setdefault('stops_per_day',3)
-    draft.setdefault('max_daily_activity_minutes',480)
+    labels={'city':'điểm đến','start_date':'ngày khởi hành','days':'số ngày đi',
+            'preferences':'trải nghiệm bạn thích','party_size':'số người',
+            'transport':'phương tiện di chuyển','daily_window':'khung giờ đi chơi mỗi ngày'}
+    missing=[k for k in labels if not draft.get(k)]
+    conversation['pending_fields']=missing
+    if 'may bay' in folded(message) and not draft.get('transport'):
+        return 'Còn tại điểm đến, bạn muốn di chuyển bằng ô tô, đi bộ hay xe đạp?'
+    if missing:return 'Bạn cho mình biết thêm '+ ' và '.join(labels[k] for k in missing[:2])+' nhé?'
+    if str(draft['start_date'])<datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date().isoformat():
+        conversation['pending_fields']=['start_date']
+        return 'Ngày đi này đã qua rồi. Bạn muốn khởi hành ngày nào sắp tới?'
+    from .schemas import minutes
+    for meal,value in draft.get('meal_start_times',{}).items():
+        if not minutes(draft['daily_window']['start'])<=minutes(value)<minutes(draft['daily_window']['end']):
+            conversation['pending_fields']=['daily_window']
+            label='ăn trưa' if meal=='lunch' else 'ăn tối'
+            return f"Giờ {label} {value} nằm ngoài khung đi chơi {draft['daily_window']['start']}–{draft['daily_window']['end']}. Bạn muốn đổi giờ ăn hay mở rộng khung đi chơi?"
+    draft.setdefault('visit_duration_mode','adaptive')
+    if draft['visit_duration_mode']=='adaptive' and draft.get('duration_focus') is None:
+        if len(draft.get('preferences') or [])>1 and 'dung mac dinh' not in folded(message) and not conversation.get('duration_focus_asked'):
+            conversation['duration_focus_asked']=True
+            conversation['pending_fields']=['duration_focus']
+            return 'Bạn muốn dành nhiều thời gian hơn cho trải nghiệm nào, chẳng hạn '+', '.join(draft['preferences'][:3])+'? Nếu không ưu tiên riêng, mình sẽ tự phân bổ theo mức độ phù hợp với sở thích của bạn.'
+        draft['duration_focus']=[]
+    draft.setdefault('fill_day','stops_per_day' not in draft)
     draft.setdefault('breaks',[{'start':'12:00','end':'13:00'}])
+    draft.setdefault('meal_break_is_rest',False)
+    draft.setdefault('activity_budget_mode','explicit' if 'max_daily_activity_minutes' in draft else 'auto')
+    if draft['activity_budget_mode']=='auto':
+        start,end=minutes(draft['daily_window']['start']),minutes(draft['daily_window']['end'])
+        rest=sum(max(0,min(end,minutes(b['end']))-max(start,minutes(b['start']))) for b in draft['breaks'])
+        draft['max_daily_activity_minutes']=max(30,end-start-rest)
+    else:draft.setdefault('max_daily_activity_minutes',480)
     from .schemas import TripRequest
-    TripRequest.model_validate({**draft,'user_id':'input-validation'})
-    fingerprint=json.dumps(draft,sort_keys=True,ensure_ascii=False,default=str)
-    if text in ('xac nhan','dong y tao lich') and conversation.get('input_confirmation')==fingerprint:
-        conversation.pop('input_confirmation',None)
-        return None
-    conversation['input_confirmation']=fingerprint
-    mode={'driving':'ô tô','walking':'đi bộ','cycling':'xe đạp'}[draft['transport']]
-    window=draft['daily_window']
-    return (f"Xác nhận yêu cầu: {draft['city']}, {draft['days']} ngày từ {draft['start_date']}; "
-            f"{draft['party_size']} người; {mode}; sở thích: {', '.join(draft['preferences'])}. "
-            f"Mỗi ngày {window['start']}–{window['end']}, mục tiêu {draft['stops_per_day']} điểm, "
-            f"tối đa {draft['max_daily_activity_minutes']} phút hoạt động và di chuyển; "
-            'nghỉ theo khung giờ đã khai báo (mặc định 12:00–13:00). '
-            + ('Chưa có điểm xuất phát/nơi lưu trú: chỉ tính đường giữa các điểm tham quan. ' if not draft.get('start_location') else '')
-            + 'Chưa bảo đảm ngân sách vì dữ liệu giá chưa đầy đủ. '
-            'Bạn nhắn “xác nhận” để tạo lịch, hoặc sửa các thông tin trên.')
+    TripRequest.model_validate({**draft,'user_id':'validation'})
+    return None

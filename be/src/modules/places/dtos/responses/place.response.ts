@@ -99,3 +99,31 @@ export class PlaceListResponse {
     total: number;
   };
 }
+
+export class MapPlacePointResponse {
+  id: string;
+  name: string;
+  categoryCode: string | null;
+  categoryName: string | null;
+  latitude: number;
+  longitude: number;
+  address?: string | null;
+  city?: string | null;
+  description?: string | null;
+  averageRating?: number;
+  reviewCount?: number;
+  estimatedVisitDurationMinutes?: number | null;
+  primaryImageUrl?: string | null;
+  openingHours?: PlaceOpeningHoursResponse | null;
+  price?: PlacePriceResponse | null;
+}
+
+export class MapPlacesResponse {
+  data: MapPlacePointResponse[];
+  meta: {
+    returned: number;
+    limit: number;
+    truncated: boolean;
+    zoom: number;
+  };
+}

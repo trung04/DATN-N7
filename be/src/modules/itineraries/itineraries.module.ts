@@ -1,22 +1,35 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ActivityEntity } from '../activities/entities/activity.entity';
+import { PlaceEntity } from '../places/entities/place.entity';
+import { StopoverEntity } from '../stopovers/entities/stopover.entity';
 import { UsersModule } from '../users/users.module';
 import { ItinerariesController } from './controllers/itineraries.controller';
 import { ItineraryEntity } from './entities/itinerary.entity';
 import { ITINERARY_REPOSITORY } from './interfaces/itinerary.repository.interface';
 import { TypeOrmItineraryRepository } from './repositories/typeorm-itinerary.repository';
 import { ItinerariesService } from './services/itineraries.service';
+import { ItineraryPlanService } from './services/itinerary-plan.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([ItineraryEntity]), UsersModule],
+  imports: [
+    TypeOrmModule.forFeature([
+      ItineraryEntity,
+      StopoverEntity,
+      ActivityEntity,
+      PlaceEntity,
+    ]),
+    UsersModule,
+  ],
   controllers: [ItinerariesController],
   providers: [
     ItinerariesService,
+    ItineraryPlanService,
     {
       provide: ITINERARY_REPOSITORY,
       useClass: TypeOrmItineraryRepository,
     },
   ],
-  exports: [ItinerariesService],
+  exports: [ItinerariesService, ItineraryPlanService],
 })
 export class ItinerariesModule {}

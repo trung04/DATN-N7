@@ -5,7 +5,7 @@ import { App } from 'supertest/types';
 import { ProblemDetailsFilter } from '../src/common/filters/problem-details.filter';
 import { configureHttpApplication } from '../src/common/http/configure-http-application';
 import { BookingsController } from '../src/modules/bookings/controllers/bookings.controller';
-import { VnpayCallbacksController } from '../src/modules/bookings/controllers/vnpay-callbacks.controller';
+import { PayosWebhookController } from '../src/modules/bookings/controllers/payos-webhook.controller';
 import {
   BookingEntity,
   BookingStatus,
@@ -14,6 +14,7 @@ import {
   SettlementStatus,
 } from '../src/modules/bookings/entities/booking.entity';
 import {
+  BookingCheckoutNotReachedException,
   BookingNotFoundException,
   IdempotencyKeyReusedException,
 } from '../src/modules/bookings/exceptions/booking.exceptions';
@@ -85,10 +86,12 @@ describe('Bookings API (e2e)', () => {
     create: jest.fn(),
     findPageForActor: jest.fn(),
     findByIdForActor: jest.fn(),
+    previewCancellationForActor: jest.fn(),
+    cancelForActor: jest.fn(),
+    completeForHotelOwner: jest.fn(),
     updateForActor: jest.fn(),
-    createVnpayPaymentForActor: jest.fn(),
-    handleVnpayIpn: jest.fn(),
-    getVnpayReturn: jest.fn(),
+    createPayosPaymentForActor: jest.fn(),
+    handlePayosWebhook: jest.fn(),
     settle: jest.fn(),
     refund: jest.fn(),
   };
@@ -96,7 +99,7 @@ describe('Bookings API (e2e)', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     const moduleFixture: TestingModule = await Test.createTestingModule({
-      controllers: [BookingsController, VnpayCallbacksController],
+      controllers: [BookingsController, PayosWebhookController],
       providers: [{ provide: BookingsService, useValue: service }],
     }).compile();
 
@@ -123,6 +126,34 @@ describe('Bookings API (e2e)', () => {
     await app.close();
   });
 
+  it('returns the cancellation preview and accepts its version on confirmation', async () => {
+    const version = 'b'.repeat(64);
+    const preview = { version, currency: 'VND', policyName: 'Flexible', policyDescription: null, feeRate: 25,
+      paidAmount: 2_000_000, feeAmount: 500_000, refundAmount: 1_500_000, refundMethod: 'ORIGINAL_BANK_ACCOUNT' };
+    service.previewCancellationForActor.mockResolvedValue(preview);
+    service.cancelForActor.mockResolvedValue(entity({ bookingStatus: BookingStatus.CANCELLED }));
+
+    await request(app.getHttpServer()).get(`/api/v1/bookings/${bookingId}/cancellation-preview`)
+      .expect(200).expect('Cache-Control', 'no-store').expect(preview);
+    expect(service.previewCancellationForActor).toHaveBeenCalledWith(bookingId, { id: touristId, role: UserRole.TOURIST });
+    await request(app.getHttpServer()).post(`/api/v1/bookings/${bookingId}/cancel`).send({ previewVersion: version }).expect(201);
+    expect(service.cancelForActor).toHaveBeenCalledWith(bookingId, { id: touristId, role: UserRole.TOURIST }, version);
+    await request(app.getHttpServer()).post(`/api/v1/bookings/${bookingId}/cancel`).send({ previewVersion: 'invalid' }).expect(400);
+    await request(app.getHttpServer()).post(`/api/v1/bookings/${bookingId}/cancel`).expect(201);
+    expect(service.cancelForActor).toHaveBeenLastCalledWith(bookingId, { id: touristId, role: UserRole.TOURIST }, undefined);
+  });
+
+  it('returns a conflict when checkout has not been reached', async () => {
+    service.completeForHotelOwner.mockRejectedValueOnce(new BookingCheckoutNotReachedException());
+    await request(app.getHttpServer())
+      .put(`/api/v1/bookings/${bookingId}/complete`)
+      .expect(409)
+      .expect('Content-Type', /application\/problem\+json/)
+      .expect(({ body }) => {
+        expect(body.code).toBe('BOOKING_CHECKOUT_NOT_REACHED');
+      });
+  });
+
   it('creates a booking and returns its location', async () => {
     service.create.mockResolvedValue({ booking: entity(), replayed: false });
 
@@ -131,6 +162,7 @@ describe('Bookings API (e2e)', () => {
       .set('Idempotency-Key', idempotencyKey)
       .send({
         roomIds: [roomId],
+        cancellationPolicyVersion: 'a'.repeat(64),
         checkInDate: '2026-12-01',
         checkOutDate: '2026-12-03',
         adultCount: 2,
@@ -174,6 +206,7 @@ describe('Bookings API (e2e)', () => {
       .set('Idempotency-Key', idempotencyKey)
       .send({
         roomIds: [roomId],
+        cancellationPolicyVersion: 'a'.repeat(64),
         checkInDate: '2026-12-01',
         checkOutDate: '2026-12-03',
         adultCount: 2,
@@ -201,6 +234,7 @@ describe('Bookings API (e2e)', () => {
       .send({
         touristId: '99999999-9999-4999-8999-999999999999',
         roomIds: [roomId],
+        cancellationPolicyVersion: 'a'.repeat(64),
         checkInDate: '2026-12-01',
         checkOutDate: '2026-12-03',
         adultCount: 2,
@@ -221,6 +255,7 @@ describe('Bookings API (e2e)', () => {
       .set('Idempotency-Key', idempotencyKey)
       .send({
         roomIds: [roomId],
+        cancellationPolicyVersion: 'a'.repeat(64),
         checkInDate: '2026-12-01',
         checkOutDate: '2026-12-03',
         adultCount: 2,
@@ -258,33 +293,30 @@ describe('Bookings API (e2e)', () => {
       });
   });
 
-  it('creates a VNPAY Sandbox payment URL without choosing a method', async () => {
+  it('creates a payOS payment URL without choosing a method', async () => {
     const pendingBooking = entity({
       paymentMethod: null,
       paymentStatus: PaymentStatus.PAYMENT_PENDING,
       paymentCreatedAt: new Date('2026-11-04T01:00:00.000Z'),
       paymentExpiresAt: new Date('2026-11-04T01:15:00.000Z'),
     });
-    service.createVnpayPaymentForActor.mockResolvedValue({
-      booking: pendingBooking,
-      paymentUrl: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?signed=1',
+    service.createPayosPaymentForActor.mockResolvedValue({
+      bookingId,
+      expiresAt: pendingBooking.paymentExpiresAt?.toISOString(),
+      paymentUrl: 'https://pay.payos.vn/web/abcde123456789001',
     });
 
     await request(app.getHttpServer())
-      .put(`/api/v1/bookings/${bookingId}/payment/vnpay`)
+      .put(`/api/v1/bookings/${bookingId}/payment/payos`)
       .send({ locale: 'vn' })
       .expect(200)
       .expect(({ body }) => {
         expect(body.bookingId).toBe(bookingId);
-        expect(body.paymentMethod).toBeNull();
-        expect(body.paymentStatus).toBe(PaymentStatus.PAYMENT_PENDING);
-        expect(body.paymentUrl).toContain('sandbox.vnpayment.vn');
+        expect(body.paymentUrl).toContain('pay.payos.vn');
       });
 
-    expect(service.createVnpayPaymentForActor).toHaveBeenCalledWith(
+    expect(service.createPayosPaymentForActor).toHaveBeenCalledWith(
       bookingId,
-      expect.objectContaining({ locale: 'vn' }),
-      expect.any(String),
       expect.objectContaining({ id: touristId }),
     );
   });
@@ -296,19 +328,18 @@ describe('Bookings API (e2e)', () => {
       .expect(404);
   });
 
-  it('exposes the VNPAY IPN response contract', async () => {
-    service.handleVnpayIpn.mockResolvedValue({
-      RspCode: '00',
-      Message: 'Confirm Success',
-    });
-
+  it('acknowledges a payOS webhook through the POST route', async () => {
+    service.handlePayosWebhook.mockResolvedValue(undefined);
+    const payload = { code: '00', data: { orderCode: 123 }, signature: 'sample' };
     await request(app.getHttpServer())
-      .get('/api/v1/payments/vnpay/ipn?vnp_TxnRef=ABC')
+      .post('/api/v1/payments/payos/webhook')
+      .send(payload)
       .expect(200)
-      .expect({ RspCode: '00', Message: 'Confirm Success' });
+      .expect({ success: true });
+    expect(service.handlePayosWebhook).toHaveBeenCalledWith(payload);
   });
 
-  it('does not expose manual payment completion after VNPAY integration', async () => {
+  it('does not expose manual payment completion after payOS integration', async () => {
     await request(app.getHttpServer())
       .put(`/api/v1/bookings/${bookingId}/payment/complete`)
       .send({ paymentTransactionId: 'FORGED' })

@@ -36,17 +36,27 @@ export class UpsertRoomGuestPolicyRequest {
   @Max(100)
   maxChildren: number;
 
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(2)
+  @Max(18)
+  adultAgeFrom?: number;
+
+  /** Accepted for older clients. Guest policies no longer charge a child surcharge. */
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(0)
   @Max(11)
-  freeChildMaxAge: number;
+  freeChildMaxAge?: number;
 
+  @IsOptional()
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(9_999_999_999.99)
-  childSurchargePerNight: number;
+  childSurchargePerNight?: number;
 }
 
 export class ListRoomGuestPoliciesRequest {

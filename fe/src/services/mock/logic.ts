@@ -1,11 +1,31 @@
-import type { AdminUser, AdminUserPage, AdminUserQuery, AppData, Booking, BookingInput, CreateAdminUserInput, Itinerary, Payment, PlannerInput, PlannerResult, RoomType, Stopover, TravelActivity, TravelPreference, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
+import type { CancellationPreview } from '@/types/domain'
+import type { AdminUser, AdminUserPage, AdminUserQuery, AppData, Booking, BookingInput, CreateAdminUserInput, Itinerary, Payment, PlannerInput, PlannerResult, RoomType, SaveItineraryPlanInput, Stopover, TravelActivity, TravelChatInput, TravelChatResponse, TravelPreferenceInput, TravelRecommendation, TwoFactorRecoveryCodes, TwoFactorSetup, TwoFactorVerification, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
 import { assert } from '@/lib/errors'
 import { addDay, nights, overlap, stayDays, todayPlus, uid } from '@/lib/utils'
 import { DEMO_PASSWORD } from './seed'
 import { cancellationQuote } from '@/lib/booking'
+import { roomGuestLimits } from '@/lib/room-occupancy'
 import { commit, readData } from './store'
 
 const activeHold = (b: Booking) => b.status === 'PENDING_PAYMENT' && Date.parse(b.holdExpiresAt) > Date.now()
+
+function mockCancellationPreview(booking: Booking | undefined): CancellationPreview {
+  assert(booking?.status === 'CONFIRMED' || booking?.status === 'PENDING_PAYMENT', 'BOOKING_ACTION_NOT_ALLOWED', 'Đơn đặt phòng hiện không thể hủy.', 409)
+  const unpaid = booking.status === 'PENDING_PAYMENT'
+  const quote = unpaid ? { allowed: true, fee: 0, refund: 0 } : cancellationQuote(booking)
+  assert(quote.allowed, 'BOOKING_CANCELLATION_NOT_ALLOWED', 'Đã đến giờ nhận phòng; không thể hủy trực tuyến.', 409)
+  return {
+    version: JSON.stringify([booking.id, booking.status, quote.fee, quote.refund]),
+    currency: 'VND',
+    policyName: unpaid ? 'Hủy trước khi thanh toán' : 'Chính sách hủy của đơn',
+    policyDescription: unpaid ? 'Đơn chưa thanh toán được hủy miễn phí.' : booking.policySnapshot,
+    feeRate: quote.fee > 0 ? booking.policyTermsSnapshot.lateFeeRate * 100 : 0,
+    paidAmount: unpaid ? 0 : booking.total,
+    feeAmount: quote.fee,
+    refundAmount: quote.refund,
+    refundMethod: quote.refund > 0 ? 'TO_BE_CONFIRMED' : null,
+  }
+}
 const roomsBookedIn = (booking: Booking, roomId: string) => booking.roomIds
   ? booking.roomIds.filter(id => id === roomId).length
   : booking.roomId === roomId ? booking.rooms : 0
@@ -150,6 +170,11 @@ export const mock = {
     assert(valid, 'LOGIN', 'Mật khẩu không chính xác.', 401)
     return user
   },
+  verifyTwoFactor: async (_code: string): Promise<TwoFactorVerification> => { throw new Error('2FA cần backend API.') },
+  setupTwoFactor: async (): Promise<TwoFactorSetup> => { throw new Error('2FA cần backend API.') },
+  confirmTwoFactor: async (_code: string): Promise<TwoFactorRecoveryCodes> => { throw new Error('2FA cần backend API.') },
+  regenerateTwoFactorRecoveryCodes: async (_code: string): Promise<TwoFactorRecoveryCodes> => { throw new Error('2FA cần backend API.') },
+  disableTwoFactor: async (_code: string): Promise<void> => { throw new Error('2FA cần backend API.') },
   logout: async (): Promise<void> => undefined,
   register: async (name: string, usernameOrEmail: string, emailOrPassword: string, maybePassword?: string) => {
     const email = maybePassword === undefined ? usernameOrEmail : emailOrPassword
@@ -168,8 +193,8 @@ export const mock = {
     const email = maybeOtp === undefined ? pending.email : emailOrOtp
     const otp = maybeOtp ?? emailOrOtp
     assert(pending.email.toLowerCase() === email.toLowerCase(), 'OTP', 'Email khÃ´ng khá»›p yÃªu cáº§u xÃ¡c minh.')
-    assert(pending.expiresAt > Date.now(), 'OTP_EXPIRED', 'Mã demo đã hết hạn. Vui lòng đăng ký lại.')
-    assert(otp === '123456', 'OTP', 'Mã OTP demo không đúng.')
+    assert(pending.expiresAt > Date.now(), 'OTP_EXPIRED', 'Mã OTP đã hết hạn. Vui lòng đăng ký lại.')
+    assert(otp === '123456', 'OTP', 'Mã OTP không đúng.')
     const user = commit(data => {
       assert(!data.users.some(u => u.email.toLowerCase() === pending.email.toLowerCase()), 'DUPLICATE', 'Email đã được sử dụng.', 409)
       const now = new Date().toISOString()
@@ -195,11 +220,11 @@ export const mock = {
     return { demoOtp: '123456' }
   },
   resetPassword: async (email: string, password: string, otp: string) => {
-    assert(otp === '123456', 'OTP', 'Mã OTP demo không đúng.')
+    assert(otp === '123456', 'OTP', 'Mã OTP không đúng.')
     const raw = sessionStorage.getItem('smarttravel.reset')
     assert(raw, 'OTP', 'Vui lòng yêu cầu mã đặt lại mật khẩu.')
     const pending = JSON.parse(raw) as { email: string; expiresAt: number }
-    assert(pending.email === email && pending.expiresAt > Date.now(), 'OTP_EXPIRED', 'Mã demo đã hết hạn.')
+    assert(pending.email === email && pending.expiresAt > Date.now(), 'OTP_EXPIRED', 'Mã OTP đã hết hạn.')
     const passwordHash = await hash(password)
     commit(data => { const user = data.users.find(u => u.email === email); assert(user, 'USER', 'Không tìm thấy tài khoản.'); user.passwordHash = passwordHash })
     sessionStorage.removeItem('smarttravel.reset')
@@ -210,6 +235,7 @@ export const mock = {
     user.phone = values.phone ?? undefined
     user.dateOfBirth = values.dateOfBirth
     user.gender = values.gender
+    user.bio = values.bio
     if (user.adminMetadata) user.adminMetadata = { ...user.adminMetadata, displayName: values.name, phoneNumber: values.phone ?? null, dateOfBirth: values.dateOfBirth ?? null, gender: values.gender ?? null, updatedAt: new Date().toISOString() }
     return user
   }),
@@ -220,9 +246,18 @@ export const mock = {
     assert(valid, 'PASSWORD', 'Mật khẩu xác thực không đúng.', 401)
     return commit(data => { const record = data.users.find(u => u.id === userId); assert(record, 'USER', 'Không tìm thấy tài khoản.'); record.deletionRequestedAt = new Date().toISOString(); return record })
   },
-  savePreference: async (userId: string, pref: Omit<TravelPreference, 'userId'>) => commit(data => {
+  savePreference: async (userId: string, pref: TravelPreferenceInput) => commit(data => {
     data.preferences = data.preferences.filter(p => p.userId !== userId)
-    const next = { ...pref, userId }; data.preferences.push(next); return next
+    const next = {
+      userId,
+      categories: pref.categoryCodes.map(code => ({ code, name: code })),
+      topics: pref.topicCodes.map(code => ({ code, name: code })),
+      budget: pref.budget,
+      style: pref.style,
+      transport: pref.transport,
+      destinations: pref.destinations,
+    }
+    data.preferences.push(next); return next
   }),
   clearPreference: async (userId: string) => commit(data => { data.preferences = data.preferences.filter(p => p.userId !== userId) }),
   toggleFavorite: async (userId: string, id: string) => commit(data => {
@@ -230,14 +265,15 @@ export const mock = {
     data.favorites[userId] = list.includes(id) ? list.filter(x => x !== id) : [...list, id]
     return data.favorites[userId]
   }),
-  recommend: async (query: string, userId?: string) => {
+  recommend: async (query: string, options?: { userId?: string; usePreferences?: boolean }): Promise<TravelRecommendation[]> => {
     const data = readData()
-    const pref = data.preferences.find(p => p.userId === userId)
-    const terms = (query + ' ' + (pref?.interests.join(' ') ?? '')).toLowerCase().split(/\s+/).filter(x => x.length > 2)
+    const pref = options?.usePreferences ? data.preferences.find(p => p.userId === options.userId) : undefined
+    const preferenceTerms = pref ? [...pref.categories, ...pref.topics].map(item => item.name).join(' ') : ''
+    const terms = (query + ' ' + preferenceTerms).toLowerCase().split(/\s+/).filter(x => x.length > 2)
     const items = [
-      ...data.destinations.map(x => ({ id: x.id, type: 'destination' as const, name: x.name, city: x.city, price: x.price, tags: x.tags, description: x.description })),
-      ...data.hotels.map(x => ({ id: x.id, type: 'hotel' as const, name: x.name, city: x.city, price: data.rooms.find(r => r.hotelId === x.id)?.basePrice ?? 0, tags: x.amenities, description: x.description })),
-      ...data.restaurants.map(x => ({ id: x.id, type: 'restaurant' as const, name: x.name, city: x.city, price: x.price, tags: [x.cuisine], description: x.description })),
+      ...data.destinations.map(x => ({ id: x.id, type: 'destination' as const, name: x.name, city: x.city, address: x.region || x.city, category: x.category, lat: x.lat ?? null, lng: x.lng ?? null, rating: x.rating ?? 4.6, reviewCount: x.reviewCount ?? 120, image: x.image ?? null, price: x.price, tags: x.tags, description: x.description })),
+      ...data.hotels.map(x => ({ id: x.id, type: 'hotel' as const, name: x.name, city: x.city, address: x.address, category: `Khách sạn ${x.stars} sao`, lat: x.lat ?? null, lng: x.lng ?? null, rating: x.rating ?? x.stars, reviewCount: 85, image: x.image ?? null, price: data.rooms.find(r => r.hotelId === x.id)?.basePrice ?? 0, tags: x.amenities, description: x.description })),
+      ...data.restaurants.map(x => ({ id: x.id, type: 'restaurant' as const, name: x.name, city: x.city, address: x.area || x.city, category: x.cuisine || 'Nhà hàng', lat: null, lng: null, rating: x.rating ?? 4.5, reviewCount: 64, image: x.image ?? null, price: x.price, tags: [x.cuisine], description: x.description })),
     ]
     return items.map(item => {
       const searchable = (item.name + ' ' + item.city + ' ' + item.tags.join(' ')).toLowerCase()
@@ -245,13 +281,44 @@ export const mock = {
       return { ...item, score: matches.length, reason: matches.length ? 'Phù hợp: ' + matches.slice(0, 3).join(', ') : 'Có trong danh mục du lịch của hệ thống' }
     }).sort((a, b) => b.score - a.score).slice(0, 12)
   },
+  exploreChat: async (input: { message: string; conversationId?: string; preferences?: string[] }): Promise<TravelChatResponse> => {
+    const query = [input.message, ...(input.preferences ?? [])].join(' ')
+    const pois = await mock.recommend(query)
+    return { conversationId: input.conversationId ?? uid('conversation'), intent: 'recommendation', status: 'answered', message: `Mình tìm được ${pois.length} địa điểm phù hợp trong dữ liệu demo.`, messageSource: 'template', degraded: false, result: { type: 'recommendation', pois } }
+  },
+  exploreRecommendations: async (input?: { query?: string; city?: string; preferences?: string[] }): Promise<{ items: TravelRecommendation[]; personalized: boolean; source?: 'ai' | 'rating_fallback' }> => {
+    const query = [input?.query, input?.city, ...(input?.preferences ?? [])].filter(Boolean).join(' ') || 'Địa điểm du lịch nổi bật'
+    const items = await mock.recommend(query)
+    return { items, personalized: false }
+  },
+  chat: async (input: TravelChatInput): Promise<TravelChatResponse> => {
+    if (input.intent === 'recommendation') {
+      const query = [input.message, ...(input.preferences ?? [])].join(' ')
+      const pois = await mock.recommend(query, { usePreferences: input.usePreferences && !input.preferences })
+      return { conversationId: uid('conversation'), intent: input.intent, status: 'answered', message: `Mình tìm được ${pois.length} gợi ý trong dữ liệu demo phù hợp với yêu cầu của bạn.`, messageSource: 'template', degraded: false, result: { type: 'recommendation', pois } }
+    }
+    const effectivePlanner: PlannerInput | undefined = input.planner ?? (input.currentDraft ? {
+      city: input.currentDraft.city,
+      startDate: input.currentDraft.startDate,
+      endDate: input.currentDraft.endDate,
+      adults: input.currentDraft.adults,
+      children: input.currentDraft.children,
+      budget: input.currentDraft.budget ?? 5000000,
+      interests: input.currentDraft.interests ?? [],
+      style: 'Cân bằng',
+      note: [input.currentDraft.note, input.message].filter(Boolean).join('. '),
+    } : undefined)
+    assert(effectivePlanner, 'INPUT', 'Cần thông tin chuyến đi để lập lịch trình.')
+    const result = await mock.plan(effectivePlanner)
+    return { conversationId: input.conversationId ?? uid('conversation'), intent: input.intent, status: input.draftId ? 'preview_updated' : 'preview_created', message: `Mình đã cập nhật bản nháp ${result.trip.name}. Lịch này chưa được lưu.`, messageSource: 'template', degraded: false, result: { type: 'trip_preview', preview: { ...result, draftId: input.draftId ?? result.trip.id, draftVersion: (input.expectedVersion ?? 0) + 1 } } }
+  },
   plan: async (input: PlannerInput): Promise<PlannerResult> => {
     assert(input.city.trim(), 'CITY', 'Vui lòng chọn điểm đến.')
     assert(input.startDate >= todayPlus(0), 'DATE', 'Ngày bắt đầu không được ở quá khứ.')
     assert(input.startDate <= input.endDate, 'DATE', 'Ngày kết thúc không hợp lệ.')
     assert(input.adults >= 1 && input.children >= 0 && input.budget > 0, 'INPUT', 'Kiểm tra số khách và ngân sách.')
     const days = nights(input.startDate, input.endDate) + 1
-    assert(days > 0 && days <= 10, 'DATE', 'Chuyến đi demo hỗ trợ từ 1 đến 10 ngày.')
+    assert(days > 0 && days <= 10, 'DATE', 'Chuyến đi hỗ trợ từ 1 đến 10 ngày.')
     const data = readData()
     const places = data.destinations.filter(d => d.city.toLowerCase().includes(input.city.toLowerCase()))
     assert(places.length, 'EMPTY', 'Chưa có dữ liệu địa điểm cho điểm đến này.')
@@ -294,16 +361,45 @@ export const mock = {
         remainingActivityBudget -= place.price * guests
       }
     }
-    assert(stops.length > 0, 'OPEN_HOURS', 'Không có địa điểm mở cửa trong khung giờ lịch trình demo.')
+    assert(stops.length > 0, 'OPEN_HOURS', 'Không có địa điểm mở cửa trong khung giờ lịch trình.')
     const costBreakdown = { lodging: lodgingCost, food: foodCost, activities: activityCost }
     const totalCost = costBreakdown.lodging + costBreakdown.food + costBreakdown.activities
-    return { trip, stops, activities, totalCost, costBreakdown, reasons, input, explanation: 'Lịch demo chọn địa điểm trong danh mục theo sở thích, ngân sách, giờ mở cửa và nhịp độ đã chọn. Khoảng nghỉ giữa các hoạt động chưa tính thời gian di chuyển. Lưu trú tạm tính 1.200.000 đ/đêm và ăn uống 250.000 đ/người/ngày.' }
+    return { trip, stops, activities, totalCost, costBreakdown, reasons, input, explanation: 'Lịch gợi ý chọn địa điểm trong danh mục theo sở thích, ngân sách, giờ mở cửa và nhịp độ đã chọn. Khoảng nghỉ giữa các hoạt động chưa tính thời gian di chuyển. Lưu trú tạm tính 1.200.000 đ/đêm và ăn uống 250.000 đ/người/ngày.' }
   },
   savePlannedTrip: async (userId: string, result: PlannerResult) => commit(data => {
     const trip = { ...result.trip, userId, status: 'SAVED' as const }
     assert(!data.trips.some(t => t.id === trip.id), 'DUPLICATE', 'Lịch trình đã được lưu.')
-    data.trips.push(trip); data.stops.push(...result.stops); data.activities.push(...result.activities)
+    data.trips.push(trip); data.stops.push(...result.stops)
+    data.activities.push(...result.activities.map(activity => ({ ...activity, cost: activity.cost ?? 0 })))
     return trip
+  }),
+  saveItineraryPlan: async (userId: string, input: SaveItineraryPlanInput): Promise<Itinerary> => commit(data => {
+    assert(input.trip.startDate <= input.trip.endDate, 'DATE', 'Ngày kết thúc phải sau ngày bắt đầu.')
+    const existing = input.trip.id ? data.trips.find(t => t.id === input.trip.id) : undefined
+    const tripId = existing ? existing.id : uid('trip')
+    if (existing) {
+      assert(existing.userId === userId, 'FORBIDDEN', 'Không có quyền sửa chuyến đi.', 403)
+      const oldStopIds = new Set(data.stops.filter(s => s.tripId === tripId).map(s => s.id))
+      data.activities = data.activities.filter(a => !oldStopIds.has(a.stopId))
+      data.stops = data.stops.filter(s => s.tripId !== tripId)
+      Object.assign(existing, { ...input.trip, id: tripId, userId, status: 'SAVED' as const, updatedAt: new Date().toISOString() })
+    } else {
+      data.trips.push({ ...input.trip, id: tripId, userId, status: 'SAVED' as const, updatedAt: new Date().toISOString() })
+    }
+    const sortedStops = [...input.stops].sort((a, b) => a.start.localeCompare(b.start))
+    const stopIdMap = new Map<string, string>()
+    sortedStops.forEach((stop, index) => {
+      const nextStopId = uid('stop')
+      stopIdMap.set(stop.id, nextStopId)
+      data.stops.push({ ...stop, id: nextStopId, tripId, order: index + 1 })
+    })
+    input.activities.forEach(activity => {
+      const mappedStopId = stopIdMap.get(activity.stopId)
+      if (mappedStopId) {
+        data.activities.push({ ...activity, id: uid('activity'), stopId: mappedStopId, cost: activity.cost ?? 0 })
+      }
+    })
+    return data.trips.find(t => t.id === tripId)!
   }),
   saveTrip: async (userId: string, values: Itinerary) => commit(data => {
     assert(values.startDate <= values.endDate, 'DATE', 'Ngày kết thúc phải sau ngày bắt đầu.')
@@ -366,9 +462,17 @@ export const mock = {
       const allocations = values.roomGuests
       assert(allocations.length === rooms.length && allocations.every((allocation, index) => allocation.roomId === selectedIds[index]), 'GUESTS', 'Cần phân bổ khách cho từng phòng.')
       assert(allocations.reduce((sum, allocation) => sum + allocation.adultCount, 0) === values.adults && allocations.reduce((sum, allocation) => sum + allocation.childAges.length, 0) === values.children, 'GUESTS', 'Tổng khách chưa khớp với phân bổ theo phòng.')
-      assert(rooms.every((room, index) => { const allocation = allocations[index]; return Boolean(allocation) && allocation!.adultCount + allocation!.childAges.length <= room.capacity && allocation!.childAges.every(age => age < 12) }), 'CAPACITY', 'Sức chứa hoặc tuổi trẻ em không hợp lệ.')
+      assert(rooms.every((room, index) => {
+        const allocation = allocations[index]
+        const limits = roomGuestLimits(room, [])
+        return allocation && allocation.adultCount <= limits.maxAdults && allocation.childAges.length <= limits.maxChildren
+          && allocation.childAges.every(age => age < limits.adultAgeFrom)
+      }), 'CAPACITY', 'Số người lớn, số trẻ em hoặc tuổi trẻ em không hợp lệ.')
     } else {
-      assert(values.adults + values.children <= rooms.reduce((sum, room) => sum + room.capacity, 0), 'CAPACITY', 'Số khách vượt sức chứa phòng.')
+      const limits = rooms.map(room => roomGuestLimits(room, []))
+      assert(values.adults <= limits.reduce((sum, room) => sum + room.maxAdults, 0)
+        && values.children <= limits.reduce((sum, room) => sum + room.maxChildren, 0),
+      'CAPACITY', 'Số người lớn hoặc số trẻ em vượt giới hạn của các phòng đã chọn.')
     }
     const existing = data.bookings.find(b => b.userId === userId && activeHold(b) && b.checkIn === values.checkIn && b.checkOut === values.checkOut && [...(b.roomIds ?? [b.roomId])].sort().join('|') === [...selectedIds].sort().join('|'))
     if (existing) return existing
@@ -392,15 +496,16 @@ export const mock = {
     else { payment.status = 'EXPIRED'; booking.status = 'EXPIRED' }
     return booking
   }),
-  cancelBooking: async (userId: string, bookingId: string) => commit(data => {
+  previewBookingCancellation: async (userId: string, bookingId: string) =>
+    mockCancellationPreview(readData().bookings.find(b => b.id === bookingId && b.userId === userId)),
+  cancelBooking: async (userId: string, bookingId: string, previewVersion?: string) => commit(data => {
     const booking = data.bookings.find(b => b.id === bookingId && b.userId === userId)
-    assert(booking?.status === 'CONFIRMED', 'STATUS', 'Booking hiện không thể hủy.', 409)
-    const quote = cancellationQuote(booking)
-    assert(quote.allowed, 'CHECKED_IN', 'Đã đến giờ nhận phòng; không thể hủy trực tuyến.', 409)
-    const fee = quote.fee
-    booking.status = 'CANCELLED'; booking.cancelledAt = new Date().toISOString(); booking.cancellationFee = fee
-    if (booking.total - fee > 0) {
-      const refund = { id: uid('REF'), bookingId, status: 'PENDING' as const, amount: booking.total - fee, createdAt: new Date().toISOString() }
+    assert(booking, 'BOOKING_ACTION_NOT_ALLOWED', 'Đơn đặt phòng hiện không thể hủy.', 409)
+    const preview = mockCancellationPreview(booking)
+    assert(previewVersion === undefined || previewVersion === preview.version, 'BOOKING_CANCELLATION_PREVIEW_CHANGED', 'Thông tin hủy vừa thay đổi.', 409)
+    booking.status = 'CANCELLED'; booking.cancelledAt = new Date().toISOString(); booking.cancellationFee = preview.feeAmount
+    if (preview.refundAmount > 0) {
+      const refund = { id: uid('REF'), bookingId, status: 'PENDING' as const, amount: preview.refundAmount, createdAt: new Date().toISOString() }
       data.refunds.push(refund); booking.refundId = refund.id
     }
     return booking

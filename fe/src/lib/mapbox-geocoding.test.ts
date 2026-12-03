@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MapboxGeocodingError, searchMapboxAddresses, searchPermanentMapboxAddress } from './mapbox-geocoding'
+import {
+  MapboxGeocodingError,
+  reverseGeocodeMapboxAddress,
+  searchMapboxAddresses,
+  searchPermanentMapboxAddress,
+} from './mapbox-geocoding'
 
 const response = {
   features: [{
@@ -52,5 +57,43 @@ describe('Mapbox geocoding', () => {
     const result = searchPermanentMapboxAddress('Bà Nà', 'pk.test', [108, 16], new AbortController().signal)
     await expect(result).rejects.toBeInstanceOf(MapboxGeocodingError)
     await expect(result).rejects.toMatchObject({ status: 429 })
+  })
+
+  it('reverse geocodes coordinates on demand and caches repeated lookups', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          features: [
+            {
+              id: 'addr.reverse.1',
+              geometry: { coordinates: [108.21144, 16.05144] },
+              properties: {
+                mapbox_id: 'rev_1',
+                name: '123 Nguyễn Tri Phương',
+                full_address: '123 Nguyễn Tri Phương, Hải Châu, Đà Nẵng',
+                feature_type: 'address',
+              },
+            },
+          ],
+        }),
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const first = await reverseGeocodeMapboxAddress([108.21144, 16.05144], 'pk.test')
+    const second = await reverseGeocodeMapboxAddress([108.21144, 16.05144], 'pk.test')
+
+    expect(first).toMatchObject({
+      id: 'rev_1',
+      name: '123 Nguyễn Tri Phương',
+      address: '123 Nguyễn Tri Phương, Hải Châu, Đà Nẵng',
+      coordinates: [108.21144, 16.05144],
+    })
+    expect(second).toEqual(first)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const url = new URL(fetchMock.mock.calls.at(0)?.at(0) as string)
+    expect(url.pathname).toContain('/search/geocode/v6/reverse')
+    expect(url.searchParams.get('longitude')).toBe('108.21144')
+    expect(url.searchParams.get('latitude')).toBe('16.05144')
   })
 })

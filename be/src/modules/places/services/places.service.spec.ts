@@ -1,3 +1,5 @@
+import sharp from 'sharp';
+import type { ImageStorage } from '../../media/image-storage.interface';
 import {
   PlaceEntity,
   PlaceSourceType,
@@ -8,7 +10,10 @@ import {
   EmptyPlaceUpdateException,
   ExternalProviderConflictException,
 } from '../exceptions/place.exceptions';
+import { InvalidPlaceImageException, PlaceImageNotFoundException } from '../exceptions/place-image.exceptions';
 import type { PlaceRepository } from '../interfaces/place.repository.interface';
+import { ListPlacesRequest } from '../dtos/requests/list-places.request';
+import { MapPlacesRequest } from '../dtos/requests/map-places.request';
 import { PlacesService } from './places.service';
 
 const place = (overrides: Partial<PlaceEntity> = {}): PlaceEntity =>
@@ -47,6 +52,7 @@ const place = (overrides: Partial<PlaceEntity> = {}): PlaceEntity =>
 describe('PlacesService', () => {
   let repository: jest.Mocked<PlaceRepository>;
   let service: PlacesService;
+  let storage: jest.Mocked<ImageStorage>;
   let createPlace: jest.MockedFunction<PlaceRepository['create']>;
   let savePlace: jest.MockedFunction<PlaceRepository['save']>;
 
@@ -55,14 +61,20 @@ describe('PlacesService', () => {
     savePlace = jest.fn();
     repository = {
       findById: jest.fn(),
+      findImageObjectKey: jest.fn(),
       findDetailsById: jest.fn(),
+      findActiveDetailsByIds: jest.fn(),
+      resolveAiPlaceIds: jest.fn(),
       findByExternalProviderId: jest.fn(),
       findPage: jest.fn(),
+      findMapPoints: jest.fn(),
+      findCatalogOptions: jest.fn(),
       create: createPlace,
       save: savePlace,
       delete: jest.fn(),
     };
-    service = new PlacesService(repository);
+    storage = { put: jest.fn(), get: jest.fn(), delete: jest.fn() };
+    service = new PlacesService(repository, storage);
   });
 
   it('normalizes place data and initializes the rating', async () => {
@@ -93,7 +105,61 @@ describe('PlacesService', () => {
         averageRating: 0,
         externalProviderId: 'google-place-1',
       }),
+      {},
     );
+  });
+
+  it('encodes an uploaded image and saves its stored metadata with the place', async () => {
+    const saved = place();
+    const buffer = await sharp({ create: { width: 4, height: 3, channels: 3, background: 'navy' } }).png().toBuffer();
+    createPlace.mockResolvedValue(saved);
+
+    await expect(service.create({
+      name: saved.name,
+      latitude: 21.0285,
+      longitude: 105.8542,
+      status: PlaceStatus.ACTIVE,
+      imageAltText: ' Lake view ',
+    }, { buffer, mimetype: 'image/png' })).resolves.toBe(saved);
+
+    const [key, stored, type] = storage.put.mock.calls[0];
+    expect(key).toMatch(/^places\/[a-f0-9-]+\.webp$/);
+    expect(type).toBe('image/webp');
+    expect((await sharp(stored).metadata()).format).toBe('webp');
+    expect(createPlace.mock.calls[0][1]).toEqual({
+      imageAltText: 'Lake view',
+      uploadedImage: { objectKey: key, byteSize: stored.length, width: 4, height: 3 },
+    });
+  });
+
+  it('rejects invalid image bytes before uploading or saving', async () => {
+    await expect(service.create({
+      name: 'Broken image', latitude: 21, longitude: 105, status: PlaceStatus.ACTIVE,
+    }, { buffer: Buffer.from('not an image'), mimetype: 'image/png' })).rejects.toBeInstanceOf(InvalidPlaceImageException);
+
+    expect(storage.put.mock.calls).toHaveLength(0);
+    expect(createPlace).not.toHaveBeenCalled();
+  });
+
+  it('cleans up a newly uploaded image when updating the place fails', async () => {
+    const existing = place();
+    repository.findById.mockResolvedValue(existing);
+    savePlace.mockRejectedValue(new Error('Save failed'));
+    const buffer = await sharp({ create: { width: 2, height: 2, channels: 3, background: 'navy' } }).png().toBuffer();
+
+    await expect(service.update(existing.id, {}, { buffer, mimetype: 'image/png' })).rejects.toThrow('Save failed');
+    expect(storage.delete.mock.calls).toEqual([[storage.put.mock.calls[0][0]]]);
+  });
+
+  it('reads storage only for an image linked to the requested place', async () => {
+    const existing = place();
+    repository.findImageObjectKey.mockResolvedValueOnce(null).mockResolvedValueOnce('places/test.webp');
+    const data = Buffer.from('image');
+    storage.get.mockResolvedValue(data);
+
+    await expect(service.readImage(existing.id, 'unlinked')).rejects.toBeInstanceOf(PlaceImageNotFoundException);
+    await expect(service.readImage(existing.id, 'linked')).resolves.toBe(data);
+    expect(storage.get.mock.calls).toEqual([['places/test.webp']]);
   });
 
   it('requires latitude and longitude when creating', async () => {
@@ -150,5 +216,103 @@ describe('PlacesService', () => {
     await expect(
       service.update('11111111-1111-4111-8111-111111111111', {}),
     ).rejects.toBeInstanceOf(EmptyPlaceUpdateException);
+  });
+
+  it('passes public discovery filters to the repository', async () => {
+    repository.findPage.mockResolvedValue({ items: [], total: 0 });
+    const query = Object.assign(new ListPlacesRequest(), {
+      page: 2,
+      limit: 10,
+      search: 'cầu',
+      city: 'Đà Nẵng',
+      categoryCode: 'ATTRACTION',
+      status: PlaceStatus.ACTIVE,
+      sortBy: 'averageRating' as const,
+      sortOrder: 'DESC' as const,
+    });
+
+    await service.findPage(query);
+
+    expect(repository.findPage).toHaveBeenCalledWith({
+      page: 2,
+      limit: 10,
+      search: 'cầu',
+      city: 'Đà Nẵng',
+      categoryCode: 'ATTRACTION',
+      status: PlaceStatus.ACTIVE,
+      countryCode: undefined,
+      provinceCode: undefined,
+      minRating: undefined,
+      sortBy: 'averageRating',
+      sortOrder: 'DESC',
+    });
+  });
+
+  it.each([
+    [8, 40],
+    [10, 80],
+    [12, 120],
+    [14, 200],
+  ])('limits map points for zoom %i to %i', async (zoom, limit) => {
+    repository.findMapPoints.mockResolvedValue([]);
+    const query = Object.assign(new MapPlacesRequest(), {
+      bbox: [108.12, 15.95, 108.3, 16.15] as [number, number, number, number],
+      zoom,
+      categoryCodes: ['ATTRACTION', 'RESTAURANT'],
+    });
+
+    await service.findMapPoints(query);
+
+    expect(repository.findMapPoints).toHaveBeenCalledWith({
+      west: 108.12,
+      south: 15.95,
+      east: 108.3,
+      north: 16.15,
+      categoryCodes: ['ATTRACTION', 'RESTAURANT'],
+      limit: limit + 1,
+      includeCardDetails: false,
+    });
+  });
+
+  it('requests card details for a card viewport without changing its point budget', async () => {
+    repository.findMapPoints.mockResolvedValue([]);
+
+    await service.findMapPoints(
+      Object.assign(new MapPlacesRequest(), {
+        bbox: [108.12, 15.95, 108.3, 16.15] as [number, number, number, number],
+        zoom: 12,
+        categoryCodes: [],
+        view: 'card',
+      }),
+    );
+
+    expect(repository.findMapPoints).toHaveBeenCalledWith(expect.objectContaining({
+      limit: 121,
+      includeCardDetails: true,
+    }));
+  });
+
+  it('returns only the zoom budget and marks a truncated viewport', async () => {
+    repository.findMapPoints.mockResolvedValue(
+      Array.from({ length: 41 }, (_, index) => ({
+        id: String(index),
+        name: `Place ${index}`,
+        categoryCode: 'ATTRACTION',
+        categoryName: 'Điểm tham quan',
+        latitude: 16 + index / 10_000,
+        longitude: 108 + index / 10_000,
+      })),
+    );
+
+    const result = await service.findMapPoints(
+      Object.assign(new MapPlacesRequest(), {
+        bbox: [108.12, 15.95, 108.3, 16.15] as [number, number, number, number],
+        zoom: 8,
+        categoryCodes: [],
+      }),
+    );
+
+    expect(result.items).toHaveLength(40);
+    expect(result).toMatchObject({ limit: 40, truncated: true });
   });
 });

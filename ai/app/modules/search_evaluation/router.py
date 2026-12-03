@@ -20,7 +20,7 @@ router=APIRouter(prefix='/api/v1/search-evaluations',tags=['Search evaluation'],
 
 
 class EvaluationQuery(Contract):
-    method: Literal['hybrid','bge','bm25'] = 'hybrid'
+    method: Literal['hybrid','bge','bm25','minilm','hybrid_minilm'] = 'hybrid'
     query: str = Field(min_length=1,max_length=2000)
     city: Text | None = None
     place_type: Literal['Hotel','Restaurant','Attraction'] | None = None
@@ -83,7 +83,7 @@ def list_evaluations(svc=Depends(service)):
 
 
 @router.get('/reports/aggregate')
-def aggregate_evaluations(method:Literal['hybrid','bge','bm25']='hybrid',svc=Depends(service)):
+def aggregate_evaluations(method:Literal['hybrid','bge','bm25','minilm','hybrid_minilm']='hybrid',svc=Depends(service)):
     latest={}
     for d in svc.store.evaluations_for_report():
         if d.get('method','hybrid')!=method:continue
@@ -103,6 +103,27 @@ def aggregate_evaluations(method:Literal['hybrid','bge','bm25']='hybrid',svc=Dep
     return {'complete_queries':len(complete),'incomplete_queries_excluded':len(latest)-len(complete),
             'metrics':result,'latency_ms':{'mean':statistics.mean(latencies) if latencies else None,'p95':percentile(latencies,.95)},
             'scope':'Latest saved session per query + filters + K; at most 500 recent sessions scanned; only fully labeled nonempty scopes included.'}
+
+
+@router.get('/reports/benchmark')
+def benchmark_reports():
+    """Read frozen measured reports, never rerun inference or modify labels."""
+    folder=Path(__file__).with_name('benchmark_reports')
+    reports=[json.loads((folder/(method+'.json')).read_text(encoding='utf-8'))
+             for method in ('bm25','bge','hybrid','minilm','hybrid_minilm')
+             if (folder/(method+'.json')).is_file()]
+    hashes=[r.get('dataset_hashes',{}) for r in reports]
+    return {'reports':reports,'same_dataset':bool(hashes) and bool(hashes[0]) and all(h==hashes[0] for h in hashes)}
+
+
+@router.get('/reports/recommendation-benchmark')
+def recommendation_benchmark_reports():
+    folder=Path(__file__).with_name('benchmark_reports')/'recommendation'
+    result={'report':json.loads((folder/'summary.json').read_text(encoding='utf-8')),
+            'paired_comparisons':json.loads((folder/'paired-comparisons.json').read_text(encoding='utf-8'))}
+    optimization=folder/'guarded-summary.json'
+    if optimization.is_file():result['optimization']=json.loads(optimization.read_text(encoding='utf-8'))
+    return result
 
 
 @router.get('/{evaluation_id}')

@@ -91,7 +91,9 @@ class SearchFilters(Contract):
         return self
 
 class PlaceSearchRequest(Contract):
-    method: Literal['hybrid','bge','bm25'] = 'hybrid'
+    sort_by: Literal['relevance', 'name', 'rating'] = 'relevance'
+    sort_order: Literal['asc', 'desc'] = 'desc'
+    method: Literal['hybrid','bge','bm25','minilm','hybrid_minilm'] = 'hybrid'
     query: str = Field(min_length=1, max_length=2000)
     filters: SearchFilters = Field(default_factory=SearchFilters)
     infer_filters: bool = True
