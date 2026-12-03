@@ -1,5 +1,5 @@
-export const PAGE_SIZES = [6, 10, 15, 20] as const
-export const PAGE_SIZE = 6
+export const PAGE_SIZES = [12, 16, 20] as const
+export const PAGE_SIZE = 12
 
 export function readPageSize(params: URLSearchParams, defaultSize = PAGE_SIZE) {
   const size = Number(params.get('limit') ?? defaultSize)

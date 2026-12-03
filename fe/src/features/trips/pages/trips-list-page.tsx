@@ -65,7 +65,7 @@ export function TripsPage() {
       <Feedback message={message} kind={message.startsWith('Đã') ? 'success' : 'error'} />
       <div className="mt-5">
         {data?.trips.length ? (
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             {data.trips.map(item => (
               <Card className="p-5" key={item.id}>
                 <div className="flex items-start justify-between">

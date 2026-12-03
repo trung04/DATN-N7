@@ -9,7 +9,7 @@ export function Pagination({ page, total, onPageChange, onSizeChange, size = PAG
   const pages = [...new Set([1, current - 1, current, current + 1, count])].filter(n => n >= 1 && n <= count).sort((a, b) => a - b)
   return <nav aria-label={label} className="management-pagination mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
     <span>{total ? `Hiển thị ${(current - 1) * size + 1}–${Math.min(current * size, total)} / ${total.toLocaleString('vi-VN')}` : '0 kết quả'} · Trang {current}/{count}</span>
-    <label className="flex items-center gap-2">Số dòng mỗi trang
+    <label className="flex items-center gap-2">Số phần tử mỗi trang
       <select className="!w-auto !min-w-0 !py-1.5" value={size} onChange={event => onSizeChange(Number(event.target.value))}>
         {PAGE_SIZES.map(value => <option key={value} value={value}>{value}</option>)}
       </select>

@@ -77,7 +77,7 @@ export function HotelImages({ hotel, compact = false, onBusyChange }: { hotel: P
           <Button type="button" size="sm" variant="ghost" disabled={locked || busy} aria-label={`Xóa ảnh ${index + 1}`} onClick={() => { setError(''); setDeleteId(image.id) }}><Trash2 size={14} />Xóa ảnh</Button>
         </div>
       </li>)} /> : <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">Thêm ít nhất một ảnh khách sạn.</p>}
-    </> : images.length ? <PaginatedList key={hotel.id} items={images} label="Phân trang ảnh khách sạn">{(visible, offset) => <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{visible.map((image, localIndex) => {
+    </> : images.length ? <PaginatedList key={hotel.id} items={images} label="Phân trang ảnh khách sạn">{(visible, offset) => <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{visible.map((image, localIndex) => {
       const index = offset + localIndex
       return <figure key={image.id} className="overflow-hidden rounded-lg border border-slate-200">
       <a href={apiAssetUrl(image.previewUrl)} target="_blank" rel="noreferrer"><img src={apiAssetUrl(image.previewUrl)} alt={`${hotel.name} — ảnh ${index + 1}`} className="aspect-video w-full object-cover" loading="lazy" /></a>

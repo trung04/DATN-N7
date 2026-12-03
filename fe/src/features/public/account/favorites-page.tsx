@@ -32,7 +32,7 @@ export function FavoritesPage() {
         description="Những nơi bạn muốn quay lại khi lập kế hoạch."
       />
       {destinations.length + hotels.length ? (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           {destinations.map(item => <DestinationCard key={item.id} item={item} />)}
           {hotels.map(hotel => (
             <HotelCard

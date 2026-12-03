@@ -66,7 +66,7 @@ describe('ExplorePage pagination', () => {
     })
     usePublicPlace.mockReturnValue({ data: destinations[0], isLoading: false, error: null })
     usePublicPlaces.mockReturnValue({
-      data: { data: destinations, meta: { page: 1, limit: 10, total: 25 } },
+      data: { data: destinations, meta: { page: 1, limit: 12, total: 25 } },
       isLoading: false,
       error: null,
     })
@@ -82,7 +82,7 @@ describe('ExplorePage pagination', () => {
 
     expect(usePublicPlaces).toHaveBeenCalledWith({
       page: 1,
-      limit: 10,
+      limit: 12,
       search: undefined,
       city: undefined,
       categoryCode: undefined,
@@ -100,7 +100,7 @@ describe('ExplorePage pagination', () => {
 
     await user.click(screen.getByRole('button', { name: 'Trang 2' }))
 
-    await waitFor(() => expect(usePublicPlaces).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, limit: 10 })))
+    await waitFor(() => expect(usePublicPlaces).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, limit: 12 })))
   })
 
   it('loads destination details directly instead of downloading the catalog', () => {

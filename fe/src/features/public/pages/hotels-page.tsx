@@ -260,7 +260,7 @@ export function HotelsPage() {
               </p>
             </div>
           </div>
-          <div id="hotel-results" className="grid scroll-mt-6 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div id="hotel-results" className="grid scroll-mt-6 gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {visibleItems.map(({ hotel, price }) => (
               <HotelCard
                 key={hotel.id}

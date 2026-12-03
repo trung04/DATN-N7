@@ -52,7 +52,7 @@ const recommendedItems: TravelRecommendation[] = [
   },
 ]
 const firstRecommendation = recommendedItems[0]!
-for (const [index, name] of ['Cầu Rồng', 'Bảo tàng Chăm', 'Bán đảo Sơn Trà'].entries()) {
+for (const [index, name] of ['Cầu Rồng', 'Bảo tàng Chăm', 'Bán đảo Sơn Trà', 'Ngũ Hành Sơn'].entries()) {
   recommendedItems.push({ ...firstRecommendation, id: `poi-${index + 2}`, name, reason: '' })
 }
 
@@ -196,26 +196,26 @@ describe('ExploreWorkspacePage', () => {
 
   afterEach(cleanup)
 
-  it('pages recommendations by three and toggles them while searching', async () => {
+  it('pages recommendations by four and toggles them while searching', async () => {
     const user = userEvent.setup()
     renderExplore()
     const recommendations = within(screen.getByRole('region', { name: 'Gợi ý bởi AI dành cho bạn' }))
     const cards = () => recommendations.queryAllByRole('heading', { level: 3 })
-    expect(cards()).toHaveLength(3)
+    expect(cards()).toHaveLength(4)
     await user.click(recommendations.getByRole('button', { name: 'Gợi ý tiếp theo' }))
     expect(cards()).toHaveLength(1)
-    expect(cards()[0]).toHaveTextContent('Bán đảo Sơn Trà')
+    expect(cards()[0]).toHaveTextContent('Ngũ Hành Sơn')
     await user.click(recommendations.getByRole('button', { name: 'Gợi ý trước' }))
-    expect(cards()).toHaveLength(3)
+    expect(cards()).toHaveLength(4)
 
     await user.type(screen.getByLabelText('Tìm địa điểm'), 'bien my khe{Enter}')
     expect(cards()).toHaveLength(0)
     await user.click(recommendations.getByRole('button', { name: 'Xem gợi ý' }))
-    expect(cards()).toHaveLength(3)
+    expect(cards()).toHaveLength(4)
     await user.click(recommendations.getByRole('button', { name: 'Thu gọn' }))
     expect(cards()).toHaveLength(0)
     await user.click(screen.getByRole('button', { name: 'Xóa từ khóa' }))
-    expect(cards()).toHaveLength(3)
+    expect(cards()).toHaveLength(4)
   })
 
   it('renders no chatbot UI on /explore and switches cleanly between keyword and semantic AI search', async () => {
