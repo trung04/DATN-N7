@@ -39,7 +39,7 @@ export function ExploreWorkspacePage() {
   }, [params])
 
   const requestedPage = readPage(params)
-  const defaultPageSize = 10
+  const defaultPageSize = 12
   const requestedSize = readPageSize(params, defaultPageSize)
   const q = params.get('q')?.trim() ?? ''
   const city = params.get('city') ?? ''
@@ -138,7 +138,7 @@ export function ExploreWorkspacePage() {
     () => (recommendations.data?.items ?? []).map(recommendationToPoi),
     [recommendations.data?.items],
   )
-  const slideSize = 3
+  const slideSize = 4
   const slideCount = Math.ceil(recommendedPois.length / slideSize)
   const currentSlide = Math.min(recSlide, Math.max(0, slideCount - 1))
   const slideStart = currentSlide * slideSize
@@ -170,7 +170,7 @@ export function ExploreWorkspacePage() {
   const effectiveMapExpanded = mapOpen && mapExpanded
   const cardGridClass = mapOpen
     ? 'grid gap-4 sm:grid-cols-2'
-    : 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3'
+    : 'grid gap-4 sm:grid-cols-2 lg:grid-cols-4'
   const desktopGridClass = effectiveMapExpanded
     ? 'lg:grid-cols-[minmax(0,1fr)]'
     : mapOpen
