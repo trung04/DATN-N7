@@ -34,7 +34,11 @@ class PlanningEngine:
         if req.end_location:
             end_anchor=len(locations)
             locations.append(req.end_location.model_dump())
-        matrix=(OrsMatrix().build(locations,req.transport) if req.routing_provider=='ors'
+        from app.core.config import env
+        if req.routing_provider=='mapbox' or env('TRIP_ROUTING_PROVIDER')=='mapbox':
+            from .mapbox_matrix import MapboxMatrix
+            matrix=MapboxMatrix(self.rec.store).build(locations,req.transport)
+        else:matrix=(OrsMatrix().build(locations,req.transport) if req.routing_provider=='ors'
                 else self.routing.build(locations,req.transport,req.allow_estimated_routes))
         matrix['end_anchor']=end_anchor
         return matrix,anchor

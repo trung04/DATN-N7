@@ -28,7 +28,7 @@ class RequirementFields(Contract):
     city: Text | None = None
     start_date: date | None = Field(None,description='Valid full departure date: explicit day/month/year, a relative date anchored to current_date, or resolved from previously stated dates. Never supply an unstated month/year from current_date. Otherwise null and clarify.')
     days: int | None = Field(None,ge=1,le=14)
-    party_size: int | None = Field(None,ge=1,le=100)
+    party_size: int | None = Field(None,ge=1,le=100,description='Total travelers including the speaker. Apply an explicit increase/decrease to the confirmed group size; do not repeat the old total. If no starting count is known, clarify rather than inventing it.')
     preferences: list[Text] | None = Field(None,max_length=30)
     duration_focus: list[Text] | None = Field(None,max_length=10,description='Experiences or named venues the user explicitly wants to spend MORE TIME on; [] means automatic similarity-based time allocation. This is separate from general preferences. Never invent visit durations.')
     visit_duration_mode: Literal['fixed','adaptive'] | None = None
@@ -137,6 +137,14 @@ class RequirementExtractor:
             for key in ('modification_day','remove_text','add_text','replacement_query'):fields.pop(key,None)
             fields.update(understood)
         fields,calendar_evidence=reconcile_temporal(message,fields,context or {},strict_fields_override)
+        # Explicit relative counts have deterministic evidence, like date offsets.
+        # Limit this to a standalone update so later corrections in a compound
+        # request remain the model's responsibility instead of being overwritten.
+        if not strict_fields_override and isinstance((context or {}).get('party_size'),int):
+            from .temporal_requirements import NUMBER,number_value
+            delta=re.fullmatch(r'(?:(?:toi|minh|chuyen di)\s+)?(them|tang|giam|bot)\s+('+NUMBER+r')\s+(?:nguoi|khach)(?:\s+nua)?[.!?]*',text)
+            if delta:
+                fields['party_size']=context['party_size']+(1 if delta[1] in ('them','tang') else -1)*number_value(delta[2])
         # Preserve an explicit time priority even if the model omits it. Match only
         # stated preference labels inside a positive, bounded more-time clause.
         focus=[]
@@ -178,6 +186,7 @@ class RequirementExtractor:
         explicit_ranges=parse_clock_ranges(message)
         clock_evidence=explicit_ranges or re.search(r'\d{1,2}\s*(?:h\b|h(?=\d)|gio\b|:|tieng\b)|\b(?:mot|hai|ba|tu|bon|nam|sau|bay|tam|chin|muoi)\s+(?:gio|tieng)\b',text)
         meal_time_missing=bool(not clock_evidence and re.search(r'\b(?:doi|dieu chinh)\b.*\b(?:gio an|bua an|an trua|an toi)\b',text))
+        window_change_requested=bool(re.search(r'\b(?:khung gio|gio tham quan|gio di choi|(?:bat dau|ket thuc|tham quan|di choi)(?:\s+\w+){0,2}\s+(?:som|muon|tre))\b',text))
         if meal_time_missing:
             # Asking to change a meal without supplying a clock is not a new
             # daily window. Keep all confirmed times until the user supplies it.
@@ -186,7 +195,8 @@ class RequirementExtractor:
         if fields.get('daily_window') and not clock_evidence and 'dung mac dinh' not in text:
             if fields['daily_window']!=(context or {}).get('daily_window'):
                 fields.pop('daily_window',None)
-                fields['unresolved_constraints']=list(dict.fromkeys([*fields.get('unresolved_constraints',[]),MISSING_WINDOW_CONSTRAINT]))
+                if window_change_requested:
+                    fields['unresolved_constraints']=list(dict.fromkeys([*fields.get('unresolved_constraints',[]),MISSING_WINDOW_CONSTRAINT]))
         meal=re.search(r'\b(?:an|bua)\s+(trua|toi)\b',text)
         meal_only=meal and not re.search(r'\b(khung gio|tham quan|moi ngay|lap lich|lich trinh)\b',text)
         rest_only=bool(re.search(r'\bnghi\s+(?:trua|tu|luc)\b',text)) and len(parse_clock_ranges(message))==1
@@ -223,6 +233,8 @@ class RequirementExtractor:
             # In the experiment, a number in a hypothetical clause is not a confirmed update.
             # Keep backend evidence checks above, but never reintroduce regex-only fields.
             allowed_overrides=set(fields_override)
+            if calendar_evidence['start_date'] and re.fullmatch(r'(?:(?:ngày khởi hành|ngay khoi hanh|khởi hành|khoi hanh|ngày|ngay)\s+)?(?:\d{1,2}/\d{1,2}(?:/\d{4})?|\d{4}-\d{2}-\d{2}|(?:(?:năm|nam)\s+)?\d{4})',message.strip(),re.I):
+                allowed_overrides.add('start_date')
             if 'daily_window' in allowed_overrides:allowed_overrides.add('unresolved_constraints')
             fields={k:v for k,v in fields.items() if k in allowed_overrides}
         # Typed validation catches impossible day counts/party sizes from both parsers.
@@ -256,7 +268,8 @@ class RequirementExtractor:
             draft['unresolved_constraints']=[c for c in draft.get('unresolved_constraints',[]) if c!=MISSING_WINDOW_CONSTRAINT]
             if fields.get('unresolved_constraints') is not None:
                 fields['unresolved_constraints']=[c for c in fields['unresolved_constraints'] if c!=MISSING_WINDOW_CONSTRAINT]
-        elif (context or {}).get('daily_window') and MISSING_WINDOW_CONSTRAINT not in (context or {}).get('unresolved_constraints',[]) and not re.search(r'\b(?:khung gio|gio tham quan|gio di choi|tham quan muon|tham quan som)\b',text):
+        elif not window_change_requested and (MISSING_WINDOW_CONSTRAINT not in (context or {}).get('unresolved_constraints',[]) or
+                not (context or {}).get('daily_window') and (calendar_evidence['start_date'] or calendar_evidence['partial_date'])):
             # A model echo of an old assistant error cannot create a new missing-
             # window constraint during an unrelated preference/venue update.
             draft['unresolved_constraints']=[c for c in draft.get('unresolved_constraints',[]) if c!=MISSING_WINDOW_CONSTRAINT]

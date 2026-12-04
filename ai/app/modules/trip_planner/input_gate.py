@@ -20,9 +20,16 @@ def validated_followup(understanding,missing,fallback):
 def check_inputs(message,draft,conversation):
     conversation.pop('input_confirmation',None)
     if draft.get('unresolved_constraints'):
+        from .time_parser import MISSING_WINDOW_CONSTRAINT
+        if MISSING_WINDOW_CONSTRAINT in draft['unresolved_constraints']:
+            conversation['pending_fields']=['daily_window']
+            if not draft.get('daily_window'):
+                return 'Mỗi ngày bạn định đi chơi từ mấy giờ đến mấy giờ?'
+            return 'Bạn cho mình giờ bắt đầu và kết thúc mới nhé; mình giữ nguyên khung giờ hiện tại cho đến khi bạn xác nhận.'
         conversation['pending_fields']=[]
-        suffix=' Lịch hiện tại vẫn được giữ nguyên.' if conversation.get('draft_plan_id') or conversation.get('trip_id') else ' Mình chưa tạo lịch trình khi điều kiện này còn chặn.'
-        return 'Mình chưa bảo đảm được yêu cầu: '+ '; '.join(draft['unresolved_constraints'][:3])+'. Bạn muốn bỏ điều kiện này hay giữ lại để điều chỉnh yêu cầu?'+suffix
+        suffix=' Lịch hiện tại vẫn được giữ nguyên.' if conversation.get('draft_plan_id') or conversation.get('trip_id') else ''
+        details='; '.join(c.rstrip(' .') for c in draft['unresolved_constraints'][:3])
+        return 'Mình cần làm rõ thêm yêu cầu này để xếp lịch phù hợp: '+details+'. Bạn có thể nói cụ thể hơn giúp mình nhé?'+suffix
     if (draft.get('return_to_start') or draft.get('max_origin_minutes')) and not draft.get('start_location'):
         conversation['pending_fields']=[]
         return 'Bạn gửi vị trí chính xác của khách sạn để mình tính cả chặng đi và về nhé?'

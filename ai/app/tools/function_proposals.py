@@ -5,9 +5,15 @@ resolver merges state, binds identity, resolves targets and validates before exe
 """
 from app.llm.client import generation_schema
 from .llm_selection import bind_selection
+from pydantic import TypeAdapter
 
 INSTRUCTION = """Select one declared function as a proposal, never claim execution succeeded.
 create_itinerary collects partial requirements too; backend validates completeness before planning.
+Preserve every explicit requirement even when incomplete. Ask at most two missing fields per turn.
+Invalid or contradictory itinerary requirements are still IN DOMAIN: propose create_itinerary or
+modify_itinerary with clarification_required=true and explain the conflict without executing it.
+Do not label a trip-validation problem out_of_scope; reserve that intent for unsupported services
+or unrelated tasks. Missing information is a clarification, not a refusal.
 modify_itinerary requests an actual change; propose_itinerary_change requests an alternative without applying.
 Use get_current_plan only for reading/explaining the itinerary as a whole, not individual venue details.
 For accepting an unchanged pending proposal
@@ -16,6 +22,8 @@ undo_last_change restores the previous draft. reoptimize_itinerary rearranges cu
 optionally in one day, without changing requirements or destinations. For new requirements use
 create_itinerary before a plan exists, modify_itinerary after it exists. Short replies continue the
 active collection/pending edit. Resolve ambiguity by clarification, never invented IDs or dates.
+Per-day maps (day_windows, day_stop_limits) use numeric day-index keys serialized as strings,
+never labels or calendar dates. Preserve all other days unless the user explicitly changes them.
 Identity, active draft, conversation and version are server-bound, never model arguments.
 Use continue_conversation for ordinary conversation/new trip. Saving uses the UI Save button.
 Use get_place_details to read a venue's catalog facts for trip consultation. Use compare_places
@@ -33,7 +41,7 @@ def declarations(understanding,has_trip):
     def function(name,description,args):
         return {'name':name,'description':description,'parametersJsonSchema':args}
     empty={'type':'object','properties':{},'additionalProperties':False}
-    items=[function('create_itinerary','Collect requirements and create a validated draft when complete; does not save a booking.',schema)]
+    items=[] if has_trip else [function('create_itinerary','Collect requirements and create a validated draft when complete; does not save a booking.',schema)]
     from .place_consultation_tools import CONTRACTS as consultation_contracts
     for name,contract in consultation_contracts.items():
         arguments=generation_schema(contract.model_json_schema())
@@ -49,7 +57,7 @@ def declarations(understanding,has_trip):
             function('undo_last_change','Restore previous preview as a new version, without changing saved trips.',empty),
             function('reoptimize_itinerary','Reorder current stops while preserving each day and all requirements. Not for new requirements.',{'type':'object','properties':{'day':{'type':'integer','minimum':1,'maximum':14}},'additionalProperties':False}),
         ])
-    items.append(function('continue_conversation','Respond or clarify without business execution, or begin a new conversation.',
+    items.append(function('continue_conversation','Respond or clarify without business execution, or begin a new conversation. Use intent=out_of_scope for independent place-search/recommendation or unavailable services; general_chat is for greetings and ordinary conversation.',
         {'type':'object','properties':{'intent':{'type':'string','enum':['general_chat','out_of_scope','new_trip']},
            'answer':{'type':'string'}},'required':['intent'],'additionalProperties':False}))
     return items
@@ -66,6 +74,11 @@ def interpret_proposal(call,understanding,has_trip):
         decision._tool_arguments=parsed.model_dump(exclude_none=True,exclude={'draft_id'})
     elif name in ('create_itinerary','modify_itinerary','propose_itinerary_change'):
         if 'intent' in args:raise ValueError('Tool arguments cannot override routing')
+        if 'ask_fields' in args:
+            # Follow-up display metadata is not an execution constraint. Validate
+            # every member before bounding the question count; preserve ALL fields.
+            asks=TypeAdapter(understanding.model_fields['ask_fields'].annotation).validate_python(args['ask_fields'])
+            args['ask_fields']=list(dict.fromkeys(asks))[:2]
         if name=='propose_itinerary_change':args['interaction_mode']='propose'
         decision=understanding.model_validate({**args,'intent':'trip_planning' if name=='create_itinerary' else 'replanning'})
     elif name=='get_current_plan':

@@ -4,6 +4,27 @@
 
 # AI service in DATN-N7
 
+## Định tuyến Mapbox cho Trip Planner
+
+Để lấy ma trận khoảng cách/thời gian bằng Mapbox thay ORS, cấu hình **env của AI-service**:
+
+```dotenv
+TRIP_ROUTING_PROVIDER=mapbox
+MAPBOX_ACCESS_TOKEN=your_server_mapbox_token
+```
+
+Nếu `MAPBOX_ACCESS_TOKEN` để trống, AI dùng `VITE_MAPBOX_ACCESS_TOKEN` hiện có trong env của AI. Token phải cho phép Matrix API từ server; token giới hạn URL trình duyệt có thể bị 403. Không gửi key trong body chat hoặc log. Sau khi đổi env, recreate container AI.
+
+Cấu hình này áp dụng cả bản nháp cũ ghi `routing_provider=ors` và các yêu cầu từ backend hiện tại. Search, Recommendation, thuật toán xếp lịch và hợp đồng FE/BE giữ nguyên. API trực tiếp cũng chấp nhận `routing_provider=mapbox`. Khi bỏ override, `TRIP_ROUTING_PROVIDER=configured` dùng cấu hình cũ, hoặc `ors` chọn ORS.
+
+Adapter gọi `https://api.mapbox.com/directions-matrix/v1/mapbox/{driving|walking|cycling}` với `annotations=duration,distance`. Chia ma trận lớn thành các tile có tối đa 25 tọa độ/request; giữ hướng đi riêng từng cặp, `null` nếu không có tuyến. Cache cặp tọa độ theo provider/phương tiện trong PostgreSQL `ai_service.route_pairs`, TTL 6 giờ; không dùng cache ORS lẫn Mapbox. Đơn vị nội bộ vẫn là phút/km. Không dùng traffic profile hoặc khoảng cách hình học khi Mapbox lỗi. Đây là Matrix API, không trả hình dạng tuyến đường.
+
+Response lịch trình có `routing.source="mapbox"`, `routing.estimated=false`. Lỗi provider giữ nguyên lịch/yêu cầu và dùng `failure_code=ROUTING_UNAVAILABLE` qua backend như ORS. Tài liệu provider: https://docs.mapbox.com/api/navigation/matrix/.
+
+Hiển thị ở giao diện chính: backend chuyển `days[].total_distance_km/total_travel_minutes` thành `preview.routingDays[]` (date, totalDistanceKm, totalTravelMinutes, returnLeg), và `activities[].distance_from_previous_km/travel_time_from_previous` thành `preview.stops[].distanceKmFromPrevious/travelMinutesFromPrevious`. Trường thiếu là null, không tự thay thành 0. Frontend lưu metadata cùng bản nháp, hiện tổng ngày và từng chặng; ẩn số liệu cũ sau sửa thủ công tới khi có kết quả AI mới. Không cần thay schema database cho phần hiển thị này. Lịch cũ trong frontend chưa có metadata cần tải lại kết quả lịch từ chatbot.
+
+Ba chế độ Search / Recommendation / Planner trên giao diện chính: [DISCOVERY_CHAT.md](DISCOVERY_CHAT.md).
+
 Gợi ý nút thao tác trực tiếp FE → BE → AI: [CHAT_ACTIONS.md](CHAT_ACTIONS.md).
 
 ## Ngữ cảnh chatbot

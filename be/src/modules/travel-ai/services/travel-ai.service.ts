@@ -204,7 +204,10 @@ export class TravelAiService {
     let effectiveDraftId = input.draftId;
     let effectiveExpectedVersion = input.expectedVersion;
 
-    if (input.intent === 'recommendation') {
+    if (input.chatMode && input.chatMode !== 'planner') {
+      // Discovery never imports or modifies the user's itinerary snapshot.
+      context = {};
+    } else if (input.intent === 'recommendation') {
       if (input.preferences !== undefined) {
         context = {
           preferences: this.normalizePreferences(input.preferences),
@@ -299,6 +302,7 @@ export class TravelAiService {
     const result = await this.ai.chat({
       userId,
       requestId: input.requestId,
+      chatMode: input.chatMode,
       actionId: input.actionId,
       actionValues: input.actionValues,
       message: input.message,
@@ -311,6 +315,7 @@ export class TravelAiService {
     const common = {
       conversationId: result.conversationId,
       suggestedActions: result.suggestedActions,
+      ...(result.discovery ? {discovery: {mode: result.discovery.mode, pois: await this.hydrateRecommendations(result.discovery.items)}} : {}),
       status: result.status,
       message: result.message,
       messageSource: result.messageSource,

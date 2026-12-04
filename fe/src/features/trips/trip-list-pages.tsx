@@ -15,9 +15,10 @@ import type { Itinerary, Stopover } from '@/types/domain'
 export function TripsPage() {
   const user = useSession(state => state.user)
   const { data, isLoading, error } = useMyItineraries()
-  const existingNewDraft = useTripDraftStore(s => (s.mode === 'new' && s.trip ? s.trip : null))
+  const existingNewDraft = useTripDraftStore(s => (s.ownerKey === (user?.id ?? 'guest') && s.mode === 'new' && s.trip ? s.trip : null))
   const queryClient = useQueryClient()
   const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [draftToDelete, setDraftToDelete] = useState<Itinerary | null>(null)
   const [message, setMessage] = useState('')
   if (isLoading) return <LoadingState />
   if (error) return <div className="container-app section-pad"><ErrorState message={errorMessage(error)} /></div>
@@ -50,12 +51,17 @@ export function TripsPage() {
           <div className="text-sm text-[#1E3A5F]">
             <strong>Bản nháp chưa lưu:</strong> {existingNewDraft.name} · {existingNewDraft.city} ({day(existingNewDraft.startDate)} – {day(existingNewDraft.endDate)})
           </div>
+          <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" size="sm" onClick={() => setDraftToDelete(existingNewDraft)} className="text-red-600 hover:bg-red-50 hover:text-red-700">
+            <Trash2 size={15} /> Xóa bản nháp
+          </Button>
           <Button asChild size="sm" className="bg-[#1E3A5F] hover:bg-[#294E7B]">
             <Link to="/trips/draft">
               Tiếp tục chỉnh sửa
               <ArrowRight size={15} />
             </Link>
           </Button>
+          </div>
         </Card>
       )}
 
@@ -114,6 +120,21 @@ export function TripsPage() {
           />
         )}
       </div>
+      <Dialog open={Boolean(draftToDelete)} onOpenChange={open => !open && setDraftToDelete(null)}>
+        <DialogContent title="Xóa bản nháp chưa lưu?" description="Bản nháp cùng điểm dừng, hoạt động và hội thoại đang làm sẽ được xóa khỏi thiết bị này. Các chuyến đi đã lưu vẫn được giữ nguyên.">
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDraftToDelete(null)}>Giữ lại</Button>
+            <Button variant="danger" onClick={() => {
+              const current = useTripDraftStore.getState()
+              if (current.ownerKey === (user?.id ?? 'guest') && current.mode === 'new' && current.trip === draftToDelete) {
+                current.clearDraft()
+                setMessage('Đã xóa bản nháp chưa lưu.')
+              } else setMessage('Bản nháp đã thay đổi. Bạn kiểm tra lại trước khi xóa nhé.')
+              setDraftToDelete(null)
+            }}>Xác nhận xóa bản nháp</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={Boolean(deleteId)} onOpenChange={open => !open && setDeleteId(null)}>
         <DialogContent
           title="Xóa chuyến đi?"

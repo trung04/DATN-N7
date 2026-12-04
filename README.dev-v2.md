@@ -11,10 +11,22 @@ Bộ 10 tool nghiệp vụ đã được bổ sung; xem `ai/NATIVE_TOOL_CALLING.
 - Tích hợp khu gợi ý thao tác trên frontend qua backend tới AI, không gọi Gemini khi bấm nút.
 - Hợp đồng, env và API xem các tài liệu liên kết phía dưới; không commit `.env`, dữ liệu runtime hoặc thay đổi giao diện AI demo.
 
-Checkpoint này chưa mở Search và Recommendation thành hai chế độ hội thoại độc lập.
+Search và Recommendation được mở thành hai chế độ riêng, giữ nguyên bản nháp Planner.
+Luồng, contract và env: [DISCOVERY_CHAT.md](ai/DISCOVERY_CHAT.md).
 Không chạy lại test trong lượt chuẩn bị/push nhánh này theo yêu cầu.
 
 ## Các chức năng đã nối
+
+### Cập nhật chatbot và định tuyến (04/12/2026)
+
+- Sửa nhận ngày khởi hành thiếu tháng/năm, câu trả lời ngắn và giữ yêu cầu qua nhiều lượt.
+- Guardrails trả lời đúng phạm vi; xác thực đề xuất tool theo trạng thái, không tạo lại lịch ngoài ý muốn.
+- Hỗ trợ Mapbox Matrix: `TRIP_ROUTING_PROVIDER=mapbox`, dùng `MAPBOX_ACCESS_TOKEN` hoặc token `VITE_MAPBOX_ACCESS_TOKEN` sẵn có trong env AI. Cache PostgreSQL, không dùng khoảng cách giả khi lỗi provider. Xem [AI README](ai/README.md).
+- Backend tách khóa recommendation nền khỏi planner, phân biệt lỗi routing; frontend proxy tự cập nhật DNS Docker.
+- Lịch trình hiển thị tổng km/phút theo ngày và từng chặng; xóa bản nháp có xác nhận.
+- Đổi giờ phải chọn ngày/start/end; nếu khung không đủ thì giữ lịch và hỏi lại rõ ràng.
+
+Không commit token thật, `.env`, dữ liệu runtime, báo cáo test sinh tự động, worktree handoff hoặc giao diện AI demo. Không chạy lại test trong lượt push này. Các kết quả kiểm tra đã thực hiện ở lượt triển khai trước.
 
 - Tìm kiếm: frontend → backend → AI Hybrid BGE-M3 + BM25/RRF → hydrate địa điểm từ PostgreSQL.
 - Recommendation: BGE + Rating khi chưa có hành vi; tự chuyển sang cá nhân hóa + MMR khi có lịch sử.

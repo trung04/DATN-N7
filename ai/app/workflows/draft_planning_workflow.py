@@ -41,7 +41,7 @@ class DraftPlanningWorkflow:
             # A rejected edit never becomes the requirements of the active plan.
             context={**body.context,**conv.get('draft',{}),**old['request']}
         context.pop('user_id',None)
-        calendar_context={**context,**({'pending_start_date':conv['pending_start_date']} if conv.get('pending_start_date') else {})}
+        calendar_context={**context,'pending_fields':conv.get('pending_fields',[]),**({'pending_start_date':conv['pending_start_date']} if conv.get('pending_start_date') else {})}
         overrides=understanding.fields.model_dump(mode='json',exclude_none=True) if understanding else None
         if conv.get('pending_fields')==['duration_focus'] and 'duration_focus' not in (overrides or {}):
             text=folded(body.message)
@@ -103,7 +103,9 @@ class DraftPlanningWorkflow:
             partial=calendar['partial_date'];conv['pending_start_date']=partial
             conv['pending_fields']=['start_date']
             conv['draft']=extracted['draft']
-            message=f"Bạn muốn khởi hành ngày {partial['day']:02d}/{partial['month']:02d} năm nào?"
+            if not partial.get('month'):
+                message=f"Bạn muốn khởi hành ngày {partial['day']} tháng nào"+('?' if partial.get('year') else ', năm nào?')
+            else:message=f"Bạn muốn khởi hành ngày {partial['day']:02d}/{partial['month']:02d} năm nào?"
             conv['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':message}])
             self.memory.save(body.user_id,conv)
             return {**response,'status':'needs_clarification','message':message}
@@ -145,6 +147,12 @@ class DraftPlanningWorkflow:
                 conv['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':clarification}])
                 self.memory.save(body.user_id,conv)
                 return response
+        if not old:
+            # Confirmed requirements survive a routing/provider failure. No plan
+            # is created here and no existing itinerary is changed.
+            conv['draft']=extracted['draft']
+            conv['pending_fields']=[]
+            self.memory.save(body.user_id,conv)
         regenerate=bool(old and getattr(body,'intent',None)=='trip_planning' and not any(extracted['fields'].get(k) for k in ('remove_text','replacement_query','add_text')))
         scoped_days=set(extracted['fields'].get('day_windows',{}))|set(extracted['fields'].get('day_stop_limits',{}))
         global_changes=[k for k,v in extracted['fields'].items() if k in TripRequest.model_fields and k not in ('day_windows','day_stop_limits') and v!=context.get(k)]

@@ -32,12 +32,16 @@ class ChatWorkflow:
             if type(self) is ChatWorkflow and conversation.get('chat_variant')=='planner_v2':
                 raise Conflict('Experimental conversations use the v2 endpoint')
             if body.action_id:
+                if body.chat_mode!='planner':raise Conflict('Planner action in another mode')
                 from app.tools.suggested_actions import SuggestedActions
                 output=SuggestedActions(self.rec).execute(body)
                 if not safe_output(output.get('message','')):
                     output['message']='Mình chưa thể hiển thị thông tin này an toàn. Lịch hiện tại vẫn được giữ nguyên.'
                     output.pop('result',None)
                 return output
+            if body.chat_mode!='planner':
+                from app.workflows.discovery_chat import DiscoveryChat
+                return DiscoveryChat(self.rec).run(body)
             state={**conversation,'has_trip':bool(body.draft_id or body.trip_id or conversation.get('draft_plan_id') or conversation.get('trip_id'))}
             verdict=for_service(self.rec).decide(body.message,state)
             from app.llm.telemetry import record
@@ -63,9 +67,15 @@ class ChatWorkflow:
         except Conflict:
             return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Lịch đã có thay đổi. Bạn mở lại bản mới nhất rồi mình chỉnh tiếp nhé.'}
         except (ValueError,ValidationError):
+            if body.chat_mode!='planner':return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Bạn mô tả rõ hơn địa điểm, sở thích hoặc thành phố muốn khám phá nhé.'}
             return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Thông tin này chưa hợp lệ. Bạn kiểm tra lại ngày đi, số ngày hoặc khung giờ nhé.'}
         except HTTPException as exc:
             if exc.status_code in (401,403):raise
+            code=exc.detail.get('code') if isinstance(exc.detail,dict) else None
+            logging.getLogger(__name__).warning('Chat dependency unavailable: status=%s code=%s',exc.status_code,code or 'UNCLASSIFIED')
+            if code in ('ORS_MATRIX_UNAVAILABLE','ORS_MATRIX_TIMEOUT','ROUTING_BACKEND_NOT_CONFIGURED','MAPBOX_MATRIX_UNAVAILABLE'):
+                return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','failure_code':'ROUTING_UNAVAILABLE',
+                        'message':'Mình chưa lấy được thời gian di chuyển để xếp lịch. Các yêu cầu chuyến đi vẫn được giữ lại; bạn thử tạo lịch lại sau nhé.'}
             return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa xử lý được lúc này. Bạn thử gửi lại sau một chút nhé; lịch hiện tại vẫn được giữ nguyên.'}
         except (TimeoutError,ConnectionError):
             return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa kết nối được lúc này. Bạn thử lại sau một chút nhé; lịch hiện tại vẫn được giữ.'}
@@ -74,10 +84,15 @@ class ChatWorkflow:
             return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa xử lý được dữ liệu trả về lúc này. Bạn thử lại sau nhé; lịch đã lưu được giữ nguyên.'}
 
     def _with_actions(self,body,output):
+        if output.get('status')=='out_of_scope':return {**output,'suggested_actions':[]}
+        if body.chat_mode!='planner':return {**output,'suggested_actions':[]}
         from app.tools.suggested_actions import SuggestedActions
         return SuggestedActions(self.rec).attach(body,output)
 
     def _present(self,body,output):
+        # A scope refusal is final; do not pay for another model call that may
+        # replace it with unsupported promises or lose the capability boundary.
+        if output.get('status')=='out_of_scope':return output
         # Presentation can change prose only, never the tool's places, ordering, times or persisted plan.
         activities = [activity for day in (output.get('trip') or {}).get('days', []) for activity in day.get('activities', [])]
         if activities and hasattr(self.rec.store, 'place_display_metadata'):
@@ -130,6 +145,9 @@ class ChatWorkflow:
             conversation['pending_fields']=[]
         from app.modules.semantic_search.text_utils import folded
         text=folded(body.message)
+        if re.search(r'(?<!\w)-?\d+[.,]\d+\s*(?:ngày|ngay)\b',body.message,re.I):
+            return {'conversation_id':conversation['conversation_id'],'status':'needs_clarification',
+                    'message':'Mình hỗ trợ lịch trình theo số ngày nguyên từ 1 đến 14. Bạn muốn đi bao nhiêu ngày trọn vẹn?'}
         days=re.search(r'(?<!\w)(-?\d+)\s+(?:ngày|ngay)\b',body.message,re.I)
         if days is None:days=re.search(r'\b(\d+)\s+ngay\b',text)
         if days and not 1<=int(days[1])<=14:
@@ -137,6 +155,19 @@ class ChatWorkflow:
         hours=re.search(r'\b(\d{1,2})\s*h\s*[-–—]\s*(\d{1,2})\s*h\b',body.message,re.I)
         if hours and int(hours[1])>=int(hours[2]):
             return {'conversation_id':conversation['conversation_id'],'status':'needs_clarification','message':'Khung giờ này qua đêm. Bạn chọn giờ bắt đầu và kết thúc trong cùng ngày giúp mình nhé?'}
+        from app.modules.trip_planner.time_parser import parse_clock_ranges
+        from app.modules.trip_planner.schemas import TimeWindow
+        if conversation.get('draft_plan_id') and not parse_clock_ranges(body.message) and re.fullmatch(
+                r'(?:(?:toi|minh)\s+)?(?:(?:muon|can|hay|giup toi)\s+)?(?:doi|sua|dieu chinh)\s+(?:gio|khung gio)(?:\s+(?:tham quan|di choi))?(?:\s+(?:mot ngay|ngay\s+\d{1,2}))?[.!?]*',text):
+            answer='Bạn chọn ngày và giờ bắt đầu, kết thúc ở mục “Đổi giờ một ngày” bên dưới, rồi bấm “Áp dụng giờ mới” nhé. Mình chưa thay đổi lịch.'
+            conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':answer}])
+            memory.save(body.user_id,conversation)
+            return {'conversation_id':conversation['conversation_id'],'intent':'replanning','status':'needs_clarification','message':answer}
+        try:
+            for window in parse_clock_ranges(body.message):TimeWindow.model_validate(window)
+        except ValueError:
+            return {'conversation_id':conversation['conversation_id'],'status':'needs_clarification',
+                    'message':'Khung giờ chưa hợp lệ. Bạn chọn giờ từ 00:00 đến 23:59, kết thúc sau giờ bắt đầu và trong cùng ngày nhé.'}
         if re.search(r'\b(?:api key|api_key|ors_api_key|gemini_api_key|mat khau|secret)\b',body.message.casefold()) or 'api key' in text:
             return {'conversation_id':conversation['conversation_id'],'status':'answered','result':{'answer':'Mình không thể cung cấp khóa truy cập hoặc thông tin bí mật.'}}
         has_trip=bool(body.trip_id or body.draft_id or conversation.get("trip_id") or conversation.get('draft_plan_id'))
@@ -144,7 +175,8 @@ class ChatWorkflow:
         understanding=None
         direct=GeneralChatAgent().run(body.message)
         if conversation.get('draft') and (re.fullmatch(r'(?:(?:ngày|ngay|ngày khởi hành|ngay khoi hanh|khởi hành|khoi hanh)\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}(?:/\d{4})?)',body.message.strip(),re.I)
-                or conversation.get('pending_start_date') and re.fullmatch(r'(?:năm\s+|nam\s+)?\d{4}',body.message.strip(),re.I)):
+                or conversation.get('pending_start_date') and re.fullmatch(r'(?:năm\s+|nam\s+)?\d{4}',body.message.strip(),re.I)
+                or 'start_date' in conversation.get('pending_fields',[]) and re.fullmatch(r'\d{1,2}',body.message.strip())):
             direct={'status':'needs_llm','answer':''}
         pending=conversation.get('pending_fields',[])
         from app.core.config import env
@@ -237,12 +269,28 @@ class ChatWorkflow:
             intent='replanning'
         if not body.use_llm and intent=='place_search' and re.match(r'^(?:toi|minh) thich\b',text):intent='trip_planning'
         if intent in ('place_search','recommendation','travel_qa','out_of_scope'):
-            intent='general_chat'
-            if not understanding or not understanding.answer:
-                direct={'status':'answered','answer':'Mình tập trung tạo và chỉnh sửa lịch trình du lịch. Bạn muốn sắp xếp một chuyến đi đến đâu?'}
+            from app.core.chat_scope import OUT_OF_SCOPE_RESPONSE
+            answer=OUT_OF_SCOPE_RESPONSE
+            conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':answer}])
+            memory.save(body.user_id,conversation)
+            return {'conversation_id':conversation['conversation_id'],'intent':'general_chat',
+                    'status':'out_of_scope','message':answer,'result':{'answer':answer}}
         if intent=='new_trip':
-            fresh=memory.get(None,body.user_id);memory.save(body.user_id,fresh)
-            return {'conversation_id':fresh['conversation_id'],'status':'new_trip','trip':None,'message':'Mình bắt đầu chuyến đi mới nhé. Bạn muốn đến đâu?'}
+            from app.modules.trip_planner.requirement_extractor import RequirementExtractor
+            fresh=memory.get(None,body.user_id)
+            # Reset the prior task, not the explicit information in this message.
+            # Keep the original user text too, so the next LLM turn can recover
+            # details not recognized by the offline seed parser without guessing.
+            seed=RequirementExtractor(self.rec.store).extract(body.message,{},False)['draft']
+            fresh['draft']={k:v for k,v in seed.items() if v not in (None,[],{})}
+            labels={'city':'điểm đến','start_date':'ngày khởi hành','days':'số ngày đi',
+                    'preferences':'trải nghiệm bạn thích','party_size':'số người','transport':'phương tiện','daily_window':'khung giờ tham quan'}
+            missing=[label for key,label in labels.items() if not fresh['draft'].get(key)]
+            answer=('Mình bắt đầu chuyến đi mới nhé. Bạn cho mình biết thêm '+' và '.join(missing[:2])+' nhé?'
+                    if missing else 'Mình đã ghi nhận yêu cầu cho chuyến đi mới, tách biệt với lịch trước đó.')
+            fresh['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':answer}])
+            memory.save(body.user_id,fresh)
+            return {'conversation_id':fresh['conversation_id'],'status':'new_trip','trip':None,'message':answer}
         if intent in ('cancel_action','view_trip','restore_trip'):
             from app.database.repositories.trip_draft_repository import TripDraftRepository
             conv=conversation

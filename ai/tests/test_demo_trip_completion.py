@@ -10,7 +10,7 @@ from app.modules.trip_planner.standalone_ors import StandaloneOrs
 
 class DirectOrsTests(unittest.TestCase):
     def setUp(self):
-        self.temp=tempfile.TemporaryDirectory();self.env=patch.dict(os.environ,{'ORS_API_KEY':'fake-only','TRIP_ORS_MODE':'direct','TRIP_ORS_CACHE_PATH':self.temp.name+'/cache.sqlite','ORS_MIN_INTERVAL_MS':'0'});self.env.start()
+        self.temp=tempfile.TemporaryDirectory();self.env=patch.dict(os.environ,{'AI_DATABASE_URL':'','ORS_API_KEY':'fake-only','TRIP_ORS_MODE':'direct','TRIP_ORS_CACHE_PATH':self.temp.name+'/cache.sqlite','ORS_MIN_INTERVAL_MS':'0'});self.env.start()
     def tearDown(self):self.env.stop();self.temp.cleanup()
     @patch('app.modules.trip_planner.standalone_ors.urlopen')
     def test_directed_cache_units_and_missing_edges(self,open_url):

@@ -3,7 +3,7 @@ import { createJSONStorage, persist } from 'zustand/middleware'
 import type { AssistantMessage } from '@/features/ai-assistant/types'
 import { mergeAiPreviewIntoDraft } from '@/features/trips/draft-merge'
 import { uid } from '@/lib/utils'
-import type { Itinerary, PlannerResult, Stopover, TravelActivity } from '@/types/domain'
+import type { Itinerary, PlannerResult, RoutingDaySummary, Stopover, TravelActivity } from '@/types/domain'
 
 export interface TripDraftState {
   ownerKey: string
@@ -18,6 +18,7 @@ export interface TripDraftState {
   aiDraftId?: string
   aiDraftVersion?: number
   totalDistanceKm: number | null
+  routingDays: RoutingDaySummary[]
   conversationId?: string
   messages: AssistantMessage[]
   chatOpen: boolean
@@ -78,6 +79,7 @@ const emptyDraft = {
   aiDraftId: undefined as string | undefined,
   aiDraftVersion: undefined as number | undefined,
   totalDistanceKm: null as number | null,
+  routingDays: [] as RoutingDaySummary[],
   conversationId: undefined as string | undefined,
   messages: [] as AssistantMessage[],
   chatOpen: false,
@@ -144,6 +146,7 @@ export const useTripDraftStore = create<TripDraftState>()(
           aiDraftId: preview.draftId ?? preview.trip.id,
           aiDraftVersion: preview.draftVersion ?? 1,
           totalDistanceKm: preview.totalDistanceKm ?? null,
+          routingDays: preview.routingDays ?? [],
           conversationId: meta.conversationId,
           messages: initialMessages,
           chatOpen: true,
@@ -176,6 +179,7 @@ export const useTripDraftStore = create<TripDraftState>()(
           aiDraftId: undefined,
           aiDraftVersion: undefined,
           totalDistanceKm: null,
+          routingDays: [],
           conversationId: undefined,
           messages: [],
           chatOpen: false,
@@ -216,6 +220,7 @@ export const useTripDraftStore = create<TripDraftState>()(
           aiDraftId: undefined,
           aiDraftVersion: undefined,
           totalDistanceKm: null,
+          routingDays: [],
           conversationId: undefined,
           messages: [],
           chatOpen: true,
@@ -249,6 +254,7 @@ export const useTripDraftStore = create<TripDraftState>()(
             aiDraftId: sameTrip ? state.aiDraftId : undefined,
             aiDraftVersion: sameTrip ? state.aiDraftVersion : undefined,
             totalDistanceKm: sameTrip ? state.totalDistanceKm : null,
+            routingDays: sameTrip ? state.routingDays ?? [] : [],
             conversationId: sameTrip ? state.conversationId : undefined,
             messages: sameTrip ? state.messages : [],
             chatOpen: sameTrip ? state.chatOpen : false,
@@ -353,7 +359,8 @@ export const useTripDraftStore = create<TripDraftState>()(
           dirtySinceAi: false,
           aiDraftId: preview.draftId ?? state.aiDraftId,
           aiDraftVersion: preview.draftVersion ?? state.aiDraftVersion,
-          totalDistanceKm: preview.totalDistanceKm ?? state.totalDistanceKm,
+          totalDistanceKm: preview.totalDistanceKm ?? null,
+          routingDays: preview.routingDays ?? [],
           explanation: preview.explanation,
           warnings: preview.warnings ?? [],
         })
@@ -400,6 +407,7 @@ export const useTripDraftStore = create<TripDraftState>()(
         aiDraftId: state.aiDraftId,
         aiDraftVersion: state.aiDraftVersion,
         totalDistanceKm: state.totalDistanceKm,
+        routingDays: state.routingDays,
         conversationId: state.conversationId,
         messages: state.messages.slice(-40),
         chatOpen: state.chatOpen,

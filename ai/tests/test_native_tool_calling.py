@@ -15,6 +15,23 @@ class Response:
     def read(self,*args):return json.dumps(self.value).encode()
 
 class NativeToolTests(unittest.TestCase):
+    def test_existing_plan_exposes_edits_not_accidental_recreation(self):
+        names={tool['name'] for tool in declarations(Understanding,True)}
+        self.assertIn('modify_itinerary',names)
+        self.assertNotIn('create_itinerary',names)
+        with selection_scope(),self.assertRaises(ValueError):
+            interpret_proposal({'name':'create_itinerary','args':{}},Understanding,True)
+
+    def test_partial_requirements_survive_excess_followup_metadata(self):
+        with selection_scope():
+            result=interpret_proposal({'name':'create_itinerary','args':{'fields':{'city':'Đà Nẵng','days':3},
+                'ask_fields':['start_date','preferences','party_size','transport','daily_window']}},Understanding,False)
+        self.assertEqual(result.fields.city,'Đà Nẵng')
+        self.assertEqual(result.fields.days,3)
+        self.assertEqual(result.ask_fields,['start_date','preferences'])
+        with selection_scope(),self.assertRaises(ValidationError):
+            interpret_proposal({'name':'create_itinerary','args':{'ask_fields':['start_date','unknown_field']}},Understanding,False)
+
     def test_native_wire_payload_and_parse(self):
         response={'candidates':[{'content':{'parts':[{'functionCall':{'name':'create_itinerary','args':{'fields':{'city':'Da Nang'}}}}]}}]}
         with patch.dict(os.environ,{'GEMINI_API_KEY':'test','GEMINI_MODEL':'test-model'}),patch('app.llm.client.urlopen',return_value=Response(response)) as transport:

@@ -65,6 +65,24 @@ class SuggestedActionTests(unittest.TestCase):
         self.assertEqual(restored['status'],'preview_updated',restored)
         self.assertEqual(self.snapshot()['result']['days'],before['result']['days'])
 
+    def test_bare_window_request_asks_for_values_without_model_or_tools(self):
+        self.plan();before=self.snapshot()
+        with patch('app.llm.client.GeminiClient.generate') as llm,patch('app.llm.client.GeminiClient.propose_tool') as native,patch('app.tools.tool_registry.ToolRegistry.execute') as tool:
+            reply=self.client.post('/api/v1/chat',json={'user_id':'u','conversation_id':self.conv['conversation_id'],
+                'message':'Đổi giờ một ngày','preview_only':True,'use_llm':True}).json()
+        self.assertEqual(reply['status'],'needs_clarification',reply)
+        self.assertIn('giờ bắt đầu, kết thúc',reply['message'])
+        self.assertEqual(next(a for a in reply['suggested_actions'] if a['label']=='Đổi giờ một ngày')['kind'],'window')
+        self.assertEqual(self.snapshot(),before)
+        llm.assert_not_called();native.assert_not_called();tool.assert_not_called()
+
+    def test_tight_window_has_specific_message_and_keeps_plan(self):
+        self.plan();before=self.snapshot();action=self.suggestions()['Đổi giờ một ngày']
+        reply=self.click(action,{'selectedIds':[action['options'][1]['id']],'start':'09:00','end':'09:10'})
+        self.assertEqual(reply['status'],'needs_clarification',reply)
+        self.assertIn('ngày 2',reply['message']);self.assertIn('09:00–09:10',reply['message'])
+        self.assertEqual(self.snapshot(),before)
+
     def test_stale_button_and_expired_button_are_rejected(self):
         self.plan();action=self.suggestions()['Tối ưu lại lịch']
         from app.database.repositories.trip_draft_repository import TripDraftRepository

@@ -232,6 +232,8 @@ export class ChatActionValues {
 }
 
 export class ChatTravelRequest {
+  @IsOptional() @IsEnum({planner: 'planner', search: 'search', recommendation: 'recommendation'})
+  chatMode?: 'planner' | 'search' | 'recommendation';
   @IsOptional() @IsUUID('4')
   actionId?: string;
   @IsOptional() @ValidateNested() @Type(() => ChatActionValues)

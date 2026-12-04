@@ -18,11 +18,20 @@ import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { EmptyState, FormField } from '@/components/common'
 import { currency, day } from '@/lib/utils'
-import type { Itinerary, Stopover, TravelActivity } from '@/types/domain'
+import type { Itinerary, RoutingDaySummary, Stopover, TravelActivity } from '@/types/domain'
 import { intervalOverlapsDay, stopOverlapsDay } from './trip-schedule'
 import { activityCostInputValue, itineraryCostSummary, parseActivityCostInput } from './itinerary-cost'
 
 export type DeleteTarget = { kind: 'stop' | 'activity'; id: string; stopId?: string }
+
+function formatRouting(kilometers?: number | null, minutes?: number | null): string {
+  const values: string[] = []
+  if (typeof kilometers === 'number' && Number.isFinite(kilometers) && kilometers >= 0)
+    values.push(`${kilometers.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} km`)
+  if (typeof minutes === 'number' && Number.isFinite(minutes) && minutes >= 0)
+    values.push(`${minutes.toLocaleString('vi-VN', { maximumFractionDigits: 0 })} phút`)
+  return values.join(' · ')
+}
 
 type Props = {
   trip: Itinerary
@@ -37,6 +46,8 @@ type Props = {
   dirty?: boolean
   savingPlan?: boolean
   totalDistanceKm?: number | null
+  routingDays?: RoutingDaySummary[]
+  routingCurrent?: boolean
   onSavePlan?: () => Promise<void> | void
   onDiscardDraft?: () => void
   onEditTripMeta?: () => void
@@ -68,6 +79,8 @@ export function ItineraryTray({
   dirty = false,
   savingPlan = false,
   totalDistanceKm = null,
+  routingDays = [],
+  routingCurrent = true,
   onSavePlan,
   onDiscardDraft,
   onEditTripMeta,
@@ -88,6 +101,9 @@ export function ItineraryTray({
   const visibleStops = stops.filter(stop => stopOverlapsDay(stop, activeDay))
   const activityFormDay = activityForm?.start.slice(0, 10)
   const editorOpen = Boolean(stopForm || (activityForm && !activityForm.id))
+  const dayRouting = routingDays.find(item => item.date === activeDay)
+  const dayTravel = routingCurrent ? formatRouting(dayRouting?.totalDistanceKm, dayRouting?.totalTravelMinutes) : ''
+  const returnTravel = routingCurrent ? formatRouting(dayRouting?.returnLeg?.distanceKm, dayRouting?.returnLeg?.travelMinutes) : ''
   const activityCount = activities.filter(activity =>
     stops.some(stop => stop.id === activity.stopId),
   ).length
@@ -128,6 +144,15 @@ export function ItineraryTray({
       {!editorOpen && (
         <DayTabs days={days} activeDay={activeDay} stops={stops} onChange={onChangeDay} />
       )}
+      {!editorOpen && dayTravel && (
+        <div aria-label="Tổng di chuyển trong ngày" className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-3 text-sm text-[#1E3A5F]">
+          <Route size={16} className="shrink-0" />
+          <span>Di chuyển trong ngày: <strong>{dayTravel}</strong></span>
+        </div>
+      )}
+      {!editorOpen && !routingCurrent && routingDays.length > 0 && (
+        <p className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-900">Lịch đã chỉnh sửa; cần tính lại quãng đường và thời gian di chuyển.</p>
+      )}
 
       {stopForm ? (
         <StopEditor
@@ -157,6 +182,8 @@ export function ItineraryTray({
                         intervalOverlapsDay(activity.start, activity.end, activeDay),
                     )
                     .sort((a, b) => a.start.localeCompare(b.start))
+                  const incomingTravel = routingCurrent && (index > 0 || (stop.distanceKmFromPrevious ?? 0) > 0 || (stop.travelMinutesFromPrevious ?? 0) > 0)
+                    ? formatRouting(stop.distanceKmFromPrevious, stop.travelMinutesFromPrevious) : ''
                   return (
                     <article
                       key={stop.id}
@@ -167,6 +194,12 @@ export function ItineraryTray({
                           : 'border-slate-200')
                       }
                     >
+                      {incomingTravel && (
+                        <div aria-label={`Di chuyển đến ${stop.name}`} className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                          <Route size={13} className="shrink-0" />
+                          <span>{index === 0 ? 'Từ điểm xuất phát' : 'Từ địa điểm trước'} · {incomingTravel}</span>
+                        </div>
+                      )}
                       <span className="absolute -left-9 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-[#1E3A5F] text-xs font-bold text-white ring-4 ring-[#F8FAFC]">
                         {index + 1}
                       </span>
@@ -301,6 +334,12 @@ export function ItineraryTray({
                     </article>
                   )
                 })}
+                {returnTravel && (
+                  <div aria-label="Di chuyển đến điểm kết thúc" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+                    <Route size={14} />
+                    <span>Đến điểm kết thúc · {returnTravel}</span>
+                  </div>
+                )}
               </div>
             ) : (
               <EmptyState

@@ -90,6 +90,7 @@ vi.mock('./itinerary-map-adapter', () => ({
 
 import { TripDetailPage } from './trip-detail-page'
 import { PlannerPage } from './planner'
+import { repo } from '@/services'
 import { TripsPage, TripFormPage } from './trip-list-pages'
 
 function renderWithDataRouter(initialEntry: string) {
@@ -137,6 +138,28 @@ describe('Unified trip draft editor & chatbot flow', () => {
   })
 
   afterEach(cleanup)
+
+  it('confirms local draft deletion, allows cancellation and keeps saved trips intact', async () => {
+    const user = userEvent.setup()
+    useTripDraftStore.getState().initBlankAiDraft('tourist-1')
+    useTripDraftStore.getState().upsertStop({...savedStops[0]!, id:'draft-stop',tripId:''})
+    useTripDraftStore.getState().appendMessage({id:'draft-message',role:'user',text:'Lập lịch Đà Nẵng',createdAt:Date.now()})
+    renderWithDataRouter('/trips')
+    await user.click(screen.getByRole('button',{name:'Xóa bản nháp',exact:true}))
+    expect(screen.getByRole('dialog',{name:'Xóa bản nháp chưa lưu?'})).toBeInTheDocument()
+    await user.click(screen.getByRole('button',{name:'Giữ lại',exact:true}))
+    expect(useTripDraftStore.getState().trip).not.toBeNull()
+    expect(useTripDraftStore.getState().stops).toHaveLength(1)
+    await user.click(screen.getByRole('button',{name:'Xóa bản nháp',exact:true}))
+    await user.click(screen.getByRole('button',{name:'Xác nhận xóa bản nháp'}))
+    expect(useTripDraftStore.getState().trip).toBeNull()
+    expect(useTripDraftStore.getState().stops).toEqual([])
+    expect(useTripDraftStore.getState().messages).toEqual([])
+    expect(screen.queryByRole('link',{name:'Tiếp tục chỉnh sửa'})).not.toBeInTheDocument()
+    expect(screen.getByText(savedTrip.name)).toBeInTheDocument()
+    expect(repo.deleteTrip).not.toHaveBeenCalled()
+    expect(chatMock).not.toHaveBeenCalled()
+  })
 
   it('shows "Tạo bằng AI" label on /trips and opens /trips/new as an unsaved draft', async () => {
     const user = userEvent.setup()

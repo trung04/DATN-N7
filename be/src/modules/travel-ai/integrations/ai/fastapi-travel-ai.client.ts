@@ -41,7 +41,9 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
   }
 
   async recommend(input: RecommendInput): Promise<Recommendation[]> {
-    const result = await this.post('/api/v1/recommendations', input.userId, {
+    // Read-only background suggestions share the bounded search pool, not the
+    // user's planner lock. Identity remains server-bound in the request body.
+    const result = await this.post('/api/v1/recommendations', null, {
       user_id: input.userId,
       mode: input.personalized ? 'auto' : 'content_rating',
       query: input.query,
@@ -53,7 +55,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
       exclude_place_ids: input.excludePlaceIds ?? [],
       preference_alpha: input.preferences.length ? 0.85 : 0.5,
       limit: input.limit ?? 12,
-    });
+    }, true);
     return readRecommendations(result, input.userId);
   }
 
@@ -107,6 +109,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
       {
         user_id: input.userId,
         message: input.message,
+        ...(input.chatMode ? {chat_mode: input.chatMode} : {}),
         ...(input.actionId ? { action_id: input.actionId, action_values: input.actionValues ?? {} } : {}),
         ...(input.intent === 'recommendation' ? { intent: 'recommendation' } : {}),
         conversation_id: input.conversationId ?? null,
@@ -120,7 +123,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
         preview_only: input.intent === 'trip_planning',
       },
     );
-    return readChat(result, input.intent, input.userId);
+    return readChat(result, input.intent, input.userId, input.chatMode);
   }
 
   async searchPlaces(input: PlaceSearchInput): Promise<PlaceSearchPage> {

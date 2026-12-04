@@ -66,7 +66,7 @@ class SuggestedActions:
                 'party_size':[(f'{n} người',{'party_size':n}) for n in (1,2,4)],
                 'transport':[('Ô tô',{'transport':'driving'}),('Đi bộ',{'transport':'walking'}),('Xe đạp',{'transport':'cycling'})],
                 'preferences':[(f'Thích {p}',{'preferences':[p]}) for p in ('biển','ẩm thực','tâm linh')],
-                'duration_focus':[('Tự phân bổ thời gian',{'duration_focus':[]})]+[(f'Ưu tiên {p}',{'duration_focus':[p]}) for p in conv.get('draft',{}).get('preferences',[])[:3]],
+                'duration_focus':[('Tự phân bổ thời gian',{'duration_focus':[]})]+[(f'Ưu tiên {p}',{'duration_focus':[p]}) for p in (conv.get('draft',{}).get('preferences') or [])[:3]],
             }
             if key=='start_date':add('Chọn ngày khởi hành','requirements','date')
             elif key=='daily_window':add('Chọn giờ tham quan','requirements','window',args={'field':'daily_window'})
@@ -123,7 +123,11 @@ class SuggestedActions:
         elif tool=='modify_itinerary':
             if not values.start or not values.end:raise ValueError('Window required')
             day=picked[0]['day'];edit=DayEdit(user_id=body.user_id,expected_version=plan['version'],window={'start':values.start,'end':values.end})
-            changed=registry.execute(tool,{**base,'day':day,'edit':edit.model_dump(mode='json')})
+            from app.core.exceptions import PlanningInfeasible
+            try:changed=registry.execute(tool,{**base,'day':day,'edit':edit.model_dump(mode='json')})
+            except PlanningInfeasible:
+                return {'conversation_id':body.conversation_id,'intent':'replanning','status':'needs_clarification',
+                        'message':f'Chưa thể giữ đủ các điểm ngày {day} trong khung {values.start}–{values.end}. Bạn thử chọn khung giờ rộng hơn nhé; lịch chưa thay đổi.'}
             message=f'Đổi giờ ngày {day}: {values.start}–{values.end}'
             output={'status':'preview_updated','message':f'Mình đã đổi giờ riêng ngày {day}; các ngày khác giữ nguyên.','trip':changed['result']}
         elif tool in ('confirm_pending_change','cancel_pending_change'):

@@ -9,6 +9,24 @@ const action = {id, label: 'Chi tiết địa điểm', kind: 'select', options:
 const envelope = {conversation_id: id, intent: 'view_trip', status: 'answered', message: 'Thông tin', message_source: 'workflow', trip: null, suggested_actions: [action]};
 
 describe('Chat contextual action contracts', () => {
+  it('maps routing unavailability to a specific sanitized message', () => {
+    const failed={...envelope,status:'temporarily_unavailable',failure_code:'ROUTING_UNAVAILABLE',message:'untrusted upstream detail'};
+    try {
+      readChat(failed,'trip_planning','owner');
+      throw new Error('Expected routing failure');
+    } catch (error) {
+      expect(error).toMatchObject({code:'AI_ROUTING_UNAVAILABLE',category:'service_unavailable'});
+      expect((error as Error).message).toContain('thời gian di chuyển');
+      expect((error as Error).message).not.toContain('untrusted upstream detail');
+    }
+    expect(() => readChat({...failed,failure_code:'untrusted'},'trip_planning','owner')).toThrow('Dịch vụ AI hoặc dữ liệu lập lịch tạm thời chưa sẵn sàng.');
+  });
+  it('accepts discovery results only for the explicitly selected mode', () => {
+    const value={...envelope,intent:'place_search',discovery:{mode:'search',pois:[{place_id:id,place_type:'Attraction',city:'Đà Nẵng',score:.02,reasons:['Phù hợp']}]}};
+    expect(readChat(value,'trip_planning','owner','search').discovery?.items).toHaveLength(1);
+    expect(() => readChat(value,'trip_planning','owner')).toThrow();
+    expect(() => readChat(value,'trip_planning','owner','recommendation')).toThrow();
+  });
   it('preserves safe action descriptors through the AI bridge', () => {
     const response = readChat(envelope, 'trip_planning', 'owner');
     expect(response.suggestedActions).toEqual([action]);

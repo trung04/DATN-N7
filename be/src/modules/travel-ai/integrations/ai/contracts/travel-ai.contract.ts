@@ -228,12 +228,14 @@ export function readChat(
   value: unknown,
   expectedIntent: TravelChatIntent,
   userId: string,
+  expectedMode: 'planner' | 'search' | 'recommendation' = 'planner',
 ): ChatResult {
   const envelope = record(value);
   const temporarilyUnavailable =
     envelope.status === 'temporarily_unavailable' &&
     envelope.trip == null;
   const allowedAlternativeIntent =
+    (expectedIntent === 'trip_planning' && expectedMode !== 'planner' && envelope.intent === (expectedMode === 'search' ? 'place_search' : 'recommendation')) ||
     (temporarilyUnavailable && envelope.intent === null) ||
     (expectedIntent === 'recommendation' && envelope.intent === 'general_chat') ||
     (expectedIntent === 'trip_planning' &&
@@ -246,7 +248,8 @@ export function readChat(
   )
     invalid();
   const intent: TravelChatIntent = expectedIntent;
-  if (temporarilyUnavailable) throw new TravelAiException('unavailable');
+  if (temporarilyUnavailable)
+    throw new TravelAiException(envelope.failure_code === 'ROUTING_UNAVAILABLE' ? 'routing' : 'unavailable');
   const source = chatMessageSource(envelope.message_source);
   const common = {
     conversationId: text(envelope.conversation_id, 128),
@@ -255,6 +258,11 @@ export function readChat(
     ...(envelope.suggested_actions === undefined ? {} : {suggestedActions: readSuggestedActions(envelope.suggested_actions)}),
     messageSource: source,
     degraded: boolean(envelope.degraded ?? false),
+    ...(envelope.discovery === undefined ? {} : {discovery: (() => {
+      const result = record(envelope.discovery);
+      if (expectedMode === 'planner' || result.mode !== expectedMode) invalid();
+      return {mode: expectedMode as 'search' | 'recommendation', items: readRecommendationItems(result.pois)};
+    })()}),
   };
   if (temporarilyUnavailable) throw new TravelAiException('unavailable');
   if (intent === 'recommendation') {
@@ -300,6 +308,12 @@ function readPreviewResult(
     invalid();
 
   const rawDays = list(result.days, 14);
+  const routingNumber=(value: unknown): number | null=>{
+    if (value===undefined || value===null)return null;
+    const metric=number(value);
+    if (metric<0)invalid();
+    return metric;
+  };
   let distanceSum = 0;
   let hasDistance = false;
   const days = rawDays.map((item) => {
@@ -314,6 +328,12 @@ function readPreviewResult(
     }
     return {
       date: text(day.date, 10),
+      totalDistanceKm: routingNumber(day.total_distance_km),
+      totalTravelMinutes: routingNumber(day.total_travel_minutes),
+      returnLeg: day.return_leg == null ? null : (()=>{
+        const leg=record(day.return_leg);
+        return {distanceKm:routingNumber(leg.distance_km),travelMinutes:routingNumber(leg.duration_minutes)};
+      })(),
       activities: list(day.activities, 30).map((item) => {
         const activity = record(item);
         return {
@@ -321,6 +341,8 @@ function readPreviewResult(
           start: text(activity.start_time, 35),
           end: text(activity.end_time, 35),
           notes: texts(activity.notes, 50, 1000),
+          distanceKmFromPrevious: routingNumber(activity.distance_from_previous_km),
+          travelMinutesFromPrevious: routingNumber(activity.travel_time_from_previous),
         };
       }),
     };

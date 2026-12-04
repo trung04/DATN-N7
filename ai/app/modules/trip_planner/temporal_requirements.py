@@ -37,9 +37,25 @@ def temporal_evidence(message,today=None,context=None):
         if context.get('start_date'):
             departure=date(date.fromisoformat(str(context['start_date'])[:10]).year,month,day).isoformat()
         else:partial={'day':day,'month':month}
-    elif context.get('pending_start_date') and (match:=re.fullmatch(r'(?:nam\s+)?(\d{4})',text)):
-        pending=context['pending_start_date']
-        departure=date(int(match[1]),pending['month'],pending['day']).isoformat()
+    elif not departure:
+        pending=dict(context.get('pending_start_date') or {})
+        collecting_date=bool(pending or 'start_date' in context.get('pending_fields',[]))
+        # A day number is a calendar fragment only with departure wording or
+        # while answering the departure question, never an itinerary day edit.
+        day_match=re.search(r'\b(?:khoi hanh|xuat phat)(?:\s+vao)?(?:\s+ngay)?\s+(\d{1,2})(?![\d/:h])\b',text)
+        if not day_match and collecting_date:
+            day_match=re.search(r'\bngay\s+(\d{1,2})(?![\d/:h])\b',text) or re.fullmatch(r'(\d{1,2})',text)
+        if day_match:
+            day=int(day_match[1]);date(2000,1,day)
+            pending['day']=day
+        if pending:
+            if month:=re.search(r'\bthang\s+(\d{1,2})\b',text):
+                value=int(month[1]);date(2000,value,1);pending['month']=value
+            if year:=re.search(r'\bnam\s+(\d{4})\b',text) or re.fullmatch(r'(\d{4})',text):
+                pending['year']=int(year[1])
+            if all(pending.get(k) for k in ('day','month','year')):
+                departure=date(pending['year'],pending['month'],pending['day']).isoformat()
+            else:partial=pending
     durations=[m for m in re.finditer(r'\b('+NUMBER+r')\s+ngay\b',text)
                if not any(a<=m.start() and m.end()<=b for a,b in relative)
                and not re.search(r'\b(?:them|keo dai)\s*$',text[max(0,m.start()-30):m.start()])]
@@ -49,7 +65,8 @@ def temporal_evidence(message,today=None,context=None):
 def reconcile_temporal(message,fields,context,strict=False):
     fields=dict(fields);text=folded(message);evidence=temporal_evidence(message,context=context)
     if evidence['partial_date']:fields.pop('start_date',None)
-    if evidence['start_date'] and (not strict or 'start_date' in fields):fields['start_date']=evidence['start_date']
+    # Literal, validated calendar evidence must survive an omitted LLM slot.
+    if evidence['start_date']:fields['start_date']=evidence['start_date']
     if evidence['days'] is not None and (not strict or 'days' in fields):fields['days']=evidence['days']
     else:
         from .time_parser import parse_daily_window

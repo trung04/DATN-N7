@@ -47,6 +47,7 @@ export function TripDetailPage() {
   const aiDraftId = useTripDraftStore(s => s.aiDraftId)
   const aiDraftVersion = useTripDraftStore(s => s.aiDraftVersion)
   const totalDistanceKm = useTripDraftStore(s => s.totalDistanceKm)
+  const routingDays = useTripDraftStore(s => s.routingDays)
   const conversationId = useTripDraftStore(s => s.conversationId)
   const messages = useTripDraftStore(s => s.messages)
   const chatOpen = useTripDraftStore(s => s.chatOpen)
@@ -682,7 +683,9 @@ export function TripDetailPage() {
             isNewDraft={mode === 'new'}
             dirty={dirty}
             savingPlan={savingPlan}
-            totalDistanceKm={totalDistanceKm}
+            totalDistanceKm={dirtySinceAi ? null : totalDistanceKm}
+            routingDays={routingDays}
+            routingCurrent={!dirtySinceAi}
             onSavePlan={() => {
               void handleSavePlan(true)
             }}

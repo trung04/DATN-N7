@@ -26,6 +26,10 @@ class Settings:
 
     @classmethod
     def from_env(cls):
+        if env('TRIP_ROUTING_PROVIDER','configured') not in ('configured','ors','mapbox'):
+            raise ValueError('TRIP_ROUTING_PROVIDER must be configured, ors or mapbox')
+        if env('TRIP_ROUTING_PROVIDER')=='mapbox' and not (env('MAPBOX_ACCESS_TOKEN') or env('VITE_MAPBOX_ACCESS_TOKEN')):
+            raise ValueError('Mapbox routing requires MAPBOX_ACCESS_TOKEN or VITE_MAPBOX_ACCESS_TOKEN')
         if env('GEMINI_TOOL_CALLING','false').lower() not in ('true','false'):
             raise ValueError('GEMINI_TOOL_CALLING must be true or false')
         backend=env('TRIP_BACKEND_URL')

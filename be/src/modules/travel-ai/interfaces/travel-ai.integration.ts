@@ -44,11 +44,16 @@ export interface PlanPreview {
   warnings: string[];
   days: Array<{
     date: string;
+    totalDistanceKm?: number | null;
+    totalTravelMinutes?: number | null;
+    returnLeg?: {distanceKm: number | null; travelMinutes: number | null} | null;
     activities: Array<{
       placeId: string;
       start: string;
       end: string;
       notes: string[];
+      distanceKmFromPrevious?: number | null;
+      travelMinutesFromPrevious?: number | null;
     }>;
   }>;
 }
@@ -97,6 +102,7 @@ export interface PlaceSearchPage {
 export type TravelChatIntent = 'recommendation' | 'trip_planning';
 
 export interface ChatInput {
+  chatMode?: 'planner' | 'search' | 'recommendation';
   actionId?: string;
   actionValues?: { selectedIds?: string[]; start?: string; end?: string; date?: string };
   requestId?: string;
@@ -122,6 +128,7 @@ export interface SuggestedChatAction {
 }
 
 interface ChatResultBase {
+  discovery?: {mode: 'search' | 'recommendation'; items: Recommendation[]};
   suggestedActions?: SuggestedChatAction[];
   conversationId: string;
   intent: TravelChatIntent;

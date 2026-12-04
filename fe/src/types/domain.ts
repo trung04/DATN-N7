@@ -142,7 +142,7 @@ export interface RoomType { id: string; hotelId: string; name: string; descripti
 export interface RoomInventory { roomId: string; date: string; offered: number; price: number; revision: number }
 export interface Restaurant { id: string; name: string; city: string; area: string; cuisine: string; description: string; price: number; openingHours: string; rating?: number; image?: string }
 export interface TravelActivity { id: string; stopId: string; name: string; start: string; end: string; placeId?: string; order?: number; note: string; cost: number }
-export interface Stopover { id: string; tripId: string; placeId?: string; name: string; address: string; lat?: number; lng?: number; start: string; end: string; order: number; note: string }
+export interface Stopover { id: string; tripId: string; placeId?: string; name: string; address: string; lat?: number; lng?: number; start: string; end: string; order: number; note: string; distanceKmFromPrevious?: number | null; travelMinutesFromPrevious?: number | null }
 export interface Itinerary { id: string; userId: string; name: string; city: string; startDate: string; endDate: string; adults: number; children: number; budget: number; note: string; source: 'manual' | 'demo-planner'; status: 'DRAFT' | 'SAVED' | 'ARCHIVED'; updatedAt?: string }
 export interface Booking { id: string; bookingCode?: string; userId: string; hotelId: string; roomId: string; roomIds?: string[]; roomGuests?: RoomGuestAllocation[]; checkIn: string; checkOut: string; rooms: number; adults: number; children: number; guestName: string; guestEmail: string; guestPhone: string; specialRequest: string; total: number; nightlyPrices: number[]; status: BookingStatus; holdExpiresAt: string; createdAt: string; cancelledAt?: string; cancellationFee?: number; cancellationAllowedNow?: boolean; cancellationUnavailableReason?: string | null; cancellationFeeAmountNow?: number | null; cancellationPolicySnapshot?: CancellationPolicySnapshot; cancellationRulesSnapshot?: CancellationPolicySnapshot['rules']; policySnapshot: string; policyTermsSnapshot: CancellationTerms; refundId?: string; tripId?: string }
 export interface Payment { id: string; bookingId: string; status: PaymentStatus; amount: number; createdAt: string; reference?: string }
@@ -263,6 +263,12 @@ export interface TravelChatInput {
   currentDraft?: CurrentTripDraftSnapshot
   planner?: PlannerInput
 }
+export interface RoutingDaySummary {
+  date: string
+  totalDistanceKm: number | null
+  totalTravelMinutes: number | null
+  returnLeg?: { distanceKm: number | null; travelMinutes: number | null } | null
+}
 export interface PlannerResult {
   trip: Itinerary
   stops: Stopover[]
@@ -272,6 +278,7 @@ export interface PlannerResult {
   draftVersion?: number
   changedDay?: number | null
   totalDistanceKm?: number | null
+  routingDays?: RoutingDaySummary[]
   explanation: string
   warnings?: string[]
   costBreakdown?: { lodging: number; food: number; activities: number }

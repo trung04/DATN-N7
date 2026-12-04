@@ -20,13 +20,13 @@ def check_selection(name):
     selected=_selection.get()
     guarded={'optimize_trip','update_trip','save_trip','create_itinerary','modify_itinerary',
              'propose_itinerary_change','confirm_pending_change','cancel_pending_change',
-             'undo_last_change','reoptimize_itinerary','get_place_details','compare_places'}
+             'undo_last_change','reoptimize_itinerary','get_place_details','compare_places','search_places','recommend_places'}
     if selected is None or name not in guarded:return
     proposed,mode=selected
     aliases={'create_itinerary':{'create_itinerary','optimize_trip'},
              'modify_itinerary':{'modify_itinerary','update_trip','create_itinerary','optimize_trip'},
              'confirm_pending_change':{'confirm_pending_change','modify_itinerary','update_trip'}}
     allowed=aliases.get(proposed,{proposed})
-    readonly=name in ('propose_itinerary_change','cancel_pending_change','get_place_details','compare_places')
+    readonly=name in ('propose_itinerary_change','cancel_pending_change','get_place_details','compare_places','search_places','recommend_places')
     if name not in allowed or (not readonly and mode in ('consult','propose','cancel')):
         raise Conflict('Tool execution differs from validated model proposal')
