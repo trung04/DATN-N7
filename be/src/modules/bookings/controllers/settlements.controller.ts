@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../authorization/decorators/roles.decorator';
 import { UserEntity, UserRole } from '../../users/entities/user.entity';
 import { ConfirmSettlementRequest } from '../dtos/requests/confirm-settlement.request';
+import { CreateSettlementBatchesRequest, PreviewSettlementBatchesRequest, PreviewSettlementDetailsRequest } from '../dtos/requests/bulk-settlement-batches.request';
 import { CreateSettlementBatchRequest } from '../dtos/requests/create-settlement-batch.request';
 import { SettlementFailureRequest } from '../dtos/requests/settlement-failure.request';
 import { RequestSettlementPayout } from '../dtos/requests/request-settlement-payout.request';
@@ -51,6 +52,30 @@ export class SettlementsController {
   @Post()
   async create(@Body() input: CreateSettlementBatchRequest, @CurrentUser() user: UserEntity) {
     return settlementBatchResponse(await this.settlementsService.create(input, user.id));
+  }
+
+  @Post('bulk-preview')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Preview draft settlements for selected hotels or all hotels with candidate bookings' })
+  previewBulk(@Body() input: PreviewSettlementBatchesRequest) {
+    return this.settlementsService.previewBulk(input);
+  }
+
+  @Get('bulk-preview/:hotelId')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Read the booking breakdown for a hotel in a settlement preview' })
+  previewDetails(
+    @Param('hotelId', new ParseUUIDPipe({ version: '4' })) hotelId: string,
+    @Query() input: PreviewSettlementDetailsRequest,
+  ) {
+    return this.settlementsService.previewDetails(hotelId, input);
+  }
+
+  @Post('bulk')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Create confirmed settlement drafts and return an outcome for each hotel' })
+  createBulk(@Body() input: CreateSettlementBatchesRequest, @CurrentUser() user: UserEntity) {
+    return this.settlementsService.createBulk(input, user.id);
   }
 
   @Post(':id/approve')

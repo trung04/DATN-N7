@@ -1,4 +1,4 @@
-import type { AdminUserQuery, MapPlaceQuery, PartnerHotelQuery } from '@/types/domain'
+import type { AdminUserQuery, MapPlaceQuery, PartnerHotelQuery, SettlementPreviewDetailsInput } from '@/types/domain'
 import type { PublicPlaceQuery } from './api/client'
 
 export const queryKeys = {
@@ -18,6 +18,8 @@ export const queryKeys = {
   myPreference: (userId: string | undefined) => ['my-preference', userId] as const,
   preferenceOptions: ['preference-options'] as const,
   notifications: (userId: string | undefined) => ['notifications', userId] as const,
+  settlementBatches: ['settlement-batches'] as const,
+  settlementPreviewDetails: (hotelId: string, input: SettlementPreviewDetailsInput) => ['settlement-preview-details', hotelId, input] as const,
   touristBookings: (userId: string | undefined) => ['tourist-bookings', userId] as const,
   touristBooking: (userId: string | undefined, bookingId: string | undefined) =>
     ['tourist-booking', userId, bookingId] as const,

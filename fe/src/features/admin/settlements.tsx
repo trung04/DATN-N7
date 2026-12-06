@@ -1,70 +1,22 @@
-import { DateField } from '@/components/ui/date-input'
 import { PaginatedList } from '@/components/paginated-list'
-import { Pagination } from '@/components/pagination'
-import { usePagination } from '@/lib/use-pagination'
-import { pageItems } from '@/lib/pagination'
-import { useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Banknote, CheckCircle2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { SettlementBadge } from '../bookings/settlement-display'
 import { settlementEventLabel, settlementMoney as fmt } from '../bookings/settlement-format'
-import { Card, EmptyState, ErrorState, Feedback, FormField, LoadingState, PageHeader } from '@/components/common'
+import { Card, ErrorState, Feedback, FormField, LoadingState, PageHeader } from '@/components/common'
 import { api } from '@/services/api/client'
 import { dateTime, day, errorMessage } from '@/lib/utils'
-import type { PartnerHotelQuery, SettlementBatch } from '@/types/domain'
-
-const hotelsQuery: PartnerHotelQuery = { page: 1, limit: 100, sortBy: 'name', sortOrder: 'ASC' }
-
-export function AdminSettlementsPage() {
-  const queryClient = useQueryClient()
-  const hotels = useQuery({ queryKey: ['settlement-hotels'], queryFn: () => api.adminHotels(hotelsQuery) })
-  const batches = useQuery({ queryKey: ['settlement-batches'], queryFn: () => api.settlementBatches() })
-  const pagination = usePagination(batches.data?.length)
-  const [hotelId, setHotelId] = useState('')
-  const [periodStart, setPeriodStart] = useState('')
-  const [periodEnd, setPeriodEnd] = useState('')
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const create = async (event: FormEvent) => {
-    event.preventDefault()
-    setError(''); setNotice(''); setBusy(true)
-    try {
-      const batch = await api.createSettlementBatch({ hotelId, periodStart, periodEnd })
-      await queryClient.invalidateQueries({ queryKey: ['settlement-batches'] })
-      setNotice(`Đã tạo kỳ đối soát ${batch.id}.`)
-      setHotelId('')
-    } catch (cause) { setError(errorMessage(cause)) } finally { setBusy(false) }
-  }
-
-  if (hotels.isPending || batches.isPending) return <LoadingState />
-  if (hotels.isError) return <ErrorState message={errorMessage(hotels.error)} retry={() => { void hotels.refetch() }} />
-  if (batches.isError) return <ErrorState message={errorMessage(batches.error)} retry={() => { void batches.refetch() }} />
-
-  return <div className="management-list">
-    <PageHeader title="Đối soát và chi trả" description="Tạo bảng kê từ đơn đặt phòng đủ điều kiện, duyệt số liệu và ghi nhận giao dịch chuyển khoản cho khách sạn." />
-    <Card className="management-filters">
-      <h2 className="font-semibold text-slate-900">Tạo kỳ đối soát</h2>
-      <p className="mt-1 text-sm text-slate-500">Lấy theo ngày trả phòng trong kỳ. Đơn phải đến giờ trả phòng, đã hoàn tất, đã thanh toán và chưa phát sinh hoàn tiền. Mỗi đơn chỉ thuộc một kỳ.</p>
-      <form onSubmit={create} className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <FormField label="Khách sạn"><select required value={hotelId} onChange={event => setHotelId(event.target.value)}><option value="">Chọn khách sạn</option>{hotels.data.data.map(hotel => <option key={hotel.id} value={hotel.id}>{hotel.name}</option>)}</select></FormField>
-        <DateField label="Từ ngày" required value={periodStart} onChange={value => setPeriodStart(value)} />
-        <DateField label="Đến ngày" required min={periodStart || undefined} value={periodEnd} onChange={value => setPeriodEnd(value)} />
-        <div className="flex items-end"><Button disabled={busy || !hotelId || !periodStart || !periodEnd}>{busy ? 'Đang tạo…' : 'Tạo bảng kê'}</Button></div>
-      </form>
-      <div className="mt-3"><Feedback message={notice || error} kind={notice ? 'success' : 'error'} /></div>
-    </Card>
-    {batches.data.length ? <Card className="table-scroll"><table><thead><tr><th>Khách sạn</th><th>Kỳ</th><th>Đơn đặt phòng</th><th>Tổng đã thu</th><th>Hoa hồng</th><th>Thực trả</th><th>Trạng thái</th><th></th></tr></thead><tbody>{pageItems(batches.data, pagination.page, pagination.size).map(batch => <tr key={batch.id}><td className="font-medium">{batch.hotelNameSnapshot}</td><td>{day(batch.periodStart)} – {day(batch.periodEnd)}</td><td>{batch.bookingCount}</td><td>{fmt(batch.grossAmount, batch.currency)}</td><td>{fmt(batch.commissionAmount, batch.currency)}</td><td className="font-semibold">{fmt(batch.netAmount, batch.currency)}</td><td><SettlementBadge batch={batch} /></td><td><Link className="font-semibold text-[#1E3A5F] hover:underline" to={`/admin/settlements/${batch.id}`}>Chi tiết</Link></td></tr>)}</tbody></table></Card> : <EmptyState title="Chưa có kỳ đối soát" description="Chọn khách sạn và khoảng ngày để tạo bảng kê từ dữ liệu đơn đặt phòng thật." />}
-    <Pagination page={pagination.page} total={batches.data.length} onPageChange={pagination.setPage} size={pagination.size} onSizeChange={pagination.setSize} />
-  </div>
-}
+import { queryKeys } from '@/services/query-keys'
+import type { SettlementBatch } from '@/types/domain'
 
 export function AdminSettlementDetailPage() {
   const { id = '' } = useParams()
+  const { search } = useLocation()
+  const listUrl = '/admin/settlements' + search
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const batchQuery = useQuery({
@@ -90,7 +42,7 @@ export function AdminSettlementDetailPage() {
       queryClient.setQueryData(['settlement-batch', id], updated)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['settlement-batch', id] }),
-        queryClient.invalidateQueries({ queryKey: ['settlement-batches'] }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.settlementBatches }),
         queryClient.invalidateQueries({ queryKey: ['managed-bookings'] }),
         queryClient.invalidateQueries({ queryKey: ['partner-settlement-batches'] }),
       ])
@@ -113,7 +65,7 @@ export function AdminSettlementDetailPage() {
   const manualProcessing = batch.status === 'PROCESSING' && batch.transferMode === 'MANUAL'
 
   return <div>
-    <Link className="inline-flex items-center gap-2 text-sm font-medium text-[#1E3A5F]" to="/admin/settlements"><ArrowLeft size={16} /> Danh sách kỳ đối soát</Link>
+    <Link className="inline-flex items-center gap-2 text-sm font-medium text-[#1E3A5F]" to={listUrl}><ArrowLeft size={16} /> Danh sách kỳ đối soát</Link>
     <div className="mt-5"><PageHeader title={batch.hotelNameSnapshot} description={`Kỳ ${day(batch.periodStart)} – ${day(batch.periodEnd)} · ${batch.bookingCount} đơn đặt phòng · Mã ${batch.id}`} actions={<SettlementBadge batch={batch} />} /></div>
     <Card className="mb-5 p-5"><h2 className="font-semibold">Lịch sử xử lý</h2><PaginatedList key={batch.id} items={batch.events} label="Phân trang lịch sử đối soát">{visible => <ol className="mt-3 space-y-3">{visible.map(event => <li key={event.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-l-2 border-slate-200 pl-3 text-sm"><span><strong>{settlementEventLabel(event.toStatus, batch.transferMode === 'LEGACY_SIMULATED')}</strong>{event.note && !/(sandbox|mô phỏng|giả lập|demo[- ]?seed|simulation)/i.test(event.note) && <span className="ml-2 text-slate-600">{event.note}</span>}{event.transferReference && <span className="ml-2 font-mono text-slate-600">{event.transferReference}</span>}</span><time className="shrink-0 text-xs text-slate-500">{dateTime(event.createdAt)}</time></li>)}</ol>}</PaginatedList></Card>
     <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -137,7 +89,7 @@ export function AdminSettlementDetailPage() {
           {manualProcessing && <><FormField label="Mã giao dịch ngân hàng"><input required maxLength={255} value={transferReference} onChange={event => setTransferReference(event.target.value)} placeholder="Nhập sau khi ngân hàng xác nhận đã chuyển" /></FormField><Button disabled={busy || !transferReference.trim()} onClick={() => void run(row => api.confirmSettlementBatch(row.id, transferReference.trim()))}><CheckCircle2 size={16} /> Xác nhận đã chuyển thủ công</Button><FormField label="Lý do chuyển thất bại"><input maxLength={1000} value={failureReason} onChange={event => setFailureReason(event.target.value)} placeholder="Ví dụ: ngân hàng từ chối giao dịch" /></FormField><Button variant="secondary" disabled={busy || !failureReason.trim()} onClick={() => void run(row => api.failSettlementBatch(row.id, failureReason.trim()))}>Ghi nhận thất bại</Button></>}
           {batch.status === 'PAID' && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{batch.transferMode === 'LEGACY_SIMULATED' ? 'Đã ghi nhận chi trả mô phỏng.' : 'Đã ghi nhận chi trả.'} {batch.paidAt ? `Thời gian: ${dateTime(batch.paidAt)}.` : ''}</p>}
           <Feedback message={error} kind="error" />
-          <Button variant="ghost" onClick={() => navigate('/admin/settlements')}>Quay lại danh sách</Button>
+          <Button variant="ghost" onClick={() => navigate(listUrl)}>Quay lại danh sách</Button>
         </div>
       </Card>
     </div>

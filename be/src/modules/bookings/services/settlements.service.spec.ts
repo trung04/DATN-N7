@@ -42,6 +42,7 @@ describe('Production settlements', () => {
   const repository: jest.Mocked<SettlementRepository> = {
     findById: jest.fn(),
     findPage: jest.fn(),
+    findEligibleHotelIds: jest.fn(),
     findEligibleBookings: jest.fn(),
     countLivePayments: jest.fn(),
     createBatch: jest.fn(),
@@ -329,5 +330,74 @@ describe('Production settlements', () => {
     expect(repository.transition).toHaveBeenCalledWith(expect.objectContaining({
       nextStatus: SettlementBatchStatus.PAID, transferReference: 'TX-AUTO',
     }));
+  });
+
+  describe('manual bulk draft creation', () => {
+    const period = { periodStart: '2020-11-01', periodEnd: '2020-11-30' };
+    const eligible = Object.assign(new BookingEntity(), booking, { bookingCode: 'DEMO-1', checkOutDate: '2020-11-15' });
+
+    beforeEach(() => {
+      repository.findByHotelPeriod.mockImplementation(async (id) => id === 'already' ? batch : null);
+      repository.findEligibleBookings.mockImplementation(async (id) => id === 'no-bookings' ? [] : [eligible]);
+      hotels.getSettlementDestination.mockImplementation(async (hotelId: string) => ({
+        hotelId, hotelName: hotelId, ownerUserId: 'owner', checkOutTime: '12:00:00',
+        bankName: 'Test bank', bankAccountHolder: 'Test owner', bankAccountNumber: hotelId === 'missing-bank' ? '' : '1234567890',
+      }));
+    });
+
+    it('previews an existing draft, an eligible hotel, and skip reasons without creating anything', async () => {
+      const rows = await service.previewBulk({
+        ...period, scope: 'SELECTED', hotelIds: ['ready', 'already', 'missing-bank', 'no-bookings'],
+      });
+      expect(rows).toEqual(expect.arrayContaining([
+        expect.objectContaining({ hotelId: 'ready', status: 'READY', bookingCount: 1, netAmount: 850_000 }),
+        expect.objectContaining({ hotelId: 'already', status: 'EXISTS', batchId: batch.id }),
+        expect.objectContaining({ hotelId: 'missing-bank', status: 'SKIPPED', reason: expect.stringContaining('tài khoản ngân hàng') }),
+        expect.objectContaining({ hotelId: 'no-bookings', status: 'SKIPPED', reason: expect.stringContaining('Không có đơn') }),
+      ]));
+      expect(repository.findEligibleHotelIds).not.toHaveBeenCalled();
+      expect(repository.createBatch).not.toHaveBeenCalled();
+    });
+
+    it('uses the backend scope for all and keeps successful drafts when another hotel fails', async () => {
+      repository.findEligibleHotelIds.mockResolvedValue(['first', 'second']);
+      const rows = await service.previewBulk({ ...period, scope: 'ALL' });
+      const hotels = rows.flatMap((row) => row.status === 'READY' ? [{ hotelId: row.hotelId, version: row.version }] : []);
+      expect(repository.findEligibleHotelIds).toHaveBeenCalledWith(period.periodStart, period.periodEnd);
+      expect(hotels).toHaveLength(2);
+      repository.createBatch.mockRejectedValueOnce(new ConflictException('Concurrent booking change'))
+        .mockResolvedValueOnce({ ...batch, id: 'second-draft', status: SettlementBatchStatus.DRAFT });
+      const results = await service.createBulk({ ...period, hotels }, adminId);
+      expect(results.map(({ hotelId, status }) => [hotelId, status])).toEqual([['first', 'SKIPPED'], ['second', 'CREATED']]);
+      expect(repository.createBatch).toHaveBeenLastCalledWith(expect.objectContaining({ createdBy: adminId, hotelId: 'second' }), expect.any(Array));
+      expect(repository.transition).not.toHaveBeenCalled();
+      expect(payos.submitSettlementPayout).not.toHaveBeenCalled();
+    });
+
+    it('returns the booking breakdown and rejects details from a stale preview', async () => {
+      const [row] = await service.previewBulk({ ...period, scope: 'SELECTED', hotelIds: ['ready'] });
+      if (row?.status !== 'READY') throw new Error('Expected an eligible hotel');
+      const request = { ...period, version: row.version };
+      await expect(service.previewDetails(row.hotelId, request)).resolves.toEqual([{
+        bookingCode: 'DEMO-1', checkOutDate: '2020-11-15', grossAmount: 1_000_000,
+        commissionRate: 15, commissionAmount: 150_000, netAmount: 850_000,
+      }]);
+      repository.findEligibleBookings.mockResolvedValueOnce([Object.assign(new BookingEntity(), eligible, { checkOutDate: '2020-11-16' })]);
+      await expect(service.previewDetails(row.hotelId, request)).rejects.toBeInstanceOf(ConflictException);
+      expect(repository.createBatch).not.toHaveBeenCalled();
+    });
+
+    it('rejects changed amounts and reports batches that already exist when a request is retried', async () => {
+      const [row] = await service.previewBulk({ ...period, scope: 'SELECTED', hotelIds: ['ready'] });
+      if (row?.status !== 'READY') throw new Error('Expected an eligible hotel');
+      const request = { ...period, hotels: [{ hotelId: row.hotelId, version: row.version }] };
+      repository.findEligibleBookings.mockResolvedValueOnce([{ ...eligible, amount: 2_000_000 }]);
+      await expect(service.createBulk(request, adminId)).resolves.toEqual([
+        expect.objectContaining({ status: 'SKIPPED', reason: expect.stringContaining('Số liệu đã thay đổi') }),
+      ]);
+      repository.findByHotelPeriod.mockResolvedValueOnce(batch);
+      await expect(service.createBulk(request, adminId)).resolves.toEqual([expect.objectContaining({ status: 'EXISTS', batchId: batch.id })]);
+      expect(repository.createBatch).not.toHaveBeenCalled();
+    });
   });
 });

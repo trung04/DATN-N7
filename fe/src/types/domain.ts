@@ -206,6 +206,28 @@ export interface PlatformSettingSection {
 }
 export interface SettlementBatchItem { id: string; settlementBatchId: string; bookingId: string; bookingCodeSnapshot: string; checkOutDateSnapshot: string; paymentReferenceSnapshot: string | null; currencySnapshot: string; grossAmount: number; commissionRateSnapshot: number; commissionAmount: number; netAmount: number; createdAt: string }
 export interface SettlementBatchEvent { id: string; settlementBatchId: string; fromStatus: SettlementStatus | null; toStatus: SettlementStatus; actorUserId: string | null; note: string | null; transferReference: string | null; createdAt: string }
+interface SettlementHotel { hotelId: string; hotelName?: string }
+export interface SettlementPeriod { periodStart: string; periodEnd: string }
+export type SettlementPreviewInput = SettlementPeriod & ({ scope: 'SELECTED'; hotelIds: string[] } | { scope: 'ALL' })
+export type SettlementPreviewDetailsInput = SettlementPeriod & { version: string }
+export type SettlementBulkInput = SettlementPeriod & { hotels: { hotelId: string; version: string }[] }
+type SettlementPreviewIssue = SettlementHotel & (
+  | { status: 'EXISTS'; batchId: string }
+  | { status: 'SKIPPED' | 'FAILED'; reason: string }
+)
+export type SettlementPreviewReady = SettlementHotel & {
+  status: 'READY'; version: string; currency: string; bookingCount: number; grossAmount: number; commissionAmount: number; netAmount: number
+}
+export type SettlementPreviewRow = SettlementPreviewIssue | SettlementPreviewReady
+export interface SettlementPreviewItem {
+  bookingCode: string
+  checkOutDate: string
+  grossAmount: number
+  commissionRate: number
+  commissionAmount: number
+  netAmount: number
+}
+export type SettlementCreationResult = SettlementPreviewIssue | (SettlementHotel & { status: 'CREATED'; batchId: string })
 export interface SettlementBatch { id: string; hotelId: string; hotelNameSnapshot: string; ownerUserId: string; periodStart: string; periodEnd: string; currency: string; bookingCount: number; grossAmount: number; commissionAmount: number; adjustmentAmount: number; netAmount: number; status: SettlementStatus; automatic?: boolean; bankNameSnapshot: string; bankAccountNumberSnapshot: string; bankAccountHolderSnapshot: string; approvedBy: string | null; approvedAt: string | null; processingAt: string | null; paidAt: string | null; failedAt: string | null; failureReason: string | null; transferReference: string | null; transferMode?: 'MANUAL' | 'LEGACY_SIMULATED' | 'PAYOS'; payoutUnavailableReason?: string | null; providerTransferId?: string | null; revision: number; createdAt: string; updatedAt: string; items: SettlementBatchItem[]; events: SettlementBatchEvent[] }
 
 export interface AppData {
