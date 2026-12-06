@@ -51,7 +51,8 @@ const AdminPartners = lazy(() => import('@/features/admin/hotel-owners').then(m 
 const AdminAmenities = lazy(() => import('@/features/admin/amenities').then(m => ({ default: m.AdminAmenitiesPage })))
 const AdminPlaces = lazy(() => import('@/features/admin/places').then(m => ({ default: m.AdminPlacesPage })))
 const AdminSettings = lazy(() => import('@/features/admin/settings').then(m => ({ default: m.AdminSettingsPage })))
-const AdminSettlements = lazy(() => import('@/features/admin/settlements').then(m => ({ default: m.AdminSettlementsPage })))
+const AdminSettlements = lazy(() => import('@/features/admin/pages/settlement-list-page').then(m => ({ default: m.AdminSettlementsPage })))
+const AdminSettlementCreate = lazy(() => import('@/features/admin/pages/settlement-create-page').then(m => ({ default: m.AdminSettlementCreatePage })))
 const AdminSettlementDetail = lazy(() => import('@/features/admin/settlements').then(m => ({ default: m.AdminSettlementDetailPage })))
 const ReportDashboard = lazy(() => import('@/features/reports/dashboard').then(m => ({ default: m.ReportDashboardPage })))
 const PartnerSettlements = lazy(() => import('@/features/partner/settlements').then(m => ({ default: m.PartnerSettlementsPage })))
@@ -153,6 +154,7 @@ const appRouteElements = (
         <Route path="cancellation-policies" element={<CancellationPolicies admin />} />
         <Route path="bookings" element={<BookingManagement admin />} />
         <Route path="settlements" element={<AdminSettlements />} />
+        <Route path="settlements/new" element={<AdminSettlementCreate />} />
         <Route path="settlements/:id" element={<AdminSettlementDetail />} />
         <Route path="reviews" element={<ReviewManagement admin />} />
         <Route path="reports" element={<ReportDashboard admin />} />

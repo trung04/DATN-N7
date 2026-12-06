@@ -67,6 +67,7 @@ export interface SettlementTransition {
 
 export interface SettlementRepository {
   countLivePayments(bookingIds: string[]): Promise<number>;
+  findEligibleHotelIds(periodStart: string, periodEnd: string): Promise<string[]>;
   findEligibleBookings(
     hotelId: string,
     periodStart: string,

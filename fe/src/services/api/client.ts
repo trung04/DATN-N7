@@ -10,6 +10,7 @@ import { aiRequestTimeoutMs, apiAssetUrl, apiBaseURL as baseURL, request } from 
 export { apiAssetUrl }
 import type { HotelLocationResult } from '@/lib/hotel-location-search'
 import type { RoomImage, AdminHotelReviewCommand, AdminHotelReviewHistory, AdminPlace, AdminUser, AdminUserPage, AdminUserQuery, AmenityOption, Booking, BookingInput, BookingListQuery, CancellationPolicy, CancellationPolicyInput, CancellationPolicySchedule, CancellationPolicySnapshot, CreateAdminUserInput, Destination, Hotel, HotelOwnerPage, HotelOwnerProfile, Itinerary, ManagedBooking, ManagedRoom, ManagedRoomInput, ManagedRoomPage, Notification, PartnerHotel, PartnerHotelDocumentInput, PartnerHotelInput, PartnerHotelPage, PartnerHotelQuery, Payment, PlaceAdminListItem, PlaceAdminRequest, PlaceCatalogOptions, PlannerResult, Refund, ReportQuery, ReportSummary, ReportTimeseries, Review, ReviewManagementQuery, ReviewModerationAction, ReviewModerationHistory, ReviewSummary, Role, RoomType, RoomGuestPolicy, RoomGuestPolicyInput, SaveItineraryPlanInput, SettlementBatch, SettlementStatus, Stopover, TravelActivity, TravelChatResponse, TravelPreference, TravelRecommendation, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
+import type { SettlementBulkInput, SettlementCreationResult, SettlementPreviewDetailsInput, SettlementPreviewInput, SettlementPreviewItem, SettlementPreviewRow } from '@/types/domain'
 import type { MockRepository } from '../mock/logic'
 import type { CreateManagedRoomBatchInput } from '@/types/domain'
 
@@ -429,6 +430,9 @@ type SettlementsApi = {
   requestSettlementPayout: (id: string, revision: number) => Promise<SettlementBatch>
   settlementBatch: (id: string) => Promise<SettlementBatch>
   createSettlementBatch: (input: { hotelId: string; periodStart: string; periodEnd: string }) => Promise<SettlementBatch>
+  previewSettlementBatches: (input: SettlementPreviewInput) => Promise<SettlementPreviewRow[]>
+  settlementPreviewDetails: (hotelId: string, input: SettlementPreviewDetailsInput) => Promise<SettlementPreviewItem[]>
+  createSettlementBatches: (input: SettlementBulkInput) => Promise<SettlementCreationResult[]>
   approveSettlementBatch: (id: string) => Promise<SettlementBatch>
   startSettlementBatch: (id: string) => Promise<SettlementBatch>
   confirmSettlementBatch: (id: string, transferReference: string) => Promise<SettlementBatch>
@@ -965,6 +969,9 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
   requestSettlementPayout: (id, revision) => request<SettlementBatch>({ method: 'POST', url: '/settlements/' + id + '/payout', data: { revision } }),
   settlementBatch: id => request<SettlementBatch>({ method: 'GET', url: '/settlements/' + id }),
   createSettlementBatch: input => request<SettlementBatch>({ method: 'POST', url: '/settlements', data: input }),
+  previewSettlementBatches: input => request<SettlementPreviewRow[]>({ method: 'POST', url: '/settlements/bulk-preview', data: input }),
+  settlementPreviewDetails: (hotelId, input) => request<SettlementPreviewItem[]>({ method: 'GET', url: `/settlements/bulk-preview/${hotelId}`, params: input }),
+  createSettlementBatches: input => request<SettlementCreationResult[]>({ method: 'POST', url: '/settlements/bulk', data: input }),
   approveSettlementBatch: id => request<SettlementBatch>({ method: 'POST', url: '/settlements/' + id + '/approve' }),
   startSettlementBatch: id => request<SettlementBatch>({ method: 'POST', url: '/settlements/' + id + '/start' }),
   confirmSettlementBatch: (id, transferReference) => request<SettlementBatch>({ method: 'POST', url: '/settlements/' + id + '/confirm', data: { transferReference } }),
