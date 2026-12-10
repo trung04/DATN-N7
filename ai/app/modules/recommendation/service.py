@@ -1,3 +1,4 @@
+from app.core.timing import measure
 """Place indexing and the current content-based + Bayesian rating service."""
 import hashlib
 import json
@@ -14,7 +15,7 @@ from .place_document import DOCUMENT_VERSION, place_document
 from .schemas import PlaceData
 
 logger = logging.getLogger(__name__)
-RANKING_VERSION = 'auto-content-rating-guarded-mmr-v2'
+RANKING_VERSION = "explicit-content-rating-guarded-mmr-v4"
 
 
 class RecommendationService:
@@ -30,39 +31,51 @@ class RecommendationService:
     def _text(self, place):
         return place_document(place, getattr(self.embedding, "max_text_length", 8000))
 
-    def upsert_places(self, places, *, return_embeddings=False):
+    def upsert_places(self, places, *, return_embeddings=False, timings=None):
         results = []
         with self.lock:
             for item in places:
-                place = item.model_dump(mode="json")
-                text = self._text(place)
+                place = (self.store.indexing_place(item) if hasattr(self.store,'indexing_place') else
+                         json.loads(self.store.place(item.place_id)['data']) if hasattr(self.store,'save_place_embedding')
+                         else item.model_dump(mode='json'))
+                place_id = place['place_id']
+                with measure(timings, "PREPROCESS"):
+                    text = self._text(place)
                 digest = hashlib.sha256((self.model + text).encode()).hexdigest()
                 with self.store.connection() as db:
-                    old = db.execute("SELECT vector,content_hash,model FROM places WHERE id=?", (item.place_id,)).fetchone()
+                    old = db.execute("SELECT vector,content_hash,model FROM places WHERE id=?", (place_id,)).fetchone()
                 reused = bool(old and old[1] == digest and old[2] == self.model and old[0])
                 if reused:
                     vector = json.loads(old[0])
                 else:
-                    value = normalize(self.embedding.embed_text(text))
+                    with measure(timings, "EMBEDDING"):
+                        value = normalize(self.embedding.embed_text(text))
                     if value is None or len(value) != self.embedding.dimensions:
                         raise ValueError("Model trả embedding rỗng hoặc sai số chiều")
                     vector = value.tolist()
-                with self.store.connection() as db:
-                    db.execute("""INSERT INTO places VALUES (?,?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET
-                        data=excluded.data,vector=excluded.vector,content_hash=excluded.content_hash,model=excluded.model,indexed=0""",
-                        (item.place_id, json.dumps(place, ensure_ascii=False), json.dumps(vector), digest, self.model))
+                if hasattr(self.store, 'save_place_embedding'):
+                    self.store.save_place_embedding(place_id, place, vector, digest, self.model)
+                else:
+                    with self.store.connection() as db:
+                        db.execute("""INSERT INTO places VALUES (?,?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET
+                            data=excluded.data,vector=excluded.vector,content_hash=excluded.content_hash,model=excluded.model,indexed=0""",
+                            (place_id, json.dumps(place, ensure_ascii=False), json.dumps(vector), digest, self.model))
                 indexed = True
                 try:
-                    self.content.upsert(place, vector, self.model)
+                    with measure(timings, "QDRANT_WRITE"):
+                        self.content.upsert(place, vector, self.model)
                 except Exception:
                     logger.exception("Qdrant indexing pending for %s", item.place_id)
                     indexed = False
                 else:
-                    with self.store.connection() as db:
-                        db.execute("UPDATE places SET indexed=1 WHERE id=?", (item.place_id,))
-                result = {"place_id": item.place_id, "indexed": indexed}
+                    if hasattr(self.store, 'mark_place_indexed'):
+                        self.store.mark_place_indexed(place_id)
+                    else:
+                        with self.store.connection() as db:
+                            db.execute("UPDATE places SET indexed=1 WHERE id=?", (place_id,))
+                result = {"place_id": place_id, "indexed": indexed}
                 if return_embeddings:
-                    result.update({"point_id": self.content.point_id(item.place_id),
+                    result.update({"point_id": self.content.point_id(place_id),
                         "model": self.embedding.model_name, "dimensions": self.embedding.dimensions,
                         "collection": self.content.collection, "vector_name": self.content.vector_name,
                         "embedding": vector, "content_hash": digest, "reused_embedding": reused})
@@ -86,20 +99,31 @@ class RecommendationService:
         return vector if vector is not None and vector.shape == (self.embedding.dimensions,) else None
 
     def recommend(self, request, *, now=None, log=True):
+        if request.infer_place_type and not request.place_type and request.query:
+            from app.modules.semantic_search.text_utils import folded,negative_before,TYPES
+            import re
+            text=folded(request.query)
+            matches=[kind for kind,aliases in TYPES.items() if any(
+                (match:=re.search(r'\b'+re.escape(alias)+r'\b',text)) and
+                not negative_before(text,match.start()) for alias in aliases)]
+            if len(matches)==1:
+                request=request.model_copy(update={'place_type':matches[0]})
         with self.lock:
-            if request.mode in ('tfidf', 'semantic'):
-                from .content_baselines import recommend_baseline
-                return recommend_baseline(self, request, now=now, log=log)
             return recommend_content_rating(self, request, now=now, log=log)
 
     def status(self):
-        rows = self.store.places()
+        if hasattr(self.store,'catalog_counts'):
+            count,pending=self.store.catalog_counts(self.model)
+        else:
+            rows = self.store.places()
+            count=len(rows)
+            pending=sum(not r['indexed'] or r['model']!=self.model or not r['content_hash'] for r in rows)
         total = self.config.content_weight + self.config.quality_weight
         return {"collection": self.content.collection, "vector_name": self.content.vector_name,
                 "document_version": DOCUMENT_VERSION, "reviews_in_place_vector": False,
-                "places": len(rows), "pending_index": sum(not r["indexed"] or r["model"] != self.model or not r["content_hash"] for r in rows),
-                "embedding_model": self.model, "model_version": self.version, "mode": "auto",
-                "supported_modes": ['auto', 'tfidf', 'semantic', 'content_rating', 'personalized_mmr'],
+                "places": count, "pending_index": pending,
+                "embedding_model": self.model, "model_version": self.version, "mode": "content_rating",
+                "supported_modes": ["content_rating", "personalized_mmr"],
                 "ranking_config": {"content_weight": self.config.content_weight / total,
                                    "quality_weight": self.config.quality_weight / total,
                                    "prior_strength": self.config.prior_strength,

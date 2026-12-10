@@ -21,6 +21,14 @@ import {
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
+export class RecommendationInteractionRequest {
+  @IsUUID('4')
+  placeId: string;
+
+  @IsEnum({ VIEW: 'view', FAVORITE: 'favorite' })
+  action: 'view' | 'favorite';
+}
+
 export class RecommendTravelRequest {
   @Transform(trim)
   @IsString()
@@ -92,6 +100,10 @@ export class ExploreChatRequest {
   message: string;
 
   @IsOptional()
+  @IsEnum({ search: 'search', recommendation: 'recommendation' })
+  mode?: 'search' | 'recommendation';
+
+  @IsOptional()
   @Transform(trim)
   @IsString()
   @MaxLength(128)
@@ -129,6 +141,16 @@ export class CurrentTripDraftStopRequest {
 }
 
 export class ExploreRecommendationsRequest {
+  @IsOptional()
+  @Matches(/^[A-Z0-9_-]{1,50}$/)
+  categoryCode?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsUUID('4', { each: true })
+  excludePlaceIds?: string[];
+
   @IsOptional()
   @Transform(trim)
   @IsString()
@@ -203,7 +225,41 @@ export class CurrentTripDraftRequest {
   stops: CurrentTripDraftStopRequest[] = [];
 }
 
+export class ChatActionValues {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @IsUUID('4', { each: true })
+  selectedIds?: string[];
+
+  @IsOptional()
+  @Matches(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+  start?: string;
+
+  @IsOptional()
+  @Matches(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+  end?: string;
+
+  @IsOptional()
+  @IsDateString()
+  @MaxLength(10)
+  date?: string;
+}
+
 export class ChatTravelRequest {
+  @IsOptional()
+  @IsUUID('4')
+  actionId?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ChatActionValues)
+  actionValues?: ChatActionValues;
+
+  @IsOptional()
+  @IsUUID('4')
+  requestId?: string;
+
   @Transform(trim)
   @IsString()
   @IsNotEmpty()

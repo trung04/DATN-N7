@@ -27,5 +27,6 @@ export interface PlaceTaxonomyRepository {
   create(kind: PlaceTaxonomyKind, input: SavePlaceTaxonomyData): Promise<PlaceTaxonomyData>;
   update(kind: PlaceTaxonomyKind, id: string, input: Omit<SavePlaceTaxonomyData, 'code'>): Promise<PlaceTaxonomyData>;
   countReferences(kind: PlaceTaxonomyKind, id: string): Promise<PlaceTaxonomyReferences>;
+  findReferencedPlaceIds?(kind: PlaceTaxonomyKind, id: string): Promise<string[]>;
   delete(kind: PlaceTaxonomyKind, id: string): Promise<void>;
 }

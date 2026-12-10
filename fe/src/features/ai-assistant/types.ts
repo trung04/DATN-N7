@@ -1,4 +1,16 @@
-import type { TravelRecommendation } from '@/types/domain'
+import type { SuggestedChatAction, TravelRecommendation } from '@/types/domain'
+
+export interface TripAnswerEntry {
+  key: string
+  label: string
+  value: string
+  custom?: boolean
+}
+
+export interface TripAnswersHandle {
+  clear: () => void
+  remove: (key: string) => void
+}
 
 export interface AssistantMessage {
   id: string
@@ -7,6 +19,7 @@ export interface AssistantMessage {
   createdAt: number
   degraded?: boolean
   error?: boolean
+  suggestedActions?: SuggestedChatAction[]
   resultTurnId?: string
   resultLabel?: string
   resultCount?: number

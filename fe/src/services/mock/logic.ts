@@ -1,4 +1,5 @@
-import type { CancellationPreview } from '@/types/domain'
+import { computeDayRoutingSignature } from '@/features/trips/routing-summary'
+import type { CancellationPreview, ItineraryRoutingSummary, RoutePreviewRequest } from '@/types/domain'
 import type { AdminUser, AdminUserPage, AdminUserQuery, AppData, Booking, BookingInput, CreateAdminUserInput, Itinerary, Payment, PlannerInput, PlannerResult, RoomType, SaveItineraryPlanInput, Stopover, TravelActivity, TravelChatInput, TravelChatResponse, TravelPreferenceInput, TravelRecommendation, TwoFactorRecoveryCodes, TwoFactorSetup, TwoFactorVerification, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
 import { assert } from '@/lib/errors'
 import { addDay, nights, overlap, stayDays, todayPlus, uid } from '@/lib/utils'
@@ -281,15 +282,54 @@ export const mock = {
       return { ...item, score: matches.length, reason: matches.length ? 'Phù hợp: ' + matches.slice(0, 3).join(', ') : 'Có trong danh mục du lịch của hệ thống' }
     }).sort((a, b) => b.score - a.score).slice(0, 12)
   },
-  exploreChat: async (input: { message: string; conversationId?: string; preferences?: string[] }): Promise<TravelChatResponse> => {
+  exploreChat: async (input: { message: string; mode?: 'search' | 'recommendation'; conversationId?: string; preferences?: string[] }): Promise<TravelChatResponse> => {
     const query = [input.message, ...(input.preferences ?? [])].join(' ')
     const pois = await mock.recommend(query)
-    return { conversationId: input.conversationId ?? uid('conversation'), intent: 'recommendation', status: 'answered', message: `Mình tìm được ${pois.length} địa điểm phù hợp trong dữ liệu demo.`, messageSource: 'template', degraded: false, result: { type: 'recommendation', pois } }
+    return { conversationId: input.conversationId ?? uid('conversation'), discoveryMode: input.mode ?? 'recommendation', intent: 'recommendation', status: 'answered', message: `Mình tìm được ${pois.length} địa điểm phù hợp trong dữ liệu demo.`, messageSource: 'template', degraded: false, result: { type: 'recommendation', pois } }
   },
-  exploreRecommendations: async (input?: { query?: string; city?: string; preferences?: string[] }): Promise<{ items: TravelRecommendation[]; personalized: boolean }> => {
+  exploreRecommendations: async (input?: { query?: string; city?: string; categoryCode?: string; preferences?: string[]; excludePlaceIds?: string[] }): Promise<{ items: TravelRecommendation[]; personalized: boolean; source?: 'ai' | 'rating_fallback' }> => {
     const query = [input?.query, input?.city, ...(input?.preferences ?? [])].filter(Boolean).join(' ') || 'Địa điểm du lịch nổi bật'
-    const items = await mock.recommend(query)
-    return { items, personalized: false }
+    const excluded = new Set(input?.excludePlaceIds ?? [])
+    const items = (await mock.recommend(query)).filter(item => !excluded.has(item.id))
+    return { items, personalized: false, source: 'ai' }
+  },
+  recordRecommendationInteraction: async (_placeId: string, _action: 'view' | 'favorite'): Promise<{ recorded: boolean }> => ({ recorded: true }),
+  calculateItineraryRoute: async (input: RoutePreviewRequest): Promise<ItineraryRoutingSummary> => {
+    const profile = input.profile ?? 'driving'
+    const days = input.days.map(day => {
+      const ordered = [...day.stops].sort((a, b) => a.stopOrder - b.stopOrder)
+      const legs = ordered.slice(1).map((stop, idx) => {
+        const prev = ordered[idx]!
+        const dx = (stop.longitude - prev.longitude) * 107
+        const dy = (stop.latitude - prev.latitude) * 111
+        const km = Math.max(0.2, Math.round(Math.hypot(dx, dy) * 100) / 100)
+        const speed = profile === 'walking' ? 4.5 : profile === 'cycling' ? 14 : 30
+        return { fromOrder: prev.stopOrder, toOrder: stop.stopOrder, distanceKm: km, durationMinutes: Math.max(1, Math.round((km / speed) * 60)) }
+      })
+      const totalDistanceKm = Math.round(legs.reduce((s, l) => s + l.distanceKm, 0) * 100) / 100
+      const totalTravelMinutes = Math.round(legs.reduce((s, l) => s + l.durationMinutes, 0) * 10) / 10
+      return {
+        date: day.date,
+        profile,
+        source: 'mapbox_directions' as const,
+        signature: computeDayRoutingSignature(profile, ordered),
+        stopCount: ordered.length,
+        totalDistanceKm,
+        totalTravelMinutes,
+        legs,
+        returnLeg: null,
+        geometry: ordered.length >= 2 ? { type: 'LineString' as const, coordinates: ordered.map(s => [s.longitude, s.latitude] as [number, number]) } : null,
+        warnings: [],
+      }
+    })
+    return {
+      version: 1,
+      defaultProfile: profile,
+      calculatedAt: new Date().toISOString(),
+      totalDistanceKm: Math.round(days.reduce((s, d) => s + (d.totalDistanceKm ?? 0), 0) * 100) / 100,
+      totalTravelMinutes: Math.round(days.reduce((s, d) => s + (d.totalTravelMinutes ?? 0), 0) * 10) / 10,
+      days,
+    }
   },
   chat: async (input: TravelChatInput): Promise<TravelChatResponse> => {
     if (input.intent === 'recommendation') {
@@ -382,9 +422,9 @@ export const mock = {
       const oldStopIds = new Set(data.stops.filter(s => s.tripId === tripId).map(s => s.id))
       data.activities = data.activities.filter(a => !oldStopIds.has(a.stopId))
       data.stops = data.stops.filter(s => s.tripId !== tripId)
-      Object.assign(existing, { ...input.trip, id: tripId, userId, status: 'SAVED' as const, updatedAt: new Date().toISOString() })
+      Object.assign(existing, { ...input.trip, id: tripId, userId, status: 'SAVED' as const, updatedAt: new Date().toISOString(), routingSummary: input.routingSummary ?? null })
     } else {
-      data.trips.push({ ...input.trip, id: tripId, userId, status: 'SAVED' as const, updatedAt: new Date().toISOString() })
+      data.trips.push({ ...input.trip, id: tripId, userId, status: 'SAVED' as const, updatedAt: new Date().toISOString(), routingSummary: input.routingSummary ?? null })
     }
     const sortedStops = [...input.stops].sort((a, b) => a.start.localeCompare(b.start))
     const stopIdMap = new Map<string, string>()

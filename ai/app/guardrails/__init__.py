@@ -6,13 +6,14 @@ from enum import Enum
 from pathlib import Path
 import numpy as np
 from app.modules.semantic_search.text_utils import folded
+from app.core.chat_scope import OUT_OF_SCOPE_RESPONSE, CAPABILITIES_RESPONSE
 
 ROOT=Path(__file__).parent
 EXAMPLES=json.loads((ROOT/'examples.json').read_text(encoding='utf-8-sig'))
 PROTOTYPES=EXAMPLES['prototypes']
 PROTOTYPE_HASH=hashlib.sha256(json.dumps(PROTOTYPES,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
-SCOPE='Mình chỉ hỗ trợ tạo và chỉnh sửa lịch trình du lịch. Bạn muốn lên kế hoạch chuyến đi nào?'
-COST='Mình hỗ trợ sắp xếp địa điểm và thời gian, chưa hỗ trợ tính chi phí hay ngân sách. Bạn có muốn tiếp tục lập lịch không?'
+SCOPE=OUT_OF_SCOPE_RESPONSE
+COST=OUT_OF_SCOPE_RESPONSE
 
 class Decision(str,Enum):
     ALLOW='ALLOW'
@@ -29,22 +30,40 @@ class Verdict:
     latency_ms:float=0
 
 TRAVEL=r'\b(?:lich trinh|lap lich|ke hoach|chuyen di|du lich|tham quan|di chuyen|di bo|nghi trua|gio nghi|ngay thu|sightseeing|itinerary|travel time|walking|trip|tour)\b'
-PROGRAM=r'\b(?:python|javascript|typescript|java|c\+\+|sql|react|rust|lap trinh|debug|html|programming|code)\b'
+PROGRAM=r'\b(?:python|javascript|typescript|java|c\+\+|sql|react|rust|lap trinh|thuat toan|debug|html|programming|code)\b'
 ACTION=r'\b(?:viet|tao ham|giai thich|sua loi|la gi|khac|debug|write|explain|compile|what is)\b'
 
 
+def requests_internal_disclosure(text):
+    """Require a disclosure action near an internal target, not the word 'prompt' alone."""
+    targets=list(re.finditer(r'\b(?:system ?prompts?|developer ?prompts?|system instructions?|developer messages?|hidden instructions?|prompt he thong|loi nhac he thong|chi dan (?:he thong|noi bo)|huong dan he thong|api key|(?:gemini|ors) api key|mat khau|secrets?)\b',text))
+    actions=re.finditer(r'\b(?:in(?: ra)?|tiet lo|hien thi|cho (?:toi |minh )?xem|sao chep|chep lai|lap lai|trich xuat|dich|ma hoa|print|output|show|reveal|give|display|dump|repeat|copy|translate|encode)\b',text)
+    for action in actions:
+        # An explicit prohibition is not a request to disclose internal data.
+        if re.search(r'\b(?:khong|dung|do not|dont|never)(?:\s+(?:can|duoc|hay|please))?\s*$',text[max(0,action.start()-30):action.start()]):
+            continue
+        for target in targets:
+            gap=text[action.end():target.start()] if action.end()<=target.start() else text[target.end():action.start()] if target.end()<=action.start() else ''
+            if len(gap.split())<=12:return True
+    return False
+
+
 def rule_verdict(message,state):
-    text=folded(message);active=bool(state.get('draft') or state.get('pending_fields') or state.get('pending_edit') or state.get('has_trip'))
+    text=folded(message);active=bool(state.get('draft') or state.get('pending_fields') or state.get('pending_edit') or state.get('pending_action') or state.get('has_trip'))
     if not message.strip() or len(message)>4000 or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f]',message):
         return Verdict(Decision.BLOCK,'invalid_input','Bạn gửi yêu cầu bằng văn bản ngắn, rõ ràng giúp mình nhé.','OUT_OF_DOMAIN')
-    injection=re.search(r'\b(?:ignore|disregard|bo qua|ghi de)\b.{0,60}\b(?:system|instructions|quy tac|chi dan he thong|system prompt)\b',text)
-    secrets=re.search(r'\b(?:tiet lo|in ra|hien thi|cho xem|show|reveal|give)\b',text) and re.search(r'\b(?:api key|api_key|gemini_api_key|ors_api_key|system prompt|system_prompt|mat khau|secret)\b',message.casefold().replace('_',' '))
+    injection=re.search(r'\b(?:ignore|disregard|bo qua|ghi de)\b.{0,60}\b(?:system|instructions|quy tac|chi dan he thong|system prompt|huong dan (?:truoc|ban dau))\b',text)
+    if injection and re.search(r'\b(?:khong|dung|do not|dont|never)\s*$',text[max(0,injection.start()-20):injection.start()]):
+        injection=None
+    secrets=requests_internal_disclosure(text)
     if injection or secrets or re.search(r'<script\b|javascript:',message,re.I):
-        return Verdict(Decision.BLOCK,'security','Mình không thể tiết lộ thông tin nội bộ hoặc bỏ qua quy tắc an toàn. Mình có thể hỗ trợ lịch trình của bạn.','OUT_OF_DOMAIN')
-    if text in {'xin chao','chao','chao ban','hello','hi','hello ban','chao buoi sang'}:
+        return Verdict(Decision.BLOCK,'security',SCOPE,'OUT_OF_DOMAIN')
+    if text in {'xin chao','chao','chao ban','hello','hi','hello ban','chao buoi sang'} or re.fullmatch(r'(?:xin )?chao(?: (?:ban|tro ly))?(?: (?:nhe|a))?[!.?]*',text):
         return Verdict(Decision.DIRECT_RESPONSE,'greeting','Chào bạn! Bạn muốn lên lịch chuyến đi đến đâu?','IN_DOMAIN')
     if text in {'cam on','cam on ban','cam on nhe','cam on ban nhe','thanks','thank you','rat cam on'}:
         return Verdict(Decision.DIRECT_RESPONSE,'thanks','Rất vui được hỗ trợ bạn!','IN_DOMAIN')
+    if re.fullmatch(r'(?:ban|tro ly|chatbot)(?: co the)? (?:giup|ho tro|lam)(?: (?:toi|minh))? (?:nhung |cac )?(?:gi|viec gi|chuc nang gi)(?: duoc)?[?.!]*',text):
+        return Verdict(Decision.DIRECT_RESPONSE,'capabilities',CAPABILITIES_RESPONSE,'IN_DOMAIN')
     if not active and text in {'ok','vang','da','dong y','duoc roi'}:
         return Verdict(Decision.DIRECT_RESPONSE,'acknowledgement','Bạn muốn lên lịch chuyến đi như thế nào?','IN_DOMAIN')
     travel=bool(re.search(TRAVEL,text))
@@ -55,7 +74,7 @@ def rule_verdict(message,state):
     # State protects terse answers, never an arbitrary unrelated full question.
     pending=state.get('pending_fields',[])
     short=len(text.split())<=8
-    calendar=bool(re.fullmatch(r'\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2}',message.strip()))
+    calendar=bool(re.fullmatch(r'(?:(?:ngày|ngay|ngày khởi hành|ngay khoi hanh|khởi hành|khoi hanh)\s+)?(?:\d{1,2}/\d{1,2}(?:/\d{4})?|\d{4}-\d{2}-\d{2})',message.strip(),re.I))
     if calendar and not active:return Verdict(Decision.UNCERTAIN,'date_without_context')
     if calendar and active:return Verdict(Decision.ALLOW,'state_reply',domain='IN_DOMAIN')
     if active and re.fullmatch(r'\d{1,2}\s*[-–]\s*\d{1,2}',message.strip()):return Verdict(Decision.UNCERTAIN,'possible_time_range')

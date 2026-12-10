@@ -1,8 +1,20 @@
-import { LocateFixed, MapPin, Pencil, Plus, Trash2 } from 'lucide-react'
+import { AlertCircle, ArrowDown, LocateFixed, MapPin, Pencil, Plus, Route, Trash2 } from 'lucide-react'
 import { EmptyState } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { currency } from '@/lib/utils'
-import type { Itinerary, Stopover, TravelActivity } from '@/types/domain'
+import type {
+  Itinerary,
+  ItineraryRoutingSummary,
+  MapRouteDisplayScope,
+  RoutingProfile,
+  Stopover,
+  TravelActivity,
+} from '@/types/domain'
+import {
+  formatRoutingSummaryLine,
+  isDayRoutingCurrent,
+  orderedDayStopsWithCoords,
+} from './routing-summary'
 import { intervalOverlapsDay, stopOverlapsDay } from './trip-schedule'
 import { ActivityEditor } from './tray/activity-editor'
 import { DayTabs } from './tray/day-tabs'
@@ -26,6 +38,15 @@ type Props = {
   dirty?: boolean
   savingPlan?: boolean
   totalDistanceKm?: number | null
+  routingSummary?: ItineraryRoutingSummary | null
+  routingProfile?: RoutingProfile
+  routeDisplayScope?: MapRouteDisplayScope
+  calculatingRoute?: boolean
+  canCalculateRoute?: boolean
+  routeNeedsUpdate?: boolean
+  onChangeRoutingProfile?: (profile: RoutingProfile) => void
+  onChangeRouteDisplayScope?: (scope: MapRouteDisplayScope) => void
+  onCalculateRoute?: () => Promise<void> | void
   onSavePlan?: () => Promise<void> | void
   onDiscardDraft?: () => void
   onEditTripMeta?: () => void
@@ -57,6 +78,15 @@ export function ItineraryTray({
   dirty = false,
   savingPlan = false,
   totalDistanceKm = null,
+  routingSummary = null,
+  routingProfile = 'driving',
+  routeDisplayScope = 'active_day',
+  calculatingRoute = false,
+  canCalculateRoute = false,
+  routeNeedsUpdate = false,
+  onChangeRoutingProfile,
+  onChangeRouteDisplayScope,
+  onCalculateRoute,
   onSavePlan,
   onDiscardDraft,
   onEditTripMeta,
@@ -74,7 +104,27 @@ export function ItineraryTray({
   onLocateStop,
   onDelete,
 }: Props) {
-  const visibleStops = stops.filter(stop => stopOverlapsDay(stop, activeDay))
+  const visibleStops = stops
+    .filter(stop => stopOverlapsDay(stop, activeDay))
+    .sort((a, b) => a.start.localeCompare(b.start) || a.order - b.order)
+  const dayCoords = orderedDayStopsWithCoords(stops, activeDay)
+  const activeDayRouting = routingSummary?.days.find(d => d.date === activeDay)
+  const activeDayRoutingCurrent = isDayRoutingCurrent(
+    activeDayRouting,
+    stops,
+    activeDay,
+    routingProfile,
+  )
+  const activeDayRoutingLine =
+    activeDayRouting && activeDayRoutingCurrent
+      ? formatRoutingSummaryLine(
+          activeDayRouting.totalDistanceKm,
+          activeDayRouting.totalTravelMinutes,
+        )
+      : ''
+  const activeDayNeedsMapbox =
+    dayCoords.length >= 2 &&
+    (!activeDayRoutingCurrent || activeDayRouting?.source !== 'mapbox_directions' || !activeDayRouting.geometry)
   const activityFormDay = activityForm?.start.slice(0, 10)
   const editorOpen = Boolean(stopForm || (activityForm && !activityForm.id))
   const activityCount = activities.filter(activity =>
@@ -108,6 +158,15 @@ export function ItineraryTray({
           dirty={dirty}
           savingPlan={savingPlan}
           totalDistanceKm={totalDistanceKm}
+          routingSummary={routingSummary}
+          routingProfile={routingProfile}
+          routeDisplayScope={routeDisplayScope}
+          calculatingRoute={calculatingRoute}
+          canCalculateRoute={canCalculateRoute}
+          routeNeedsUpdate={routeNeedsUpdate}
+          onChangeRoutingProfile={onChangeRoutingProfile}
+          onChangeRouteDisplayScope={onChangeRouteDisplayScope}
+          onCalculateRoute={onCalculateRoute}
           onSavePlan={onSavePlan}
           onDiscardDraft={onDiscardDraft}
           onEditTripMeta={onEditTripMeta}
@@ -136,9 +195,66 @@ export function ItineraryTray({
       ) : (
         <>
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 [scrollbar-gutter:stable]">
+            {visibleStops.length >= 2 && (activeDayRoutingLine || activeDayNeedsMapbox) && (
+              <div
+                className={
+                  'mb-3 rounded-xl border px-3 py-2 text-xs ' +
+                  (activeDayRoutingCurrent && activeDayRouting?.source === 'mapbox_directions'
+                    ? 'border-[#D5E1EC] bg-[#EAF0F6]/70 text-[#1E3A5F]'
+                    : 'border-amber-200 bg-amber-50/80 text-amber-900')
+                }
+              >
+                {activeDayRoutingLine && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <Route size={13} />
+                      <span>Di chuyển ngày này: {activeDayRoutingLine}</span>
+                    </span>
+                    <span className="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-semibold">
+                      {activeDayRouting?.source === 'mapbox_directions'
+                        ? 'Mapbox'
+                        : 'Ước tính AI'}
+                    </span>
+                  </div>
+                )}
+                {activeDayRoutingCurrent && activeDayRouting?.returnLeg && (
+                  <p className="mt-1 text-[11px] opacity-80">
+                    Chặng về điểm xuất phát:{' '}
+                    {formatRoutingSummaryLine(
+                      activeDayRouting.returnLeg.distanceKm,
+                      activeDayRouting.returnLeg.durationMinutes,
+                    )}
+                  </p>
+                )}
+                {activeDayNeedsMapbox && (
+                  <p className="mt-1 flex items-center gap-1 text-[11px]">
+                    <AlertCircle size={12} className="shrink-0" />
+                    <span>
+                      {activeDayRoutingCurrent
+                        ? 'Bấm "Tính đường đi" để vẽ tuyến thực tế trên bản đồ.'
+                        : 'Lịch ngày này đã thay đổi — bấm "Tính đường đi" để cập nhật quãng đường & tuyến.'}
+                    </span>
+                  </p>
+                )}
+              </div>
+            )}
             {visibleStops.length ? (
               <div className="relative grid min-w-0 gap-3 pl-9 before:absolute before:bottom-2 before:left-[13px] before:top-2 before:w-0.5 before:bg-[#D5E1EC]">
                 {visibleStops.map((stop, index) => {
+                  const leg =
+                    index > 0 && activeDayRoutingCurrent
+                      ? activeDayRouting?.legs.find(item => item.toOrder === index + 1)
+                      : undefined
+                  const incomingLine = leg
+                    ? formatRoutingSummaryLine(leg.distanceKm, leg.durationMinutes)
+                    : index > 0 &&
+                        (typeof stop.distanceKmFromPrevious === 'number' ||
+                          typeof stop.travelMinutesFromPrevious === 'number')
+                      ? formatRoutingSummaryLine(
+                          stop.distanceKmFromPrevious,
+                          stop.travelMinutesFromPrevious,
+                        )
+                      : ''
                   const stopActivities = activities
                     .filter(
                       activity =>
@@ -147,15 +263,21 @@ export function ItineraryTray({
                     )
                     .sort((a, b) => a.start.localeCompare(b.start))
                   return (
-                    <article
-                      key={stop.id}
-                      className={
-                        'relative min-w-0 overflow-hidden rounded-xl border bg-white shadow-sm ' +
-                        (activeStopId === stop.id
-                          ? 'border-[#1E3A5F] ring-1 ring-[#1E3A5F]'
-                          : 'border-slate-200')
-                      }
-                    >
+                    <div key={stop.id} className="min-w-0">
+                      {incomingLine && (
+                        <div className="mb-1.5 inline-flex items-center gap-1 rounded-full border border-[#D5E1EC] bg-white px-2 py-0.5 text-[11px] font-medium text-[#1E3A5F] shadow-2xs">
+                          <ArrowDown size={11} />
+                          <span>Di chuyển: {incomingLine}</span>
+                        </div>
+                      )}
+                      <article
+                        className={
+                          'relative min-w-0 overflow-hidden rounded-xl border bg-white shadow-sm ' +
+                          (activeStopId === stop.id
+                            ? 'border-[#1E3A5F] ring-1 ring-[#1E3A5F]'
+                            : 'border-slate-200')
+                        }
+                      >
                       <span className="absolute -left-9 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-[#1E3A5F] text-xs font-bold text-white ring-4 ring-[#F8FAFC]">
                         {index + 1}
                       </span>
@@ -288,6 +410,7 @@ export function ItineraryTray({
                         </div>
                       </div>
                     </article>
+                    </div>
                   )
                 })}
               </div>

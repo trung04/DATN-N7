@@ -9,7 +9,7 @@ import { fetchAllPages } from '@/lib/pagination'
 import { aiRequestTimeoutMs, apiAssetUrl, apiBaseURL as baseURL, request } from './http'
 export { apiAssetUrl }
 import type { HotelLocationResult } from '@/lib/hotel-location-search'
-import type { RoomImage, AdminHotelReviewCommand, AdminHotelReviewHistory, AdminPlace, AdminUser, AdminUserPage, AdminUserQuery, AmenityOption, Booking, BookingInput, BookingListQuery, CancellationPolicy, CancellationPolicyInput, CancellationPolicySchedule, CancellationPolicySnapshot, CreateAdminUserInput, Destination, Hotel, HotelOwnerPage, HotelOwnerProfile, Itinerary, ManagedBooking, ManagedRoom, ManagedRoomInput, ManagedRoomPage, Notification, PartnerHotel, PartnerHotelDocumentInput, PartnerHotelInput, PartnerHotelPage, PartnerHotelQuery, Payment, PlaceAdminListItem, PlaceAdminRequest, PlaceCatalogOptions, PlannerResult, Refund, ReportQuery, ReportSummary, ReportTimeseries, Review, ReviewManagementQuery, ReviewModerationAction, ReviewModerationHistory, ReviewSummary, Role, RoomType, RoomGuestPolicy, RoomGuestPolicyInput, SaveItineraryPlanInput, SettlementBatch, SettlementStatus, Stopover, TravelActivity, TravelChatResponse, TravelPreference, TravelRecommendation, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
+import type { RoomImage, AdminHotelReviewCommand, AdminHotelReviewHistory, AdminPlace, AdminUser, AdminUserPage, AdminUserQuery, AmenityOption, Booking, BookingInput, BookingListQuery, CancellationPolicy, CancellationPolicyInput, CancellationPolicySchedule, CancellationPolicySnapshot, CreateAdminUserInput, Destination, Hotel, HotelOwnerPage, HotelOwnerProfile, Itinerary, ItineraryRoutingSummary, ManagedBooking, ManagedRoom, ManagedRoomInput, ManagedRoomPage, Notification, PartnerHotel, PartnerHotelDocumentInput, PartnerHotelInput, PartnerHotelPage, PartnerHotelQuery, Payment, PlaceAdminListItem, PlaceAdminRequest, PlaceCatalogOptions, PlannerResult, Refund, ReportQuery, ReportSummary, ReportTimeseries, Review, ReviewManagementQuery, ReviewModerationAction, ReviewModerationHistory, ReviewSummary, Role, RoomType, RoomGuestPolicy, RoomGuestPolicyInput, RoutePreviewRequest, SaveItineraryPlanInput, SettlementBatch, SettlementStatus, Stopover, TravelActivity, TravelChatResponse, TravelPreference, TravelRecommendation, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
 import type { SettlementBulkInput, SettlementCreationResult, SettlementPreviewDetailsInput, SettlementPreviewInput, SettlementPreviewItem, SettlementPreviewRow } from '@/types/domain'
 import type { MockRepository } from '../mock/logic'
 import type { CreateManagedRoomBatchInput } from '@/types/domain'
@@ -48,6 +48,7 @@ interface BackendItinerary {
   description: string | null; startDate: string; endDate: string; adultCount: number
   childCount: number; budget: number | null; status: 'DRAFT' | 'SAVED' | 'ARCHIVED'
   isAiGenerated: boolean; updatedAt?: string
+  routingSummary?: ItineraryRoutingSummary | null
 }
 interface BackendItineraryPlan {
   itinerary: BackendItinerary
@@ -493,6 +494,7 @@ async function loadMyItineraries(userId: string) {
     source: itinerary.isAiGenerated ? 'demo-planner' : 'manual',
     status: itinerary.status,
     updatedAt: itinerary.updatedAt,
+    routingSummary: itinerary.routingSummary ?? null,
   }))
   const stops: Stopover[] = backendStops.map(stop => {
     const place = placeById.get(stop.placeId ?? '')
@@ -785,13 +787,26 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
     return response
   },
   exploreChat: input => request<TravelChatResponse>({ method: 'POST', url: '/ai/explore/chat', data: input, timeout: aiRequestTimeoutMs }),
-  exploreRecommendations: (input = {}, signal?: AbortSignal) => request<{ items: TravelRecommendation[]; personalized: boolean }>({
+  exploreRecommendations: (input = {}, signal?: AbortSignal) => request<{ items: TravelRecommendation[]; personalized: boolean; source?: 'ai' | 'rating_fallback' }>({
     method: 'POST',
     url: '/ai/explore/recommendations',
     data: input,
     timeout: aiRequestTimeoutMs,
     signal,
   }),
+  recordRecommendationInteraction: (placeId: string, action: 'view' | 'favorite') =>
+    request<{ recorded: boolean }>({
+      method: 'POST',
+      url: '/ai/recommendation-interactions',
+      data: { placeId, action },
+    }),
+  calculateItineraryRoute: (input: RoutePreviewRequest) =>
+    request<ItineraryRoutingSummary>({
+      method: 'POST',
+      url: '/itineraries/route-preview',
+      data: input,
+      timeout: 30000,
+    }),
   plan: input => request({ method: 'POST', url: '/ai/trip-planner', data: input, timeout: aiRequestTimeoutMs }),
   saveItineraryPlan: async (userId, input: SaveItineraryPlanInput): Promise<Itinerary> => {
     const toVietnamTimestamp = (value: string) =>
@@ -847,6 +862,7 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
       status: 'SAVED' as const,
       isAiGenerated: input.trip.source === 'demo-planner',
       ...(input.expectedUpdatedAt ? { expectedUpdatedAt: input.expectedUpdatedAt } : {}),
+      ...(input.routingSummary !== undefined ? { routingSummary: input.routingSummary } : {}),
       stopovers: stopoversPayload,
     }
     const saved = input.trip.id
@@ -867,6 +883,7 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
       status: saved.itinerary.status,
       source: saved.itinerary.isAiGenerated ? 'demo-planner' : 'manual',
       updatedAt: saved.itinerary.updatedAt,
+      routingSummary: saved.itinerary.routingSummary ?? null,
     }
   },
   savePlannedTrip: async (userId, result: PlannerResult) => {

@@ -31,7 +31,7 @@ export function usePublicPlaces(query: PublicPlaceQuery) {
   })
 }
 export function useExploreRecommendations(
-  input: { query?: string; city?: string; preferences?: string[] },
+  input: { query?: string; city?: string; categoryCode?: string; preferences?: string[]; excludePlaceIds?: string[] },
   enabled = true,
 ) {
   const userId = useSession(s => s.user?.id ?? 'guest')

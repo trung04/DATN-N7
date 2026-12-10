@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowUp, RotateCcw, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import type { AssistantMessage } from './types'
+import type { ChatActionValues, SuggestedChatAction } from '@/types/domain'
+import { ActionSuggestions } from './action-suggestions'
+import { TripAnswers } from './trip-answers'
+import type { AssistantMessage, TripAnswerEntry, TripAnswersHandle } from './types'
 
 interface Props {
   title?: string
@@ -14,6 +17,9 @@ interface Props {
   headerAddon?: ReactNode
   emptyGuide?: ReactNode
   footerNote?: ReactNode
+  showTripAnswers?: boolean
+  actionDisabledReason?: string
+  onAction?: (action: SuggestedChatAction, values: ChatActionValues) => Promise<void> | void
   onSend: (message: string) => Promise<void> | void
   onReset: () => void
   onClose?: () => void
@@ -32,6 +38,9 @@ export function TravelAssistantChatPanel({
   headerAddon,
   emptyGuide,
   footerNote,
+  showTripAnswers = false,
+  actionDisabledReason,
+  onAction,
   onSend,
   onReset,
   onClose,
@@ -40,8 +49,15 @@ export function TravelAssistantChatPanel({
 }: Props) {
   const [draft, setDraft] = useState('')
   const [resetNotice, setResetNotice] = useState('')
+  const [tripAnswerEntries, setTripAnswerEntries] = useState<TripAnswerEntry[]>([])
   const bottomRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const tripAnswersRef = useRef<TripAnswersHandle>(null)
   const resetTimerRef = useRef<number | null>(null)
+
+  const handleTripAnswersChange = useCallback((entries: TripAnswerEntry[]) => {
+    setTripAnswerEntries(entries)
+  }, [])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' })
@@ -54,11 +70,16 @@ export function TravelAssistantChatPanel({
   }, [])
 
   const submit = async (text: string) => {
-    const trimmed = text.trim()
-    if (!trimmed || busy) return
+    const selectedAnswers = tripAnswerEntries
+      .filter(entry => !entry.custom)
+      .map(entry => `${entry.label}: ${entry.value}`)
+    const combined = [selectedAnswers.join(', '), text.trim()].filter(Boolean).join('. ')
+    if (!combined || busy) return
     setDraft('')
     setResetNotice('')
-    await onSend(trimmed)
+    tripAnswersRef.current?.clear()
+    setTripAnswerEntries([])
+    await onSend(combined)
   }
 
   const handleSubmit = (event: FormEvent) => {
@@ -68,6 +89,8 @@ export function TravelAssistantChatPanel({
 
   const handleReset = () => {
     setDraft('')
+    tripAnswersRef.current?.clear()
+    setTripAnswerEntries([])
     onReset()
     setResetNotice('Đã bắt đầu hội thoại mới.')
     if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current)
@@ -79,7 +102,9 @@ export function TravelAssistantChatPanel({
     setDraft(current => (current.trim() ? `${current.trim()}, ${clean.toLowerCase()}` : clean))
   }
 
-  const hasContentToReset = messages.length > 0 || Boolean(draft.trim()) || busy
+  const hasContentToReset =
+    messages.length > 0 || Boolean(draft.trim()) || tripAnswerEntries.length > 0 || busy
+  const lastAssistantId = [...messages].reverse().find(m => m.role === 'assistant')?.id
 
   return (
     <aside
@@ -147,15 +172,24 @@ export function TravelAssistantChatPanel({
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3.5 [scrollbar-gutter:stable]">
         {messages.length === 0 ? (
           <div className="space-y-3.5">
-            {emptyGuide ?? (
-              <div className="rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-3.5">
-                <p className="text-sm font-semibold text-slate-900">
-                  Bạn đang muốn khám phá đâu hôm nay?
-                </p>
-                <p className="mt-1 text-xs leading-5 text-slate-600">
-                  Mô tả điểm đến, ẩm thực hay trải nghiệm mong muốn. Mình sẽ gợi ý địa điểm phù hợp từ danh mục.
-                </p>
-              </div>
+            {showTripAnswers ? (
+              <TripAnswers
+                ref={tripAnswersRef}
+                busy={busy}
+                onChange={handleTripAnswersChange}
+                onOther={() => inputRef.current?.focus()}
+              />
+            ) : (
+              emptyGuide ?? (
+                <div className="rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-3.5">
+                  <p className="text-sm font-semibold text-slate-900">
+                    Bạn đang muốn khám phá đâu hôm nay?
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-slate-600">
+                    Mô tả điểm đến, ẩm thực hay trải nghiệm mong muốn. Mình sẽ gợi ý địa điểm phù hợp từ danh mục.
+                  </p>
+                </div>
+              )
             )}
             {quickChips.length > 0 && (
               <div>
@@ -209,6 +243,20 @@ export function TravelAssistantChatPanel({
                         )}
                       </div>
 
+                      {item.id === lastAssistantId &&
+                        item.suggestedActions &&
+                        item.suggestedActions.length > 0 &&
+                        onAction && (
+                          <ActionSuggestions
+                            actions={item.suggestedActions}
+                            busy={busy}
+                            disabledReason={actionDisabledReason}
+                            onAction={onAction}
+                            onOther={() => inputRef.current?.focus()}
+                            onFreeText={onSend}
+                          />
+                        )}
+
                       {item.resultTurnId && onOpenResultTurn && (
                         <button
                           type="button"
@@ -246,8 +294,31 @@ export function TravelAssistantChatPanel({
         onSubmit={handleSubmit}
         className="shrink-0 border-t border-slate-200 bg-white p-3"
       >
+        {tripAnswerEntries.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {tripAnswerEntries.map(entry => (
+              <span
+                key={entry.key}
+                className="inline-flex items-center gap-1 rounded-full bg-[#EAF0F6] px-2.5 py-0.5 text-[11px] font-medium text-[#1E3A5F]"
+              >
+                <span>
+                  {entry.label}: {entry.value}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Bỏ ${entry.label}`}
+                  onClick={() => tripAnswersRef.current?.remove(entry.key)}
+                  className="text-slate-500 hover:text-slate-900"
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         <div className="rounded-2xl border-2 border-[#1E3A5F]/75 bg-white p-2 shadow-xs focus-within:border-[#1E3A5F]">
           <textarea
+            ref={inputRef}
             rows={2}
             value={draft}
             maxLength={2000}
@@ -269,7 +340,7 @@ export function TravelAssistantChatPanel({
             </span>
             <button
               type="submit"
-              disabled={busy || !draft.trim()}
+              disabled={busy || (!draft.trim() && !tripAnswerEntries.some(e => !e.custom))}
               aria-label="Gửi tin nhắn"
               className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1E3A5F] text-white transition hover:bg-[#294E7B] disabled:cursor-not-allowed disabled:bg-slate-300"
             >

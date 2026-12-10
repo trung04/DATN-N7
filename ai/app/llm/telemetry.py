@@ -10,9 +10,12 @@ def record(event):
 
 @contextmanager
 def capture():
+    parent=_events.get()
     events=[];token=_events.set(events)
     try:yield events
-    finally:_events.reset(token)
+    finally:
+        _events.reset(token)
+        if parent is not None:parent.extend(events)
 
 @contextmanager
 def tool_budget():

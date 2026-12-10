@@ -33,6 +33,7 @@ import {
   ItineraryNotFoundException,
 } from '../exceptions/itinerary.exceptions';
 import { ItineraryMapper } from '../mappers/itinerary.mapper';
+import { validateAndNormalizeRoutingSummary } from '../types/itinerary-routing-summary';
 
 const MAX_STOPOVERS_PER_DAY = 10;
 
@@ -79,6 +80,9 @@ export class ItineraryPlanService {
       timezone,
       input.stopovers,
     );
+    const routingSummary = validateAndNormalizeRoutingSummary(
+      input.routingSummary,
+    );
 
     return this.dataSource.transaction(async (manager) => {
       await this.assertActivePlaces(manager, normalizedStopovers);
@@ -102,6 +106,7 @@ export class ItineraryPlanService {
           currency: (input.currency || 'VND').trim().toUpperCase(),
           status: input.status ?? ItineraryStatus.SAVED,
           isAiGenerated: input.isAiGenerated ?? false,
+          routingSummary,
         }),
       );
 
@@ -132,6 +137,9 @@ export class ItineraryPlanService {
       input.endDate,
       timezone,
       input.stopovers,
+    );
+    const routingSummary = validateAndNormalizeRoutingSummary(
+      input.routingSummary,
     );
 
     return this.dataSource.transaction(async (manager) => {
@@ -188,6 +196,8 @@ export class ItineraryPlanService {
       if (input.isAiGenerated !== undefined) {
         itinerary.isAiGenerated = input.isAiGenerated;
       }
+      itinerary.routingSummary =
+        input.routingSummary === undefined ? null : routingSummary;
       itinerary.updatedAt = new Date();
       const savedItinerary = await itineraryRepo.save(itinerary);
 

@@ -28,6 +28,8 @@ export function toTravelPlan(
       end: activity.end,
       order: index + 1,
       note,
+      distanceKmFromPrevious: activity.distanceKmFromPrevious ?? null,
+      travelMinutesFromPrevious: activity.travelMinutesFromPrevious ?? null,
     });
   }
 
@@ -53,6 +55,12 @@ export function toTravelPlan(
     draftVersion: preview.version,
     changedDay: preview.changedDay ?? null,
     totalDistanceKm: preview.totalDistanceKm ?? null,
+    routingDays: preview.days.map((day) => ({
+      date: day.date,
+      totalDistanceKm: day.totalDistanceKm ?? null,
+      totalTravelMinutes: day.totalTravelMinutes ?? null,
+      returnLeg: day.returnLeg ?? null,
+    })),
     explanation: preview.summary,
     warnings: preview.warnings,
     input,

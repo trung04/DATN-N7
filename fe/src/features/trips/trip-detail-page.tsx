@@ -15,12 +15,24 @@ import { queryKeys } from '@/services/query-keys'
 import { useMyItineraries, usePublicPlace } from '@/hooks/data'
 import { useSession } from '@/stores/session'
 import { useTripDraftStore } from '@/stores/trip-draft'
-import type { Destination, Itinerary, Stopover, TravelActivity } from '@/types/domain'
+import type {
+  ChatActionValues,
+  Destination,
+  Itinerary,
+  Stopover,
+  SuggestedChatAction,
+  TravelActivity,
+} from '@/types/domain'
 import { TripChatEmptyGuide, TripChatFooterNote } from './components/trip-chat-guide'
 import { TripExitGuardDialog } from './components/trip-exit-dialog'
 import { TripMetaDialog } from './components/trip-meta-dialog'
 import { ItineraryMap } from './itinerary-map-adapter'
 import { ItineraryTray, type DeleteTarget } from './itinerary-tray'
+import {
+  isDayRoutingCurrent,
+  mergeCalculatedRoutingSummary,
+  orderedDayStopsWithCoords,
+} from './routing-summary'
 import {
   defaultActivityTimes,
   defaultStopTimes,
@@ -52,12 +64,18 @@ export function TripDetailPage() {
   const aiDraftId = useTripDraftStore(s => s.aiDraftId)
   const aiDraftVersion = useTripDraftStore(s => s.aiDraftVersion)
   const totalDistanceKm = useTripDraftStore(s => s.totalDistanceKm)
+  const routingSummary = useTripDraftStore(s => s.routingSummary)
+  const routingProfile = useTripDraftStore(s => s.routingProfile)
+  const routeDisplayScope = useTripDraftStore(s => s.routeDisplayScope)
   const conversationId = useTripDraftStore(s => s.conversationId)
   const messages = useTripDraftStore(s => s.messages)
   const chatOpen = useTripDraftStore(s => s.chatOpen)
   const plannerInterests = useTripDraftStore(s => s.plannerInterests)
   const loadSavedTrip = useTripDraftStore(s => s.loadSavedTrip)
   const setChatOpen = useTripDraftStore(s => s.setChatOpen)
+  const setRoutingSummary = useTripDraftStore(s => s.setRoutingSummary)
+  const setRoutingProfile = useTripDraftStore(s => s.setRoutingProfile)
+  const setRouteDisplayScope = useTripDraftStore(s => s.setRouteDisplayScope)
   const updateTripMeta = useTripDraftStore(s => s.updateTripMeta)
   const upsertStop = useTripDraftStore(s => s.upsertStop)
   const deleteStopFromDraft = useTripDraftStore(s => s.deleteStop)
@@ -124,6 +142,7 @@ export function TripDetailPage() {
   )
   const [chatBusy, setChatBusy] = useState(false)
   const [savingPlan, setSavingPlan] = useState(false)
+  const [calculatingRoute, setCalculatingRoute] = useState(false)
   const selectedPlace = usePublicPlace(selectedPlaceId)
   const requestSeqRef = useRef(0)
 
@@ -209,6 +228,25 @@ export function TripDetailPage() {
       'Không đi bảo tàng',
     ]
   }, [activeDayKey, activeDayNumber, days.length, stops, trip])
+
+  const canCalculateRoute = useMemo(
+    () => days.some(date => orderedDayStopsWithCoords(stops, date).length >= 2),
+    [days, stops],
+  )
+
+  const routeNeedsUpdate = useMemo(
+    () =>
+      days.some(date => {
+        if (orderedDayStopsWithCoords(stops, date).length < 2) return false
+        const existing = routingSummary?.days.find(d => d.date === date)
+        return (
+          !isDayRoutingCurrent(existing, stops, date, routingProfile) ||
+          existing?.source !== 'mapbox_directions' ||
+          !existing.geometry
+        )
+      }),
+    [days, routingProfile, routingSummary, stops],
+  )
 
   if (!isDraftRoute && isLoading) return <LoadingState />
   if (!isDraftRoute && error) {
@@ -412,6 +450,59 @@ export function TripDetailPage() {
     }
   }
 
+  const handleCalculateRoute = async () => {
+    if (!trip || calculatingRoute) return
+    const targetDays = days
+      .map(date => ({
+        date,
+        coords: orderedDayStopsWithCoords(stops, date),
+      }))
+      .filter(({ date, coords }) => {
+        if (coords.length < 2) return false
+        const existing = routingSummary?.days.find(d => d.date === date)
+        return (
+          !isDayRoutingCurrent(existing, stops, date, routingProfile) ||
+          existing?.source !== 'mapbox_directions' ||
+          !existing.geometry
+        )
+      })
+
+    if (!targetDays.length) {
+      showToast('Đường đi cho tất cả các ngày đã được cập nhật.', 'success')
+      return
+    }
+
+    setCalculatingRoute(true)
+    try {
+      const calculated = await repo.calculateItineraryRoute({
+        profile: routingProfile,
+        days: targetDays.map(({ date, coords }) => ({
+          date,
+          stops: coords.map(({ stopOrder, latitude, longitude }) => ({
+            stopOrder,
+            latitude,
+            longitude,
+          })),
+        })),
+      })
+      const merged = mergeCalculatedRoutingSummary(
+        routingSummary,
+        calculated,
+        days,
+        stops,
+      )
+      setRoutingSummary(merged, true)
+      showToast(
+        `Đã tính đường đi cho ${targetDays.length} ngày. Bấm Lưu để giữ vào lịch trình.`,
+        'success',
+      )
+    } catch (routeError) {
+      showToast(errorMessage(routeError), 'error')
+    } finally {
+      setCalculatingRoute(false)
+    }
+  }
+
   const handleSavePlan = async (redirectOnNew = true): Promise<Itinerary | null> => {
     if (!user || user.role !== 'tourist') {
       showToast('Vui lòng đăng nhập bằng tài khoản du khách để lưu lịch trình.', 'error')
@@ -423,10 +514,32 @@ export function TripDetailPage() {
     }
     setSavingPlan(true)
     try {
+      const freshRoutingDays = (routingSummary?.days ?? []).filter(
+        day => days.includes(day.date) && isDayRoutingCurrent(day, stops, day.date),
+      )
+      const persistedRoutingSummary =
+        routingSummary && freshRoutingDays.length > 0
+          ? {
+              ...routingSummary,
+              days: freshRoutingDays,
+              totalDistanceKm: freshRoutingDays.some(d => d.totalDistanceKm !== null)
+                ? Math.round(
+                    freshRoutingDays.reduce((s, d) => s + (d.totalDistanceKm ?? 0), 0) * 100,
+                  ) / 100
+                : null,
+              totalTravelMinutes: freshRoutingDays.some(d => d.totalTravelMinutes !== null)
+                ? Math.round(
+                    freshRoutingDays.reduce((s, d) => s + (d.totalTravelMinutes ?? 0), 0) * 10,
+                  ) / 10
+                : null,
+            }
+          : null
+
       const saved = await repo.saveItineraryPlan(user.id, {
         trip,
         stops,
         activities,
+        routingSummary: persistedRoutingSummary,
         ...(mode === 'existing' && expectedUpdatedAt ? { expectedUpdatedAt } : {}),
       })
       markSaved(saved)
@@ -447,7 +560,10 @@ export function TripDetailPage() {
     }
   }
 
-  const sendChatMessage = async (text: string) => {
+  const sendChatMessage = async (
+    text: string,
+    action?: { id: string; values: ChatActionValues },
+  ) => {
     const requestSeq = ++requestSeqRef.current
     appendMessage({
       id: uid('msg'),
@@ -467,13 +583,19 @@ export function TripDetailPage() {
         }))
 
       const hasSnapshotContext = stops.length > 0 || Boolean(trip.city.trim())
+      const requestId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : undefined
       const response = await repo.chat({
         intent: 'trip_planning',
         message: text,
+        ...(requestId ? { requestId } : {}),
+        ...(action ? { actionId: action.id, actionValues: action.values } : {}),
         ...(conversationId ? { conversationId } : {}),
         ...(aiDraftId ? { draftId: aiDraftId } : {}),
         ...(aiDraftVersion ? { expectedVersion: aiDraftVersion } : {}),
-        ...(hasSnapshotContext
+        ...(hasSnapshotContext && !action
           ? {
               syncSnapshot: dirtySinceAi || !aiDraftId,
               currentDraft: {
@@ -503,6 +625,9 @@ export function TripDetailPage() {
         text: response.message,
         createdAt: Date.now(),
         degraded: response.degraded,
+        ...(response.suggestedActions?.length
+          ? { suggestedActions: response.suggestedActions }
+          : {}),
       })
 
       if (response.result.preview) {
@@ -605,7 +730,16 @@ export function TripDetailPage() {
             quickChips={quickChips}
             messages={messages}
             busy={chatBusy}
-            onSend={sendChatMessage}
+            showTripAnswers={messages.length === 0 && stops.length === 0}
+            actionDisabledReason={
+              dirtySinceAi
+                ? 'Bạn vừa chỉnh lịch thủ công — gửi tin nhắn để đồng bộ trước khi dùng gợi ý hành động.'
+                : undefined
+            }
+            onAction={(action: SuggestedChatAction, values: ChatActionValues) =>
+              sendChatMessage(action.label, { id: action.id, values })
+            }
+            onSend={msg => sendChatMessage(msg)}
             onReset={handleResetChat}
             onClose={() => setChatOpen(false)}
             emptyGuide={<TripChatEmptyGuide />}
@@ -625,12 +759,16 @@ export function TripDetailPage() {
             <ItineraryMap
               city={trip.city}
               stops={stops}
+              days={days}
               activeDay={activeDayKey}
               activeStopId={activeStopId}
               selectedPlaceId={selectedPlaceId}
               selectedPlace={selectedPlace.data}
               selectedPlaceLoading={selectedPlace.isFetching}
               selectedPlaceError={selectedPlace.error ? errorMessage(selectedPlace.error) : undefined}
+              routingSummary={routingSummary}
+              routeDisplayScope={routeDisplayScope}
+              onChangeRouteDisplayScope={setRouteDisplayScope}
               onMapClick={handleMapClick}
               onChoosePlaceId={selectPlaceById}
               onSelectStop={selectStop}
@@ -655,6 +793,15 @@ export function TripDetailPage() {
             dirty={dirty}
             savingPlan={savingPlan}
             totalDistanceKm={totalDistanceKm}
+            routingSummary={routingSummary}
+            routingProfile={routingProfile}
+            routeDisplayScope={routeDisplayScope}
+            calculatingRoute={calculatingRoute}
+            canCalculateRoute={canCalculateRoute}
+            routeNeedsUpdate={routeNeedsUpdate}
+            onChangeRoutingProfile={setRoutingProfile}
+            onChangeRouteDisplayScope={setRouteDisplayScope}
+            onCalculateRoute={handleCalculateRoute}
             onSavePlan={() => {
               void handleSavePlan(true)
             }}

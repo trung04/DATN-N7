@@ -15,19 +15,6 @@ class PlaceVectorRepository:
     def point_id(place_id):
         return str(uuid.uuid5(uuid.NAMESPACE_URL, f"tourism-place:{place_id}"))
 
-    @staticmethod
-    def payload(place, model):
-        payload={key:place.get(key) for key in ("name","description","categories","amenities","tags",
-                  "rating","review_count","budget","family_friendly","active")}
-        payload['category_keys']=[x.casefold() for x in place.get('categories',[])]
-        payload['budget_key']=place['budget'].casefold() if place.get('budget') else None
-        payload.update({
-                "place_id": place["place_id"], "city": place["city"].casefold(),
-                "place_type": place["place_type"], "model": model})
-        if place.get("latitude") is not None:
-            payload['location']={'lat':place['latitude'],'lon':place['longitude']}
-        return payload
-
     def ensure_collection(self):
         if self._ready:return
         if not self.qdrant.collection_exists(self.collection):
@@ -55,9 +42,19 @@ class PlaceVectorRepository:
 
     def upsert(self, place, vector, model):
         self.ensure_collection()
+        payload={key:place.get(key) for key in ("name","description","categories","amenities","tags",
+                  "rating","review_count","budget","family_friendly","active","address",
+                  "opening_hours","weekly_opening_hours","duration_minutes","best_visit_times",
+                  "suitable_for","price","contact","source","image_url","image_urls","image_count")}
+        payload['category_keys']=[x.casefold() for x in place.get('categories',[])]
+        payload['budget_key']=place['budget'].casefold() if place.get('budget') else None
+        payload.update({
+                "place_id": place["place_id"], "city": place["city"].casefold(),
+                "place_type": place["place_type"], "model": model})
+        if place.get("latitude") is not None:
+            payload['location']={'lat':place['latitude'],'lon':place['longitude']}
         self.qdrant.upsert(collection_name=self.collection, wait=True, points=[models.PointStruct(
-            id=self.point_id(place["place_id"]), vector={self.vector_name: vector},
-            payload=self.payload(place, model))])
+            id=self.point_id(place["place_id"]), vector={self.vector_name: vector}, payload=payload)])
 
     def candidates(self, vector, request, model, limit):
         conditions = [models.FieldCondition(key="model", match=models.MatchValue(value=model))]

@@ -1,120 +1,160 @@
-"""PostgreSQL-backed AI store with a small compatibility boundary for repositories."""
+"""PostgreSQL persistence in the application's primary database.
 
+Catalog facts and preferences are read from public backend tables. AI-owned state
+lives in ai_service; vector caches retain existing Qdrant identifiers.
+"""
+import json
+import re
 from contextlib import contextmanager
-from pathlib import Path
-
+import psycopg
 from psycopg.rows import dict_row
-from psycopg_pool import ConnectionPool
-
 from .repositories.place_repository import PlaceRepository
-from .repositories.recommendation_repository import RecommendationRepository
 from .repositories.user_repository import UserRepository
 from .repositories.interaction_repository import InteractionRepository
+from .repositories.recommendation_repository import RecommendationRepository
+from .repositories.evaluation_repository import EvaluationRepository
+from app.core.exceptions import Conflict, NotFound
 
 
-class CompatRow(dict):
-    """Support the sqlite.Row access patterns used by the existing repositories."""
-
+class Row(dict):
+    def __iter__(self): return iter(self.values())
     def __getitem__(self, key):
-        if isinstance(key, int):
-            return tuple(self.values())[key]
-        return super().__getitem__(key)
+        return list(self.values())[key] if isinstance(key, int) else super().__getitem__(key)
 
 
-class CompatCursor:
-    def __init__(self, cursor=None, *, rowcount=0):
-        self.cursor = cursor
-        self.rowcount = cursor.rowcount if cursor is not None else rowcount
-
-    @staticmethod
-    def _row(value):
-        return None if value is None else CompatRow(value)
-
+class Cursor:
+    def __init__(self, cursor): self.cursor = cursor
+    @property
+    def rowcount(self): return self.cursor.rowcount
     def fetchone(self):
-        return self._row(self.cursor.fetchone()) if self.cursor is not None else None
-
-    def fetchall(self):
-        return [self._row(row) for row in self.cursor.fetchall()] if self.cursor is not None else []
-
-    def __iter__(self):
-        if self.cursor is None:
-            return iter(())
-        return (self._row(row) for row in self.cursor)
+        row = self.cursor.fetchone()
+        return Row(row) if row is not None else None
+    def fetchall(self): return [Row(row) for row in self.cursor.fetchall()]
+    def __iter__(self): return iter(self.fetchall())
 
 
-def _postgres_sql(sql):
-    # Repository SQL never contains question marks inside string literals.
-    return sql.replace("?", "%s")
-
-
-class CompatConnection:
-    def __init__(self, connection):
-        self.connection = connection
-
-    def execute(self, sql, params=()):
-        if sql.strip().upper() == "BEGIN IMMEDIATE":
-            # The pool connection already owns a PostgreSQL transaction.
-            return CompatCursor()
-        return CompatCursor(self.connection.execute(_postgres_sql(sql), params))
-
-    def executemany(self, sql, rows):
-        cursor = self.connection.cursor()
-        cursor.executemany(_postgres_sql(sql), rows)
-        return CompatCursor(cursor)
-
+class Connection:
+    """Preserve repository parameter binding while adapting a small SQL dialect."""
+    def __init__(self, db): self.db = db
+    def execute(self, query, params=()):
+        if query.lstrip().upper().startswith(('CREATE TABLE', 'CREATE INDEX')):
+            # Schema is provisioned by a versioned migration, never by web requests.
+            return None
+        if query == 'BEGIN IMMEDIATE':
+            query = "SELECT pg_advisory_xact_lock(hashtext('ai_service.demo_save'))"
+        ignore = 'INSERT OR IGNORE' in query
+        query = query.replace('INSERT OR IGNORE', 'INSERT')
+        if ignore: query += ' ON CONFLICT DO NOTHING'
+        query = query.replace("json_extract(data,'$.diagnostics.mode')", "(data::jsonb #>> '{diagnostics,mode}')")
+        query = query.replace('ORDER BY rowid DESC', 'ORDER BY occurred_at DESC,id DESC' if 'impressions' in query else 'ORDER BY created_at DESC,id DESC')
+        query = query.replace('SET count=count+1 WHERE count<', 'SET count=chat_turn_rate.count+1 WHERE chat_turn_rate.count<')
+        query = query.replace('?', '%s')
+        return Cursor(self.db.execute(query, params))
+    def executemany(self, query, params):
+        with self.db.cursor() as cursor: cursor.executemany(query.replace('?', '%s'), params)
     def executescript(self, script):
-        for statement in script.split(";"):
-            if statement.strip():
-                self.connection.execute(statement)
+        for statement in script.split(';'):
+            if statement.strip(): self.execute(statement)
 
 
-class PostgresStore(PlaceRepository, RecommendationRepository, UserRepository, InteractionRepository):
-    dialect = "postgres"
-    manages_schema = True
-
-    def __init__(self, database_url, *, min_size=1, max_size=10):
-        if not database_url:
-            raise ValueError("DATABASE_URL is required for PostgreSQL storage")
-        self.pool = ConnectionPool(
-            conninfo=database_url,
-            min_size=min_size,
-            max_size=max_size,
-            kwargs={"row_factory": dict_row},
-            open=True,
-        )
-        self.pool.wait()
-        self._migrate()
-
-    def _migrate(self):
-        migration_dir = Path(__file__).resolve().parents[2] / "migrations"
-        with self.pool.connection() as connection:
-            # Serialize startup migrations when more than one AI replica starts.
-            connection.execute(
-                "SELECT pg_advisory_xact_lock(hashtext('datn_n7_ai_schema_migrations'))"
-            )
-            connection.execute("""CREATE TABLE IF NOT EXISTS ai_schema_migrations (
-                version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
-            applied = {row["version"] for row in connection.execute(
-                "SELECT version FROM ai_schema_migrations").fetchall()}
-            for path in sorted(migration_dir.glob("*.up.sql")):
-                version = path.name.removesuffix(".up.sql")
-                if version in applied:
-                    continue
-                for statement in path.read_text(encoding="utf-8").split(";"):
-                    if statement.strip():
-                        connection.execute(statement)
-                connection.execute(
-                    "INSERT INTO ai_schema_migrations(version) VALUES (%s)", (version,))
-
+class PostgresStore(PlaceRepository, UserRepository, InteractionRepository, RecommendationRepository, EvaluationRepository):
+    dialect = 'postgres'
+    schema = 'ai_service'
+    def __init__(self, dsn):
+        self._dsn = dsn
+        with self.connection() as db:
+            if not db.execute("SELECT to_regclass('ai_service.place_embeddings') AS ready").fetchone()['ready']:
+                raise RuntimeError('Apply AI PostgreSQL migration before starting the service')
     @contextmanager
     def connection(self):
-        with self.pool.connection() as connection:
-            with connection.transaction():
-                yield CompatConnection(connection)
+        try:
+            with psycopg.connect(self._dsn, row_factory=dict_row, connect_timeout=10,
+                                 options=f'-c search_path={self.schema},public -c statement_timeout=30000') as db:
+                yield Connection(db)
+        except psycopg.Error as error:
+            raise ConnectionError('AI persistence unavailable') from error
 
-    def ping(self):
-        with self.pool.connection() as connection:
-            connection.execute("SELECT 1").fetchone()
+    def preferences(self, user_id):
+        with self.connection() as db:
+            rows = db.execute("""SELECT c.name FROM public.travel_preference_categories p
+                JOIN public.place_categories c ON c.id=p.place_category_id AND c.deleted_at IS NULL
+                WHERE p.travel_preference_user_id::text=? AND p.deleted_at IS NULL
+                UNION SELECT t.name FROM public.travel_preference_topics p
+                JOIN public.topics t ON t.id=p.topic_id AND t.deleted_at IS NULL
+                WHERE p.travel_preference_user_id::text=? AND p.deleted_at IS NULL""", (user_id,user_id))
+            return [row['name'] for row in rows]
+    def set_preferences(self, user_id, preferences):
+        raise Conflict('Update preferences through the backend profile API')
 
+    def canonical_place_id(self, place_id):
+        with self.connection() as db:
+            row=db.execute("""SELECT CASE WHEN source_provider='AI_CATALOG' THEN coalesce(provider_place_id,id::text) ELSE id::text END AS ai_id
+                FROM public.places WHERE id::text=? OR (source_provider='AI_CATALOG' AND provider_place_id=?)
+                ORDER BY (id::text=?) DESC LIMIT 1""", (place_id,place_id,place_id)).fetchone()
+        if not row: raise NotFound('Place not found in primary backend catalog')
+        return row['ai_id']
+
+    def catalog_counts(self, model):
+        with self.connection() as db:
+            row=db.execute('SELECT count(*) AS total,count(*) FILTER(WHERE indexed=0 OR model IS DISTINCT FROM ? OR content_hash IS NULL) AS pending FROM places',(model,)).fetchone()
+        return row['total'],row['pending']
+
+    def place(self, place_id):
+        return super().place(self.canonical_place_id(place_id))
+
+    def interactions(self, user_id):
+        events = super().interactions(user_id)
+        if not re.fullmatch(r'[0-9a-fA-F-]{36}', user_id):
+            return events
+        # Favorites are authoritative in backend tables, even if another client
+        # toggled them without emitting an AI tracking event.
+        events = [event for event in events if event['action'] != 'favorite']
+        with self.connection() as db:
+            favorites = db.execute("""SELECT f.id::text,f.created_at,
+                CASE WHEN p.source_provider='AI_CATALOG' THEN coalesce(p.provider_place_id,p.id::text) ELSE p.id::text END AS place_id
+                FROM public.user_favorites f JOIN public.places p ON p.id=f.target_id
+                WHERE f.user_id::text=? AND f.target_type='PLACE' AND p.deleted_at IS NULL AND p.status='ACTIVE'""", (user_id,))
+            for row in favorites:
+                events.append({'event_id':'backend-favorite:'+row['id'],'place_id':row['place_id'],
+                    'action':'favorite','active':True,'occurred_at':row['created_at'].isoformat()})
+        return sorted(events, key=lambda event: (event['occurred_at'],event['event_id']))
+
+    def save_place_embedding(self, place_id, data, vector, digest, model):
+        # Incoming indexing data cannot create/overwrite a second factual catalog.
+        self.place(place_id)
+        with self.connection() as db:
+            db.execute("""INSERT INTO place_embeddings(id,vector,content_hash,model,indexed)
+                VALUES(?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET vector=excluded.vector,
+                content_hash=excluded.content_hash,model=excluded.model,indexed=0""",
+                (place_id, json.dumps(vector), digest, model))
+    def indexing_place(self,item):
+        return json.loads(self.place(item.place_id)['data'])
+    def mark_place_indexed(self, place_id):
+        with self.connection() as db: db.execute('UPDATE place_embeddings SET indexed=1 WHERE id=?', (place_id,))
+    def deactivate_index(self, place_id):
+        canonical=self.canonical_place_id(place_id)
+        self.invalidate_place_index(canonical)
+    def invalidate_place_index(self,canonical):
+        """Invalidate an already-canonical ID even after its source row is deleted."""
+        with self.connection() as db: db.execute('UPDATE place_embeddings SET indexed=0 WHERE id=?', (canonical,))
+
+
+class PostgresFixtureStore(PlaceRepository, UserRepository, InteractionRepository, RecommendationRepository, EvaluationRepository):
+    """Isolated benchmark fixtures; never write synthetic places into public."""
+    dialect = 'postgres'
+    connection = PostgresStore.connection
+    def __init__(self, dsn):
+        import uuid
+        from pathlib import Path
+        self._dsn=dsn
+        self.schema='ai_fixture_'+uuid.uuid4().hex
+        migration=(Path(__file__).resolve().parents[2]/'migrations/001_primary_postgres.sql').read_text(encoding='utf-8')
+        with psycopg.connect(dsn) as db:
+            db.execute(migration.replace('ai_service',self.schema))
+            db.execute('CREATE TABLE places(id TEXT PRIMARY KEY,data TEXT NOT NULL,vector TEXT,content_hash TEXT,model TEXT,indexed INTEGER NOT NULL DEFAULT 0)')
     def close(self):
-        self.pool.close()
+        from psycopg import sql
+        if not re.fullmatch(r'ai_fixture_[a-f0-9]{32}',self.schema):
+            raise RuntimeError('Invalid isolated fixture schema')
+        with psycopg.connect(self._dsn) as db:
+            db.execute(sql.SQL('DROP SCHEMA {} CASCADE').format(sql.Identifier(self.schema)))

@@ -7,10 +7,9 @@ from app.core.exceptions import Conflict,NotFound,PlanningInfeasible
 class TripDraftRepository:
     def __init__(self,store):
         self.store=store
-        if not getattr(store,'manages_schema',False):
-            with store.connection() as db:
-                db.execute('CREATE TABLE IF NOT EXISTS trip_previews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,expires_at TEXT NOT NULL)')
-                db.execute('CREATE TABLE IF NOT EXISTS trip_preview_history(draft_id TEXT,user_id TEXT,version INTEGER,data TEXT NOT NULL,PRIMARY KEY(draft_id,user_id,version))')
+        with store.connection() as db:
+            db.execute('CREATE TABLE IF NOT EXISTS trip_previews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,expires_at TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS trip_preview_history(draft_id TEXT,user_id TEXT,version INTEGER,data TEXT NOT NULL,PRIMARY KEY(draft_id,user_id,version))')
     def get(self,draft_id,user_id):
         with self.store.connection() as db:
             row=db.execute('SELECT data FROM trip_previews WHERE id=? AND user_id=? AND expires_at>?',
@@ -39,7 +38,7 @@ class TripDraftRepository:
                 changed=db.execute('UPDATE trip_previews SET version=?,data=?,expires_at=? WHERE id=? AND user_id=? AND version=?',
                                    (version,json.dumps(data,ensure_ascii=False),expiry,uid,request.user_id,expected_version)).rowcount
                 if not changed:raise Conflict('Concurrent preview update')
-                db.execute('INSERT INTO trip_preview_history VALUES(?,?,?,?) ON CONFLICT(draft_id,user_id,version) DO NOTHING',(uid,request.user_id,existing['version'],json.dumps(existing,ensure_ascii=False)))
+                db.execute('INSERT OR IGNORE INTO trip_preview_history VALUES(?,?,?,?)',(uid,request.user_id,existing['version'],json.dumps(existing,ensure_ascii=False)))
                 db.execute('DELETE FROM trip_preview_history WHERE draft_id=? AND user_id=? AND version<?',(uid,request.user_id,version-5))
             else:db.execute('INSERT INTO trip_previews VALUES(?,?,?,?,?)',(uid,request.user_id,version,json.dumps(data,ensure_ascii=False),expiry))
         return data

@@ -1,0 +1,25 @@
+const fs=require('fs');
+const {chromium}=require('/app/node_modules/playwright');
+(async()=>{
+ const line=fs.readFileSync('/run/project.env','utf8').split(/\r?\n/).find(l=>l.startsWith('AI_SERVICE_API_KEY='));
+ const key=line.slice(line.indexOf('=')+1).trim().replace(/^['"]|['"]$/g,'');
+ const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ const page=await browser.newPage({viewport:{width:1360,height:1000}});
+ let evaluationPosts=0;
+ page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/module-evaluations'))evaluationPosts++;});
+ await page.goto('http://host.docker.internal:9002/planner-evaluation');
+ await page.evaluate(k=>document.getElementById('key').value=k,key);
+ await page.click('#load');
+ await page.waitForFunction(()=>[...document.querySelectorAll('#saved option')].some(o=>o.textContent.startsWith('planner')));
+ const id=await page.evaluate(()=>[...document.querySelectorAll('#saved option')].find(o=>o.textContent.startsWith('planner')).value);
+ await page.locator(`[data-report-id="${id}"]`).click();
+ await page.waitForFunction(()=>document.querySelectorAll('#summary tbody tr').length===3);
+ await page.screenshot({path:'/output/module-evaluation.png',fullPage:true});
+ await page.click('#cases');
+ await page.waitForFunction(()=>document.querySelectorAll('#testRows tbody tr').length===26);
+ const [download]=await Promise.all([page.waitForEvent('download'),page.click('#export')]);
+ await download.saveAs('/output/planner-evaluation.json');
+ if(evaluationPosts!==0)throw new Error('Opening history started an evaluation');
+ console.log('PASS: saved history, authenticated report, 3 algorithm summaries, 26 test cases, JSON export; zero POST requests.');
+ await browser.close();
+})().catch(()=>{console.error('Evaluation UI check failed');process.exit(1)});

@@ -1,7 +1,8 @@
 import os
 import unittest
+from datetime import date, timedelta
 from unittest.mock import patch
-import test_recommendation as fixtures
+from tests import test_recommendation as fixtures
 
 
 class PreviewImportTests(unittest.TestCase):
@@ -32,29 +33,31 @@ class PreviewImportTests(unittest.TestCase):
             fixtures.place("p4", name="Chùa Linh Ứng", categories=["Văn hóa"], latitude=16.100, longitude=108.277, duration_minutes=75),
         )
 
+        d1 = (date.today() + timedelta(days=30)).isoformat()
+        d2 = (date.today() + timedelta(days=31)).isoformat()
         imported = self.client.post(
             "/api/v1/trips/previews/import",
             json={
                 "user_id": "u-import",
                 "city": "Đà Nẵng",
-                "start_date": "2026-12-10",
+                "start_date": d1,
                 "days": 2,
                 "party_size": 2,
                 "preferences": ["biển", "văn hóa"],
                 "day_plans": [
                     {
                         "day": 1,
-                        "date": "2026-12-10",
+                        "date": d1,
                         "activities": [
-                            {"place_id": "p1", "start_time": "2026-12-10T09:00:00+07:00", "end_time": "2026-12-10T10:30:00+07:00", "notes": ["Ghé bảo tàng"]},
-                            {"place_id": "p2", "start_time": "2026-12-10T11:00:00+07:00", "end_time": "2026-12-10T12:00:00+07:00", "notes": []},
+                            {"place_id": "p1", "start_time": f"{d1}T09:00:00+07:00", "end_time": f"{d1}T10:30:00+07:00", "notes": ["Ghé bảo tàng"]},
+                            {"place_id": "p2", "start_time": f"{d1}T11:00:00+07:00", "end_time": f"{d1}T12:00:00+07:00", "notes": []},
                         ],
                     },
                     {
                         "day": 2,
-                        "date": "2026-12-11",
+                        "date": d2,
                         "activities": [
-                            {"place_id": "p3", "start_time": "2026-12-11T09:00:00+07:00", "end_time": "2026-12-11T10:30:00+07:00", "notes": []},
+                            {"place_id": "p3", "start_time": f"{d2}T09:00:00+07:00", "end_time": f"{d2}T10:30:00+07:00", "notes": []},
                         ],
                     },
                 ],
@@ -92,15 +95,16 @@ class PreviewImportTests(unittest.TestCase):
         self.assertEqual(day2_ids, ["p3"])
 
     def test_import_empty_snapshot_returns_422(self):
+        d1 = (date.today() + timedelta(days=30)).isoformat()
         res = self.client.post(
             "/api/v1/trips/previews/import",
             json={
                 "user_id": "u-import",
                 "city": "Đà Nẵng",
-                "start_date": "2026-12-10",
+                "start_date": d1,
                 "days": 1,
                 "party_size": 2,
-                "day_plans": [{"day": 1, "date": "2026-12-10", "activities": []}],
+                "day_plans": [{"day": 1, "date": d1, "activities": []}],
             },
         )
         self.assertEqual(res.status_code, 422, res.text)

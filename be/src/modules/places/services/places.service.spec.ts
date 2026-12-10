@@ -63,6 +63,8 @@ describe('PlacesService', () => {
       findById: jest.fn(),
       findImageObjectKey: jest.fn(),
       findDetailsById: jest.fn(),
+      findActiveDetailsByIds: jest.fn(),
+      resolveAiPlaceIds: jest.fn(),
       findByExternalProviderId: jest.fn(),
       findPage: jest.fn(),
       findMapPoints: jest.fn(),

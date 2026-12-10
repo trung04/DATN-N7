@@ -282,16 +282,18 @@ describe('Unified trip draft editor & chatbot flow', () => {
     const user = userEvent.setup()
     renderWithDataRouter('/ai/trip-planner')
 
-    expect(await screen.findByText('Mô tả chuyến đi bạn muốn lập')).toBeInTheDocument()
+    expect(await screen.findByText('Cùng chuẩn bị chuyến đi của bạn')).toBeInTheDocument()
     const input = screen.getByLabelText('Nhập câu hỏi cho trợ lý AI')
     await user.type(input, 'Lập lịch trình Đà Nẵng 2 ngày cho 2 người')
     await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }))
 
     await waitFor(() => {
-      expect(chatMock).toHaveBeenCalledWith({
-        intent: 'trip_planning',
-        message: 'Lập lịch trình Đà Nẵng 2 ngày cho 2 người',
-      })
+      expect(chatMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          intent: 'trip_planning',
+          message: 'Lập lịch trình Đà Nẵng 2 ngày cho 2 người',
+        }),
+      )
     })
     expect(await screen.findByText('Bảo tàng Chăm')).toBeInTheDocument()
   })

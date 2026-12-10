@@ -26,9 +26,19 @@ import type {
   PlaceRepository,
 } from '../interfaces/place.repository.interface';
 
+export interface PlaceCatalogChangeEvent {
+  placeId: string;
+  operation: 'UPSERT' | 'DELETE';
+}
+
+export type PlaceCatalogChangeListener = (
+  event: PlaceCatalogChangeEvent,
+) => void | Promise<void>;
+
 @Injectable()
 export class PlacesService {
   private readonly logger = new Logger(PlacesService.name);
+  private readonly catalogChangeListeners = new Set<PlaceCatalogChangeListener>();
 
   constructor(
     @Inject(PLACE_REPOSITORY)
@@ -36,6 +46,38 @@ export class PlacesService {
     @Inject(PLACE_IMAGE_STORAGE)
     private readonly storage: ImageStorage,
   ) {}
+
+  registerCatalogChangeListener(
+    listener: PlaceCatalogChangeListener,
+  ): () => void {
+    this.catalogChangeListeners.add(listener);
+    return () => {
+      this.catalogChangeListeners.delete(listener);
+    };
+  }
+
+  notifyCatalogChanged(event: PlaceCatalogChangeEvent): void {
+    for (const listener of this.catalogChangeListeners) {
+      try {
+        const result = listener(event);
+        if (result && typeof result.then === 'function') {
+          result.catch((error: unknown) => {
+            this.logger.warn(
+              `Place catalog change listener failed for ${event.placeId}: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+          });
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Place catalog change listener threw for ${event.placeId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+  }
 
   async create(input: CreatePlaceRequest, file?: UploadedLodgingImage): Promise<PlaceEntity> {
     const externalProviderId = this.normalizeNullable(input.externalProviderId);
@@ -79,7 +121,11 @@ export class PlacesService {
       licenseCode: null,
       lastRefreshedAt: null,
     };
-    return this.writeWithImage(input, file, (catalog) => this.repository.create(data, catalog));
+    const created = await this.writeWithImage(input, file, (catalog) =>
+      this.repository.create(data, catalog),
+    );
+    this.notifyCatalogChanged({ placeId: created.id, operation: 'UPSERT' });
+    return created;
   }
 
   findCatalogOptions(): Promise<PlaceCatalogOptions> {
@@ -145,6 +191,16 @@ export class PlacesService {
     return this.repository.findActiveDetailsByIds(ids);
   }
 
+  resolveAiPlaceIds(ids: string[]): Promise<Record<string, string>> {
+    return this.repository.resolveAiPlaceIds(ids);
+  }
+
+  findAllActiveIds(limit = 500, offset = 0): Promise<string[]> {
+    return this.repository.findAllActiveIds
+      ? this.repository.findAllActiveIds(limit, offset)
+      : Promise.resolve([]);
+  }
+
   async update(id: string, input: UpdatePlaceRequest, file?: UploadedLodgingImage): Promise<PlaceEntity> {
     if (!file && this.isEmptyUpdate(input)) throw new EmptyPlaceUpdateException();
     const place = await this.findById(id);
@@ -193,12 +249,17 @@ export class PlacesService {
       place.openingHours = display ? { display } : null;
     }
 
-    return this.writeWithImage(input, file, (catalog) => this.repository.save(place, catalog));
+    const updated = await this.writeWithImage(input, file, (catalog) =>
+      this.repository.save(place, catalog),
+    );
+    this.notifyCatalogChanged({ placeId: updated.id, operation: 'UPSERT' });
+    return updated;
   }
 
   async delete(id: string): Promise<void> {
     const place = await this.findById(id);
     await this.repository.delete(place);
+    this.notifyCatalogChanged({ placeId: place.id, operation: 'DELETE' });
   }
 
   async readImage(placeId: string, imageId: string): Promise<Buffer> {

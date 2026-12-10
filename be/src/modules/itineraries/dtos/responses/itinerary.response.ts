@@ -1,4 +1,5 @@
 import { ItineraryStatus } from '../../entities/itinerary.entity';
+import type { ItineraryRoutingSummary } from '../../types/itinerary-routing-summary';
 
 export class ItineraryResponse {
   id: string;
@@ -15,6 +16,7 @@ export class ItineraryResponse {
   currency: string;
   status: ItineraryStatus;
   isAiGenerated: boolean;
+  routingSummary: ItineraryRoutingSummary | null;
   createdAt: string;
   updatedAt: string;
 }

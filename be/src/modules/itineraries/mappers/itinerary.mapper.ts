@@ -21,6 +21,7 @@ export class ItineraryMapper {
       currency: entity.currency,
       status: entity.status,
       isAiGenerated: entity.isAiGenerated,
+      routingSummary: entity.routingSummary ?? null,
       createdAt: entity.createdAt.toISOString(),
       updatedAt: entity.updatedAt.toISOString(),
     };

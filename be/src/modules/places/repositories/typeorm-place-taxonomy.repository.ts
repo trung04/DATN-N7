@@ -94,6 +94,19 @@ export class TypeOrmPlaceTaxonomyRepository implements PlaceTaxonomyRepository {
     };
   }
 
+  async findReferencedPlaceIds(
+    kind: PlaceTaxonomyKind,
+    id: string,
+  ): Promise<string[]> {
+    const rows = (await this.dataSource.query(
+      kind === 'category'
+        ? `SELECT DISTINCT place_id AS id FROM place_category_mappings WHERE place_category_id = $1 AND deleted_at IS NULL`
+        : `SELECT DISTINCT place_id AS id FROM place_topics WHERE topic_id = $1 AND deleted_at IS NULL`,
+      [id],
+    )) as Array<{ id: string }>;
+    return rows.map((row) => row.id);
+  }
+
   async delete(kind: PlaceTaxonomyKind, id: string): Promise<void> {
     await this.dataSource.query(
       `UPDATE ${this.table(kind)} SET deleted_at = now(), updated_at = now()

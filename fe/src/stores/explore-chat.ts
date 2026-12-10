@@ -7,6 +7,7 @@ interface ExploreChatState {
   chatOpen: boolean
   mapOpen: boolean
   viewMode: 'catalog' | 'ai'
+  discoveryMode: 'recommendation' | 'search'
   conversationId?: string
   messages: AssistantMessage[]
   turns: ExploreResultTurn[]
@@ -19,6 +20,7 @@ interface ExploreChatState {
   setChatOpen: (open: boolean) => void
   setMapOpen: (open: boolean) => void
   setViewMode: (mode: 'catalog' | 'ai') => void
+  setDiscoveryMode: (mode: 'recommendation' | 'search') => void
   setConversationId: (id: string | undefined) => void
   appendMessage: (message: AssistantMessage) => void
   addTurn: (turn: ExploreResultTurn) => void
@@ -51,6 +53,7 @@ export const useExploreChatStore = create<ExploreChatState>()(
       ownerKey: 'guest',
       chatOpen: false,
       mapOpen: false,
+      discoveryMode: 'recommendation',
       ...emptyConversation,
       usePreferences: true,
       exploreTagOverrides: {},
@@ -68,6 +71,7 @@ export const useExploreChatStore = create<ExploreChatState>()(
       setChatOpen: chatOpen => set({ chatOpen }),
       setMapOpen: mapOpen => set({ mapOpen }),
       setViewMode: viewMode => set({ viewMode }),
+      setDiscoveryMode: discoveryMode => set({ discoveryMode }),
       setConversationId: conversationId => set({ conversationId }),
       appendMessage: message =>
         set(state => ({ messages: [...state.messages, message] })),
@@ -109,6 +113,7 @@ export const useExploreChatStore = create<ExploreChatState>()(
         chatOpen: state.chatOpen,
         mapOpen: state.mapOpen,
         viewMode: state.viewMode,
+        discoveryMode: state.discoveryMode,
         conversationId: state.conversationId,
         messages: state.messages.slice(-40),
         turns: state.turns.slice(-10),

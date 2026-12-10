@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { PlacesService } from './places.service';
 import {
   EmptyPlaceTaxonomyUpdateException,
   PlaceTaxonomyCodeConflictException,
@@ -14,9 +15,13 @@ import {
 
 @Injectable()
 export class PlaceTaxonomiesService {
+  private readonly logger = new Logger(PlaceTaxonomiesService.name);
+
   constructor(
     @Inject(PLACE_TAXONOMY_REPOSITORY)
     private readonly repository: PlaceTaxonomyRepository,
+    @Optional()
+    private readonly places?: PlacesService,
   ) {}
 
   list(kind: PlaceTaxonomyKind): Promise<PlaceTaxonomyData[]> {
@@ -47,12 +52,31 @@ export class PlaceTaxonomiesService {
     if (input.name === undefined && input.description === undefined) {
       throw new EmptyPlaceTaxonomyUpdateException();
     }
-    return this.repository.update(kind, existing.id, {
+    const updated = await this.repository.update(kind, existing.id, {
       name: input.name?.trim() ?? existing.name,
-      description: input.description === undefined
-        ? existing.description
-        : this.normalizeNullable(input.description),
+      description:
+        input.description === undefined
+          ? existing.description
+          : this.normalizeNullable(input.description),
     });
+    if (this.places && this.repository.findReferencedPlaceIds) {
+      try {
+        const affectedPlaceIds = await this.repository.findReferencedPlaceIds(
+          kind,
+          existing.id,
+        );
+        for (const placeId of affectedPlaceIds) {
+          this.places.notifyCatalogChanged({ placeId, operation: 'UPSERT' });
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Failed to enqueue catalog resync after taxonomy update: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+    return updated;
   }
 
   async delete(kind: PlaceTaxonomyKind, id: string): Promise<void> {

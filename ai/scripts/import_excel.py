@@ -30,7 +30,14 @@ def clean(value):
 
 
 def tags(value):
+    if isinstance(value,str) and value.strip().startswith('['):
+        parsed=json.loads(value)
+        if not isinstance(parsed,list) or not all(isinstance(x,str) for x in parsed):raise ValueError('Expected a JSON list of strings')
+        return list(dict.fromkeys(s.strip() for s in parsed if s.strip()))
     return list(dict.fromkeys(s.strip() for s in str(value).split(";") if s.strip())) if value else []
+
+def image_urls(value):
+    return list(dict.fromkeys(re.findall(r'https?://[^\s<>"\[\]]+',str(value or ''))))
 
 
 def boolean(value):
@@ -57,38 +64,43 @@ def records(sheet):
             yield number, {h: clean(v) for h,v in zip(headers, row) if h}
 
 
-def load_data(path):
+def load_data(path,*,places_only=False,diagnostics=None):
     workbook = load_workbook(path, read_only=True, data_only=True)
     places, reviews, errors = [], [], []
     try:
-        seen = set()
+        seen = {}
         for number, row in records(workbook["Địa điểm chung"]):
             try:
                 pid = str(row["Mã địa điểm"])
-                if pid in seen:
-                    raise ValueError("Trùng Mã địa điểm")
-                seen.add(pid)
                 p = PlaceData(place_id=pid, name=row["Tên địa điểm"], place_type=row["Loại địa điểm"],
                     city=row["Thành phố"], address=row.get("Địa chỉ") or row.get("Unnamed: 4"),
                     latitude=row.get("Vĩ độ"), longitude=row.get("Kinh độ"), description=row.get("Mô tả"),
                     categories=tags(row.get("Danh mục")), amenities=tags(row.get("Tiện ích và đặc điểm")),
                     tags=tags(row.get("Thẻ sở thích")), travel_styles=tags(row.get("Phong cách du lịch")),
-                    rating=row.get("Điểm đánh giá"), review_count=row.get("Số lượt đánh giá") or 0,
+                    rating=None if row.get("Điểm đánh giá")==0 and not row.get("Số lượt đánh giá") else row.get("Điểm đánh giá"), review_count=row.get("Số lượt đánh giá") or 0,
                     budget=row.get("Mức ngân sách"), family_friendly=boolean(row.get("Phù hợp gia đình")),
                     duration_minutes=row.get("Thời lượng tham quan dự kiến (phút)"),
                     opening_hours=row.get("Giờ mở cửa"), suitable_time=row.get("Thời điểm tham quan phù hợp"),
                     closed_days=row.get("Ngày đóng cửa"), review_summary=row.get("Tóm tắt đánh giá"),
                     image_url=row.get("Liên kết ảnh đại diện"),
-                    image_urls=list(dict.fromkeys(x.strip() for x in str(row.get("Liên kết tất cả ảnh") or "").splitlines() if x.strip())),
+                    image_urls=image_urls(row.get("Liên kết tất cả ảnh")),
                     image_count=row.get("Số lượng ảnh"), data_status=row.get("Trạng thái dữ liệu"),
                     popularity_score=row.get("Điểm phổ biến"), ai_cluster_id=row.get("Mã cụm AI"),
                     source_embedding_status=row.get("Trạng thái embedding"))
-                places.append(p)
+                if pid in seen:
+                    previous=places[seen[pid]]
+                    old=previous.model_dump();new=p.model_dump()
+                    conflicts=[k for k,v in new.items() if v not in (None,[],{},'') and old[k] not in (None,[],{},'') and v!=old[k]]
+                    if conflicts:raise ValueError('Conflicting duplicate ID: '+', '.join(conflicts))
+                    places[seen[pid]]=PlaceData.model_validate({k:(new[k] if old[k] in (None,[],{},'') else old[k]) for k in old})
+                    if diagnostics is not None:diagnostics.setdefault('merged_duplicate_rows',[]).append(number)
+                else:
+                    seen[pid]=len(places);places.append(p)
             except (ValueError, TypeError, KeyError) as exc:
                 errors.append({"sheet": "Địa điểm chung", "row": number, "error": str(exc)})
         place_ids = {p.place_id for p in places}
         seen_reviews = set()
-        for number, row in records(workbook["Đánh giá (Reviews)"]):
+        for number, row in (() if places_only else records(workbook["Đánh giá (Reviews)"])):
             try:
                 date = row["Ngày đánh giá"]
                 if isinstance(date, (int, float)):
@@ -141,7 +153,7 @@ def main():
     args = parser.parse_args()
     if args.timeout <= 0 or args.retries < 0:
         parser.error("timeout must be positive and retries must be non-negative")
-    places, reviews, errors = load_data(args.workbook)
+    places, reviews, errors = load_data(args.workbook,places_only=args.places_only)
     print(json.dumps({"valid_places": len(places), "valid_reviews": len(reviews), "invalid_rows": len(errors),
                       "errors": errors[:20]}, ensure_ascii=False))
     if errors and not args.skip_invalid:

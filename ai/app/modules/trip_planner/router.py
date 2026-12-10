@@ -19,7 +19,7 @@ def components(request: Request):
 
 
 class PreviewRequest(BaseTripRequest):
-    routing_provider: Literal['configured', 'ors'] = 'configured'
+    routing_provider: Literal['configured', 'ors', 'mapbox'] = 'configured'
     allow_estimated_routes: bool = False
 
 

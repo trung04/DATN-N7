@@ -1,16 +1,20 @@
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   Inject,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import { HotelsService } from '../../hotels/services/hotels.service';
 import { toHotelImageResponse } from '../../hotels/mappers/hotel-image.mapper';
+import { ListPlacesRequest } from '../../places/dtos/requests/list-places.request';
 import { PlaceStatus } from '../../places/entities/place.entity';
 import { PlaceNotFoundException } from '../../places/exceptions/place.exceptions';
 import type { PlaceDetailsData } from '../../places/interfaces/place.repository.interface';
 import { PlacesService } from '../../places/services/places.service';
+import { FavoritesService } from '../../users/services/favorites.service';
 import { TravelPreferencesService } from '../../users/services/travel-preferences.service';
 import type {
   ChatTravelRequest,
@@ -49,7 +53,40 @@ export class TravelAiService {
     private readonly places: PlacesService,
     private readonly hotels: HotelsService,
     private readonly preferences: TravelPreferencesService,
+    @Optional() private readonly favorites?: FavoritesService,
   ) {}
+
+  async recordInteraction(
+    userId: string,
+    input: { placeId: string; action: 'view' | 'favorite' },
+  ) {
+    const record = await this.activePlace(input.placeId);
+    if (!record) throw new PlaceNotFoundException(input.placeId);
+    const placeId =
+      record.place.sourceProvider === 'AI_CATALOG'
+        ? (record.place.externalProviderId ?? record.place.id)
+        : record.place.id;
+    const active =
+      input.action === 'favorite'
+        ? ((await this.favorites?.findMine(userId)) ?? []).some(
+            (item) =>
+              item.targetId === input.placeId && item.targetType === 'PLACE',
+          )
+        : undefined;
+    try {
+      await this.ai.recordInteraction?.(userId, {
+        place_id: placeId,
+        action: input.action,
+        ...(active !== undefined ? { active } : {}),
+        event_id: randomUUID(),
+        occurred_at: new Date().toISOString(),
+      });
+      return { recorded: Boolean(this.ai.recordInteraction) };
+    } catch (error) {
+      if (!(error instanceof TravelAiException)) throw error;
+      return { recorded: false }; // Tracking failure must not prevent browsing/favoriting.
+    }
+  }
 
   async recommend(
     userId: string,
@@ -74,7 +111,11 @@ export class TravelAiService {
   async exploreRecommendations(
     actor: { userId: string; isGuest: boolean },
     input: ExploreRecommendationsRequest,
-  ): Promise<{ items: TravelRecommendationResponse[]; personalized: boolean }> {
+  ): Promise<{
+    items: TravelRecommendationResponse[];
+    personalized: boolean;
+    source: 'ai' | 'rating_fallback';
+  }> {
     const manualPreferences = this.normalizePreferences(input.preferences);
     let preferenceNames = manualPreferences;
     const personalized = !actor.isGuest;
@@ -88,20 +129,117 @@ export class TravelAiService {
           ]
         : [];
     }
-    const queryParts = [input.query?.trim(), input.city?.trim()].filter(
-      Boolean,
+    const query =
+      input.query?.trim() ||
+      preferenceNames.join(', ') ||
+      'Địa điểm du lịch nổi bật';
+    const excluded = await this.loadActivePlacesByIds(
+      input.excludePlaceIds ?? [],
     );
-    const query = queryParts.join(' tại ') || 'Địa điểm du lịch nổi bật';
-    const candidates = await this.ai.recommend({
-      userId: actor.userId,
-      query,
-      preferences: preferenceNames,
-      personalized,
-    });
-    const items = await this.hydrateRecommendations(candidates, {
+    const excludePlaceIds = [...excluded.values()].map((item) =>
+      item.place.sourceProvider === 'AI_CATALOG'
+        ? (item.place.externalProviderId ?? item.place.id)
+        : item.place.id,
+    );
+    const standardTypes: Record<string, 'Hotel' | 'Restaurant' | 'Attraction'> =
+      {
+        HOTEL: 'Hotel',
+        RESTAURANT: 'Restaurant',
+        ATTRACTION: 'Attraction',
+      };
+    const placeType = input.categoryCode
+      ? standardTypes[input.categoryCode]
+      : undefined;
+    const categories =
+      input.categoryCode && !placeType
+        ? await this.places.findCatalogOptions()
+        : null;
+    const category = categories?.categories.find(
+      (item) => item.code === input.categoryCode,
+    )?.name;
+    let candidates: Recommendation[];
+    let source: 'ai' | 'rating_fallback' = 'ai';
+    try {
+      candidates = await this.ai.recommend({
+        userId: actor.userId,
+        query,
+        preferences: preferenceNames,
+        personalized,
+        city: input.city,
+        category,
+        placeType,
+        inferPlaceType: !input.categoryCode,
+        excludePlaceIds,
+      });
+    } catch (error) {
+      if (!(error instanceof TravelAiException)) throw error;
+      source = 'rating_fallback';
+      const page = await this.places.findPage(
+        Object.assign(new ListPlacesRequest(), {
+          city: input.city,
+          categoryCode: input.categoryCode,
+          status: PlaceStatus.ACTIVE,
+          sortBy: 'averageRating',
+          sortOrder: 'DESC',
+          limit: 42,
+        }),
+      );
+      candidates = page.items
+        .filter((item) => !(input.excludePlaceIds ?? []).includes(item.place.id))
+        .slice(0, 12)
+        .map((item) => ({
+          placeId: item.place.id,
+          type: 'Attraction',
+          city: item.place.city ?? '',
+          score: item.place.averageRating / 5,
+          reasons: ['Xếp theo đánh giá; AI tạm thời không khả dụng'],
+        }));
+    }
+    // All explore hits are catalog places, including lodging POIs which are not bookable hotels.
+    const idMap = await this.places.resolveAiPlaceIds(
+      candidates.map((item) => item.placeId),
+    );
+    const mapped = candidates.flatMap((item) =>
+      idMap[item.placeId]
+        ? [
+            {
+              ...item,
+              placeId: idMap[item.placeId],
+              type: item.type === 'Hotel' ? ('Attraction' as const) : item.type,
+            },
+          ]
+        : [],
+    );
+    const items = await this.hydrateRecommendations(mapped, {
       allowEmpty: true,
     });
-    return { items, personalized };
+    const allowed =
+      input.categoryCode && items.length
+        ? new Set(
+            (
+              await this.places.findPage(
+                Object.assign(new ListPlacesRequest(), {
+                  categoryCode: input.categoryCode,
+                  status: PlaceStatus.ACTIVE,
+                  limit: 100,
+                }),
+                items.map((item) => item.id),
+              )
+            ).items.map((item) => item.place.id),
+          )
+        : null;
+    return {
+      items: items.filter(
+        (item) =>
+          (!allowed || allowed.has(item.id)) &&
+          (!input.city ||
+            item.city?.toLocaleLowerCase('vi') ===
+              input.city.toLocaleLowerCase('vi')) &&
+          !(input.excludePlaceIds ?? []).includes(item.id),
+      ),
+      personalized: personalized && source === 'ai',
+      source,
+    };
   }
 
   async placeReviews(placeId: string): Promise<PlaceReviewsResponse> {
@@ -118,26 +256,64 @@ export class TravelAiService {
   }
 
   async exploreChat(
-    guestId: string,
+    actorOrGuestId: string | { userId: string; isGuest: boolean },
     input: ExploreChatRequest,
   ): Promise<TravelChatResponse> {
-    const preferences = this.normalizePreferences(input.preferences);
+    const actor =
+      typeof actorOrGuestId === 'string'
+        ? { userId: `guest-${actorOrGuestId}`, isGuest: true }
+        : actorOrGuestId;
+    const mode = input.mode ?? 'recommendation';
+    let preferences = this.normalizePreferences(input.preferences);
+    if (!actor.isGuest && !preferences.length && mode === 'recommendation') {
+      const saved = await this.preferences.findForUser(actor.userId);
+      preferences = saved
+        ? [
+            ...new Set(
+              [...saved.categories, ...saved.topics].map((item) => item.name),
+            ),
+          ]
+        : [];
+    }
     const result = await this.ai.chat({
-      userId: `guest-${guestId}`,
+      userId: actor.userId,
       message: input.message,
       intent: 'recommendation',
+      chatMode: mode,
       conversationId: input.conversationId,
       context: { preferences },
-      anonymous: true,
+      anonymous: actor.isGuest,
     });
     const common = {
       conversationId: result.conversationId,
+      discoveryMode: mode,
       status: result.status,
       message: result.message,
       messageSource: result.messageSource,
       degraded: result.degraded,
     };
-    const pois = await this.hydrateRecommendations(result.recommendations);
+    const rawItems =
+      result.discovery?.items ?? result.recommendations ?? [];
+    const idMap =
+      typeof this.places.resolveAiPlaceIds === 'function'
+        ? await this.places.resolveAiPlaceIds(
+            rawItems.map((item) => item.placeId),
+          )
+        : Object.fromEntries(rawItems.map((item) => [item.placeId, item.placeId]));
+    const mapped = rawItems.flatMap((item) =>
+      idMap[item.placeId]
+        ? [
+            {
+              ...item,
+              placeId: idMap[item.placeId],
+              type: item.type === 'Hotel' ? ('Attraction' as const) : item.type,
+            },
+          ]
+        : [],
+    );
+    const pois = await this.hydrateRecommendations(mapped, {
+      allowEmpty: true,
+    });
     return {
       ...common,
       intent: 'recommendation',
@@ -247,6 +423,9 @@ export class TravelAiService {
 
     const result = await this.ai.chat({
       userId,
+      requestId: input.requestId,
+      actionId: input.actionId,
+      actionValues: input.actionValues,
       message: input.message,
       intent: input.intent,
       conversationId: input.conversationId,
@@ -256,6 +435,9 @@ export class TravelAiService {
     });
     const common = {
       conversationId: result.conversationId,
+      ...(result.suggestedActions
+        ? { suggestedActions: result.suggestedActions }
+        : {}),
       status: result.status,
       message: result.message,
       messageSource: result.messageSource,
@@ -339,7 +521,7 @@ export class TravelAiService {
     const startMs = Date.parse(draft.startDate);
     const endMs = Date.parse(draft.endDate);
     const days = Math.round((endMs - startMs) / dayMs) + 1;
-    if (!Number.isInteger(days) || days < 1 || days > 10) return null;
+    if (!Number.isInteger(days) || days < 1 || days > 14) return null;
 
     const byDay = new Map<
       number,
@@ -447,13 +629,17 @@ export class TravelAiService {
     if (!activities.length) throw new TravelAiException('noPlan');
 
     const ids = [...new Set(activities.map((item) => item.placeId))];
-    const catalog = await this.loadActivePlacesByIds(ids);
+    const idMap =
+      typeof this.places.resolveAiPlaceIds === 'function'
+        ? await this.places.resolveAiPlaceIds(ids)
+        : Object.fromEntries(ids.map((id) => [id, id]));
+    const catalog = await this.loadActivePlacesByIds(Object.values(idMap));
     return toTravelPlan(
       userId,
       input,
       preview,
       activities.map((activity) => {
-        const record = catalog.get(activity.placeId);
+        const record = catalog.get(idMap[activity.placeId]);
         if (
           !record ||
           record.place.city?.trim().toLowerCase() !==
@@ -461,7 +647,10 @@ export class TravelAiService {
         ) {
           throw new TravelAiException('catalog');
         }
-        return { activity, place: record.place };
+        return {
+          activity: { ...activity, placeId: record.place.id },
+          place: record.place,
+        };
       }),
     );
   }
@@ -473,9 +662,9 @@ export class TravelAiService {
     const days =
       (Date.parse(input.endDate) - Date.parse(input.startDate)) / dayMs + 1;
     const guests = input.adults + input.children;
-    if (days < 1 || days > 10 || !Number.isInteger(days) || guests > 100) {
+    if (days < 1 || days > 14 || !Number.isInteger(days) || guests > 100) {
       throw new BadRequestException(
-        'Chuyến đi cần từ 1 đến 10 ngày và tối đa 100 khách.',
+        'Chuyến đi cần từ 1 đến 14 ngày và tối đa 100 khách.',
       );
     }
     const today = new Date(Date.now() + vietnamOffset)

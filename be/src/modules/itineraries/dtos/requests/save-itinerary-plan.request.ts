@@ -9,6 +9,7 @@ import {
   IsISO8601,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsTimeZone,
@@ -17,9 +18,11 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { ItineraryStatus } from '../../entities/itinerary.entity';
+import type { ItineraryRoutingSummary } from '../../types/itinerary-routing-summary';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -186,6 +189,11 @@ export class SaveItineraryPlanRequest {
   @IsOptional()
   @IsISO8601({ strict: true })
   expectedUpdatedAt?: string;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsObject()
+  routingSummary?: ItineraryRoutingSummary | null;
 
   @IsArray()
   @ArrayMaxSize(140)

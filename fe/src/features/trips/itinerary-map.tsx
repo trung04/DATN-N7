@@ -11,7 +11,14 @@ import {
   X,
 } from 'lucide-react'
 import 'mapbox-gl/dist/mapbox-gl.css'
-import type { Destination, MapPlacePoint, MapPlaceQuery, Stopover } from '@/types/domain'
+import type {
+  Destination,
+  ItineraryRoutingSummary,
+  MapPlacePoint,
+  MapPlaceQuery,
+  MapRouteDisplayScope,
+  Stopover,
+} from '@/types/domain'
 import { useMapPois, usePublicPlaceOptions } from '@/hooks/data'
 import {
   MapboxGeocodingError,
@@ -23,6 +30,11 @@ import {
 import { isMock } from '@/services'
 import { api } from '@/services/api/client'
 import { distanceKm, nextLiveStop } from './itinerary-live-progress'
+import {
+  dayRouteColor,
+  formatRoutingSummaryLine,
+  isDayRoutingCurrent,
+} from './routing-summary'
 import { stopOverlapsDay } from './trip-schedule'
 import { destinationToMapPoint, itineraryMapCenter, mapPlacesToGeoJson, toggleCategory } from './map-place-geojson'
 import { registerPoiPinIcons } from './map/pin-icons'
@@ -43,12 +55,16 @@ const emptyMapPlaces = mapPlacesToGeoJson([])
 export function ItineraryMap({
   city,
   stops,
+  days = [],
   activeDay,
   activeStopId,
   selectedPlaceId,
   selectedPlace,
   selectedPlaceLoading,
   selectedPlaceError,
+  routingSummary = null,
+  routeDisplayScope = 'active_day',
+  onChangeRouteDisplayScope,
   onMapClick,
   onChoosePlaceId,
   onSelectStop,
@@ -57,12 +73,16 @@ export function ItineraryMap({
 }: {
   city: string
   stops: Stopover[]
+  days?: string[]
   activeDay: string
   activeStopId?: string
   selectedPlaceId?: string
   selectedPlace?: Destination | null
   selectedPlaceLoading?: boolean
   selectedPlaceError?: string
+  routingSummary?: ItineraryRoutingSummary | null
+  routeDisplayScope?: MapRouteDisplayScope
+  onChangeRouteDisplayScope?: (scope: MapRouteDisplayScope) => void
   onMapClick: (point: Coordinates, customStopName?: string, customStopAddress?: string) => void
   onChoosePlaceId: (placeId: string) => void
   onSelectStop: (stopId: string) => void
@@ -530,6 +550,34 @@ export function ItineraryMap({
       map.resize()
       registerPoiPinIcons(map)
 
+      // Route polylines drawn beneath POI pins and numbered stopover markers
+      map.addSource('itinerary-routes', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      })
+      map.addLayer({
+        id: 'itinerary-routes-casing',
+        type: 'line',
+        source: 'itinerary-routes',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': '#FFFFFF',
+          'line-width': ['case', ['get', 'active'], 7.5, 5.5],
+          'line-opacity': 0.9,
+        },
+      })
+      map.addLayer({
+        id: 'itinerary-routes-line',
+        type: 'line',
+        source: 'itinerary-routes',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': ['get', 'color'],
+          'line-width': ['case', ['get', 'active'], 4.5, 3],
+          'line-opacity': ['case', ['get', 'active'], 0.95, 0.72],
+        },
+      })
+
       // No clustering: use Google Maps-style progressive collision detection via symbol-sort-key
       map.addSource('discovery-places', {
         type: 'geojson',
@@ -639,6 +687,44 @@ export function ItineraryMap({
       mapRef.current = null
     }
   }, [token])
+
+  const renderedRouteDays = useMemo(() => {
+    if (!routingSummary?.days.length) return []
+    return routingSummary.days
+      .filter(day => {
+        if (!day.geometry || day.geometry.coordinates.length < 2) return false
+        if (!isDayRoutingCurrent(day, stops, day.date)) return false
+        return routeDisplayScope === 'all_days' || day.date === activeDay
+      })
+      .map(day => {
+        const dayIndex = Math.max(0, days.indexOf(day.date))
+        return {
+          ...day,
+          dayIndex,
+          color: dayRouteColor(dayIndex),
+          isActive: day.date === activeDay,
+        }
+      })
+  }, [activeDay, days, routeDisplayScope, routingSummary, stops])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    const source = map.getSource('itinerary-routes') as GeoJSONSource | undefined
+    if (!source) return
+    source.setData({
+      type: 'FeatureCollection',
+      features: renderedRouteDays.map(day => ({
+        type: 'Feature',
+        properties: {
+          date: day.date,
+          color: day.color,
+          active: day.isActive,
+        },
+        geometry: day.geometry!,
+      })),
+    })
+  }, [mapReady, renderedRouteDays])
 
   useEffect(() => {
     const map = mapRef.current
@@ -1029,6 +1115,45 @@ export function ItineraryMap({
           </div>
         )}
       </div>
+
+      {renderedRouteDays.length > 0 && (
+        <div className="absolute bottom-4 right-3 z-20 max-w-[260px] rounded-xl border border-slate-200 bg-white/95 p-2.5 text-xs shadow-lg backdrop-blur">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-[#1E3A5F]">
+              Tuyến đường ({routeDisplayScope === 'all_days' ? 'Toàn bộ' : 'Ngày đang chọn'})
+            </span>
+            {onChangeRouteDisplayScope && (
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeRouteDisplayScope(
+                    routeDisplayScope === 'all_days' ? 'active_day' : 'all_days',
+                  )
+                }
+                className="text-[11px] font-semibold text-[#1E3A5F] underline"
+              >
+                {routeDisplayScope === 'all_days' ? 'Chỉ ngày này' : 'Tất cả ngày'}
+              </button>
+            )}
+          </div>
+          <ul className="mt-1.5 space-y-1">
+            {renderedRouteDays.map(day => (
+              <li key={day.date} className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="flex items-center gap-1.5 truncate text-slate-700">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: day.color }}
+                  />
+                  <span>Ngày {day.dayIndex + 1}</span>
+                </span>
+                <span className="shrink-0 font-medium text-slate-800">
+                  {formatRoutingSummaryLine(day.totalDistanceKm, day.totalTravelMinutes)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="absolute right-3 top-28 z-20 w-[min(20rem,calc(100%-1.5rem))]">
         {!liveTracking ? (

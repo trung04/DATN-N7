@@ -1,0 +1,21 @@
+const fs=require('fs');
+const {chromium}=require('/app/node_modules/playwright');
+(async()=>{
+ const line=fs.readFileSync('/run/project.env','utf8').split(/\r?\n/).find(l=>l.startsWith('AI_SERVICE_API_KEY='));
+ const key=line.slice(line.indexOf('=')+1).trim().replace(/^['"]|['"]$/g,'');
+ const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ const page=await browser.newPage({viewport:{width:1440,height:1000}});let posts=0;
+ page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/module-evaluations'))posts++;});
+ await page.goto('http://host.docker.internal:9002/planner-evaluation');
+ await page.evaluate(k=>document.getElementById('key').value=k,key);
+ await page.click('#load');
+ await page.waitForSelector('[data-report-id="630304c8-41c6-42d6-b2c9-d7cb3b056cc9"]');
+ await page.selectOption('#historyKind','trip_constraints');
+ await page.locator('[data-report-id="630304c8-41c6-42d6-b2c9-d7cb3b056cc9"]').click();
+ await page.waitForFunction(()=>document.querySelectorAll('#rows tbody tr').length===80);
+ if(await page.locator('#summary tbody tr').count()!==7)throw new Error('Missing metric table');
+ if(posts)throw new Error('History viewing triggered a run');
+ await page.screenshot({path:'/output/trip-constraints-history.png'});
+ console.log('PASS: 80 saved cases, 7 metric rows, history filter, zero evaluation POST requests.');
+ await browser.close();
+})().catch(()=>{console.error('Trip constraints UI check failed');process.exit(1)});

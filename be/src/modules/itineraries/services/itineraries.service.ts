@@ -108,6 +108,53 @@ export class ItinerariesService {
     await this.repository.delete(itinerary);
   }
 
+  async invalidateRoutingSummary(
+    id: string,
+    affectedDates?: readonly string[],
+  ): Promise<void> {
+    const itinerary = await this.repository.findById(id);
+    if (!itinerary?.routingSummary) return;
+    if (!affectedDates?.length) {
+      itinerary.routingSummary = null;
+      await this.repository.save(itinerary);
+      return;
+    }
+    const stale = new Set(affectedDates);
+    const remainingDays = itinerary.routingSummary.days.filter(
+      (day) => !stale.has(day.date),
+    );
+    if (remainingDays.length === itinerary.routingSummary.days.length) {
+      return;
+    }
+    if (!remainingDays.length) {
+      itinerary.routingSummary = null;
+    } else {
+      const hasDist = remainingDays.some((d) => d.totalDistanceKm !== null);
+      const hasDur = remainingDays.some((d) => d.totalTravelMinutes !== null);
+      itinerary.routingSummary = {
+        ...itinerary.routingSummary,
+        days: remainingDays,
+        totalDistanceKm: hasDist
+          ? Math.round(
+              remainingDays.reduce(
+                (sum, d) => sum + (d.totalDistanceKm ?? 0),
+                0,
+              ) * 100,
+            ) / 100
+          : null,
+        totalTravelMinutes: hasDur
+          ? Math.round(
+              remainingDays.reduce(
+                (sum, d) => sum + (d.totalTravelMinutes ?? 0),
+                0,
+              ) * 10,
+            ) / 10
+          : null,
+      };
+    }
+    await this.repository.save(itinerary);
+  }
+
   private assertDateRange(startDate: string, endDate: string): void {
     if (endDate < startDate) throw new InvalidItineraryDateRangeException();
   }

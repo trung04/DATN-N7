@@ -218,12 +218,14 @@ describe('ExploreWorkspacePage', () => {
     expect(cards()).toHaveLength(4)
   })
 
-  it('renders no chatbot UI on /explore and switches cleanly between keyword and semantic AI search', async () => {
+  it('opens floating Explore discovery chat and switches cleanly between keyword and semantic AI search', async () => {
     const user = userEvent.setup()
     renderExplore()
 
-    expect(screen.queryByRole('button', { name: 'Mở Trợ lý AI' })).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('Nhập câu hỏi cho trợ lý AI')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mở Trợ lý Khám phá AI' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Mở Trợ lý Khám phá AI' }))
+    expect(screen.getByRole('button', { name: 'Gợi ý AI' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Tìm ngữ nghĩa' })).toHaveAttribute('aria-pressed', 'false')
 
     // Shows "Gợi ý bởi AI dành cho bạn" section with recommended POIs and reasons
     expect(screen.getByRole('heading', { name: 'Gợi ý bởi AI dành cho bạn' })).toBeInTheDocument()

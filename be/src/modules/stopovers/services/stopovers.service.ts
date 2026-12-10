@@ -54,7 +54,7 @@ export class StopoversService {
     if (existing.some((stopover) => stopover.stopOrder === input.stopOrder)) {
       throw new StopoverOrderConflictException(itineraryId, input.stopOrder);
     }
-    return this.repository.create({
+    const created = await this.repository.create({
       itineraryId,
       placeId: input.placeId ?? null,
       customName: input.placeId ? null : input.customName!.trim(),
@@ -68,6 +68,11 @@ export class StopoversService {
       departureTime,
       description: this.normalizeNullable(input.description),
     });
+    const affectedDate = this.dateInTimeZone(arrivalTime, itinerary.timezone);
+    await this.itinerariesService.invalidateRoutingSummary?.(itineraryId, [
+      affectedDate,
+    ]);
+    return created;
   }
 
   async findPage(
@@ -142,6 +147,10 @@ export class StopoversService {
       itineraryId,
     );
     if (!stopover) throw new StopoverNotFoundException(id);
+    const previousDate = this.dateInTimeZone(
+      stopover.arrivalTime,
+      itinerary.timezone,
+    );
     const stopOrder = input.stopOrder ?? stopover.stopOrder;
     const arrivalTime = input.arrivalTime
       ? new Date(input.arrivalTime)
@@ -211,7 +220,13 @@ export class StopoversService {
     if (input.description !== undefined) {
       stopover.description = this.normalizeNullable(input.description);
     }
-    return this.repository.save(stopover);
+    const saved = await this.repository.save(stopover);
+    const nextDate = this.dateInTimeZone(arrivalTime, itinerary.timezone);
+    await this.itinerariesService.invalidateRoutingSummary?.(itineraryId, [
+      previousDate,
+      nextDate,
+    ]);
+    return saved;
   }
 
   async delete(
@@ -219,9 +234,23 @@ export class StopoversService {
     id: string,
     touristUserId: string,
   ): Promise<void> {
-    await this.repository.delete(
-      await this.findByItineraryAndId(itineraryId, id, touristUserId),
+    const itinerary = await this.itinerariesService.findByIdForTourist(
+      itineraryId,
+      touristUserId,
     );
+    const stopover = await this.findByItineraryAndId(
+      itineraryId,
+      id,
+      touristUserId,
+    );
+    const affectedDate = this.dateInTimeZone(
+      stopover.arrivalTime,
+      itinerary.timezone,
+    );
+    await this.repository.delete(stopover);
+    await this.itinerariesService.invalidateRoutingSummary?.(itineraryId, [
+      affectedDate,
+    ]);
   }
 
   private assertTimeRange(arrivalTime: Date, departureTime: Date): void {
