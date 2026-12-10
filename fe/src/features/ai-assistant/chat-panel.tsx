@@ -3,6 +3,7 @@ import { ArrowUp, RotateCcw, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { AssistantMessage } from './types'
 import { ActionSuggestions } from './action-suggestions'
+import { TripAnswers, type TripAnswerEntry, type TripAnswersHandle } from './trip-answers'
 import type { ChatActionValues, SuggestedChatAction } from '@/types/domain'
 
 interface Props {
@@ -15,6 +16,7 @@ interface Props {
   activeResultTurnId?: string | null
   headerAddon?: ReactNode
   emptyGuide?: ReactNode
+  collectTripAnswers?: boolean
   footerNote?: ReactNode
   onSend: (message: string) => Promise<void> | void
   onAction?: (action: SuggestedChatAction, values: ChatActionValues) => Promise<void> | void
@@ -35,6 +37,7 @@ export function TravelAssistantChatPanel({
   activeResultTurnId,
   headerAddon,
   emptyGuide,
+  collectTripAnswers = false,
   footerNote,
   onSend,
   onAction,
@@ -45,8 +48,11 @@ export function TravelAssistantChatPanel({
   className = '',
 }: Props) {
   const [draft, setDraft] = useState('')
+  const [tripAnswers, setTripAnswers] = useState<TripAnswerEntry[]>([])
+  const answersRef = useRef<TripAnswersHandle>(null)
   const [resetNotice, setResetNotice] = useState('')
   const bottomRef = useRef<HTMLDivElement>(null)
+  const composerRef = useRef<HTMLTextAreaElement>(null)
   const resetTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -69,11 +75,26 @@ export function TravelAssistantChatPanel({
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
-    void submit(draft)
+    void sendComposer()
+  }
+  const sendComposer = async () => {
+    if (busy) return
+    const selected = collectTripAnswers ? tripAnswers : []
+    const known = selected.filter(entry => !entry.custom)
+    const custom = selected.find(entry => entry.custom)
+    const freeText = draft.trim() ? (custom ? `${custom.label}: ${draft.trim()}` : draft.trim()) : ''
+    const message = [known.length ? 'Yêu cầu lập lịch trình của tôi:\n' + known.map(entry => `${entry.label}: ${entry.value}.`).join('\n') : '', freeText].filter(Boolean).join('\n')
+    if (!message) return
+    answersRef.current?.clear()
+    setTripAnswers([])
+    try { await submit(message) }
+    catch { setDraft(message) }
   }
 
   const handleReset = () => {
     setDraft('')
+    answersRef.current?.clear()
+    setTripAnswers([])
     onReset()
     setResetNotice('Đã bắt đầu hội thoại mới.')
     if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current)
@@ -222,7 +243,7 @@ export function TravelAssistantChatPanel({
                         )}
                       </div>
 
-                      {onAction && item.id === latestAssistantId && item.suggestedActions && <ActionSuggestions actions={item.suggestedActions} busy={busy} disabledReason={actionDisabledReason} onAction={onAction} />}
+                      {!collectTripAnswers && onAction && item.id === latestAssistantId && item.suggestedActions && <ActionSuggestions actions={item.suggestedActions} busy={busy} disabledReason={actionDisabledReason} onAction={onAction} onFreeText={submit} onOther={() => { composerRef.current?.focus(); composerRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' }) }} />}
                       {item.resultTurnId && onOpenResultTurn && (
                         <button
                           type="button"
@@ -254,14 +275,22 @@ export function TravelAssistantChatPanel({
             <div ref={bottomRef} />
           </div>
         )}
+        {collectTripAnswers && <TripAnswers ref={answersRef} busy={busy} onChange={setTripAnswers} onOther={() => composerRef.current?.focus()} />}
       </div>
 
       <form
         onSubmit={handleSubmit}
         className="shrink-0 border-t border-slate-200 bg-white p-3"
       >
-        <div className="rounded-2xl border-2 border-[#1E3A5F]/75 bg-white p-2 shadow-xs focus-within:border-[#1E3A5F]">
+        <div className={'rounded-2xl border-2 bg-white p-2 shadow-xs ' + (collectTripAnswers ? 'border-[#168c45] focus-within:border-[#123c2c]' : 'border-[#1E3A5F]/75 focus-within:border-[#1E3A5F]')}>
+          {collectTripAnswers && tripAnswers.length > 0 && <ul aria-label="Câu trả lời đã chọn" className="mb-2 grid max-h-48 gap-1.5 overflow-y-auto">
+            {tripAnswers.map(entry => <li key={entry.key} className="flex items-center justify-between gap-2 rounded-lg bg-[#e4e6e4] px-3 py-2 text-xs text-[#123c2c]">
+              <span>↳ <strong>{entry.label}:</strong> {entry.value}</span>
+              <button type="button" aria-label={`Bỏ ${entry.label}`} disabled={busy} onClick={() => answersRef.current?.remove(entry.key)} className="shrink-0 p-1"><X size={14} /></button>
+            </li>)}
+          </ul>}
           <textarea
+            ref={composerRef}
             rows={2}
             value={draft}
             maxLength={2000}
@@ -270,24 +299,24 @@ export function TravelAssistantChatPanel({
             onKeyDown={event => {
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault()
-                void submit(draft)
+                void sendComposer()
               }
             }}
-            placeholder={placeholder}
+            placeholder={collectTripAnswers && tripAnswers.some(entry=>entry.custom) ? `Nhập ${tripAnswers.find(entry=>entry.custom)!.label.toLowerCase()} khác tại đây…` : collectTripAnswers && tripAnswers.length ? 'Bổ sung thêm điều bạn mong muốn…' : placeholder}
             aria-label="Nhập câu hỏi cho trợ lý AI"
             className="!mt-0 !min-h-[42px] !w-full resize-none !border-0 !bg-transparent !p-1 text-sm leading-5 text-slate-900 placeholder:text-slate-400 focus:!outline-none focus:!ring-0"
           />
-          <div className="mt-1 flex items-center justify-between gap-2">
+          <div className={collectTripAnswers ? 'mt-1 grid gap-2' : 'mt-1 flex items-center justify-between gap-2'}>
             <span className="text-[11px] text-slate-500">
               Enter để gửi · Shift+Enter xuống dòng
             </span>
             <button
               type="submit"
-              disabled={busy || !draft.trim()}
+              disabled={busy || (!draft.trim() && !(collectTripAnswers && tripAnswers.some(entry=>!entry.custom)))}
               aria-label="Gửi tin nhắn"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1E3A5F] text-white transition hover:bg-[#294E7B] disabled:cursor-not-allowed disabled:bg-slate-300"
+              className={collectTripAnswers ? 'w-full rounded-full bg-[#123c2c] px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300' : 'flex h-8 w-8 items-center justify-center rounded-full bg-[#1E3A5F] text-white transition hover:bg-[#294E7B] disabled:cursor-not-allowed disabled:bg-slate-300'}
             >
-              <ArrowUp size={16} />
+              {collectTripAnswers ? 'Gửi câu trả lời' : <ArrowUp size={16} />}
             </button>
           </div>
         </div>

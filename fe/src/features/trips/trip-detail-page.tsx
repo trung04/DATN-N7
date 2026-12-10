@@ -194,13 +194,13 @@ export function TripDetailPage() {
     }
     if (!trip.city.trim()) {
       return [
-        'Lập lịch trình Đà Nẵng 2 ngày cho 2 người, ưu tiên biển và ẩm thực',
-        'Tạo lịch trình Huế 2 ngày, nhịp độ vừa phải',
-        'Lịch trình Đà Lạt 3 ngày cho gia đình',
+        'Lập lịch trình Đà Nẵng 1 ngày cho 2 người',
+        'Lập lịch trình Đà Nẵng 2 ngày cho 2 người',
+        'Lập lịch trình Đà Nẵng 3 ngày cho 4 người',
       ]
     }
     return [
-      `Lập lịch trình ${days.length} ngày ở ${trip.city} ưu tiên biển và ẩm thực`,
+      `Lập lịch trình ${days.length} ngày ở ${trip.city}`,
       `Lập lịch trình ${days.length} ngày ở ${trip.city} từ 08:30 đến 17:30`,
       'Không đi bảo tàng',
     ]
@@ -600,6 +600,7 @@ export function TripDetailPage() {
           }
         >
           <TravelAssistantChatPanel
+            collectTripAnswers={!aiDraftId && stops.length === 0}
             title="Trợ lý AI Lịch trình"
             subtitle="Tạo và chỉnh sửa trực tiếp bản nháp"
             placeholder="Ví dụ: Lập lịch đi Đà Nẵng 2 ngày, hoặc Bỏ tên địa điểm ở ngày 1..."

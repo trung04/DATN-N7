@@ -11,6 +11,22 @@ const action = (override: Partial<SuggestedChatAction> = {}): SuggestedChatActio
 afterEach(cleanup)
 
 describe('Contextual AI actions', () => {
+  it('collects several interests and sends them together only after Continue', async () => {
+    const user=userEvent.setup(), run=vi.fn(), send=vi.fn()
+    render(<ActionSuggestions actions={[action({kind:'button',label:'Thích biển',options:[]}),action({id:'food',kind:'button',label:'Thích ẩm thực',options:[]})]} busy={false} onAction={run} onFreeText={send} />)
+    await user.click(screen.getByRole('button',{name:'Thích biển'}))
+    await user.click(screen.getByRole('button',{name:'Thích ẩm thực'}))
+    expect(send).not.toHaveBeenCalled();expect(run).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button',{name:'Tiếp tục với 2 sở thích'}))
+    expect(send).toHaveBeenCalledWith('Tôi thích biển, ẩm thực')
+  })
+  it('shows a contextual question and lets Other focus free text without executing a tool', async () => {
+    const run = vi.fn(), other = vi.fn(), user = userEvent.setup()
+    render(<ActionSuggestions actions={[action({kind:'button',label:'Ô tô',options:[]}),action({id:'walk',kind:'button',label:'Đi bộ',options:[]})]} busy={false} onAction={run} onOther={other} />)
+    expect(screen.getByText('Bạn di chuyển tại điểm đến bằng gì?')).toBeInTheDocument()
+    await user.click(screen.getByRole('button',{name:'Khác'}))
+    expect(other).toHaveBeenCalledOnce();expect(run).not.toHaveBeenCalled()
+  })
   it('executes a selected read with only server-issued identifiers', async () => {
     const user = userEvent.setup(), run = vi.fn()
     render(<ActionSuggestions actions={[action()]} busy={false} onAction={run} />)
