@@ -31,10 +31,13 @@ services:
     restart: unless-stopped
     env_file: ${AI_ENV_FILE:-.env}
     environment:
-      AI_DATABASE_BACKEND: postgres
-      DATABASE_URL: postgresql://${AI_POSTGRES_USER:-tourism_ai}:${AI_POSTGRES_PASSWORD:?Set AI_POSTGRES_PASSWORD in ai/.env}@ai-postgres:5432/${AI_POSTGRES_DB:-tourism_ai}
+      AI_DATABASE_URL: postgresql://${AI_POSTGRES_USER:-tourism_ai}:${AI_POSTGRES_PASSWORD:?Set AI_POSTGRES_PASSWORD in ai/.env}@ai-postgres:5432/${AI_POSTGRES_DB:-tourism_ai}
+      AI_DATABASE_MODE: ${AI_DATABASE_MODE:-standalone}
       QDRANT_URL: http://qdrant:6333
       RECOMMENDATION_API_KEY: ${RECOMMENDATION_API_KEY:?Set RECOMMENDATION_API_KEY in ai/.env}
+      GEMINI_TOOL_CALLING: ${GEMINI_TOOL_CALLING:-true}
+      TRIP_ROUTING_PROVIDER: ${TRIP_ROUTING_PROVIDER:-configured}
+      MAPBOX_ACCESS_TOKEN: ${MAPBOX_ACCESS_TOKEN:-}
       TRIP_ORS_CACHE_PATH: /app/data/route_matrix_cache.sqlite3
     ports:
       - "${AI_BIND_HOST:-127.0.0.1}:${AI_PORT:-9002}:9000"
@@ -52,6 +55,27 @@ services:
       timeout: 10s
       start_period: 180s
       retries: 5
+    networks: [ai-internal]
+
+  ai-indexing-worker:
+    build:
+      context: .
+    restart: unless-stopped
+    env_file: ${AI_ENV_FILE:-.env}
+    command: [python, -m, app.indexing, poll]
+    environment:
+      INDEXING_DATABASE_URL: postgresql://${AI_POSTGRES_USER:-tourism_ai}:${AI_POSTGRES_PASSWORD:?Set AI_POSTGRES_PASSWORD in ai/.env}@ai-postgres:5432/${AI_POSTGRES_DB:-tourism_ai}
+      AI_DATABASE_MODE: ${AI_DATABASE_MODE:-standalone}
+      AI_SERVICE_API_KEY: ${RECOMMENDATION_API_KEY:?Set RECOMMENDATION_API_KEY in ai/.env}
+      INDEXING_AI_URL: http://ai:9000
+      INDEXING_RETRY_MS: ${INDEXING_RETRY_MS:-10000}
+      INDEXING_MAX_ATTEMPTS: ${INDEXING_MAX_ATTEMPTS:-5}
+      INDEXING_API_TIMEOUT: ${INDEXING_API_TIMEOUT:-120}
+    depends_on:
+      ai-postgres:
+        condition: service_healthy
+      ai:
+        condition: service_healthy
     networks: [ai-internal]
 
 networks:
