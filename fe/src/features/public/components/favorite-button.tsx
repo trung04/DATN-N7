@@ -34,6 +34,9 @@ export function FavoriteButton({ id, targetType }: { id: string; targetType: 'PL
           try {
             if (isMock) await repo.toggleFavorite(user.id, id)
             else await api.toggleMyFavorite(targetType, id)
+            if (targetType === 'PLACE') {
+              void repo.recordRecommendationInteraction(id, 'favorite').catch(() => undefined)
+            }
             await queryClient.invalidateQueries({ queryKey: queryKeys.favorites(user.id) })
             setMessage(saved ? 'Đã bỏ yêu thích' : 'Đã lưu yêu thích')
           } catch (error) {

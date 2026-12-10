@@ -141,9 +141,79 @@ export interface Hotel { imageIllustrative?: boolean; id: string; name: string; 
 export interface RoomType { id: string; hotelId: string; name: string; description: string; capacity: number; area: number; bed: string; basePrice: number; amenities: string[]; image?: string; roomNumber?: string; operationalStatus?: RoomOperationalStatus }
 export interface RoomInventory { roomId: string; date: string; offered: number; price: number; revision: number }
 export interface Restaurant { id: string; name: string; city: string; area: string; cuisine: string; description: string; price: number; openingHours: string; rating?: number; image?: string }
+export type RoutingProfile = 'driving' | 'walking' | 'cycling'
+export type RoutingSummarySource = 'mapbox_directions' | 'ai_preview'
+export type MapRouteDisplayScope = 'active_day' | 'all_days'
+
+export interface ItineraryRoutingLeg {
+  fromOrder: number
+  toOrder: number
+  distanceKm: number
+  durationMinutes: number
+}
+
+export interface ItineraryRoutingReturnLeg {
+  distanceKm: number | null
+  durationMinutes: number | null
+}
+
+export interface ItineraryRoutingGeometry {
+  type: 'LineString'
+  coordinates: [number, number][]
+}
+
+export interface ItineraryRoutingDaySummary {
+  date: string
+  profile: RoutingProfile
+  source: RoutingSummarySource
+  signature: string
+  stopCount: number
+  totalDistanceKm: number | null
+  totalTravelMinutes: number | null
+  legs: ItineraryRoutingLeg[]
+  returnLeg?: ItineraryRoutingReturnLeg | null
+  geometry: ItineraryRoutingGeometry | null
+  warnings?: string[]
+}
+
+export interface ItineraryRoutingSummary {
+  version: 1
+  defaultProfile: RoutingProfile
+  calculatedAt: string
+  totalDistanceKm: number | null
+  totalTravelMinutes: number | null
+  days: ItineraryRoutingDaySummary[]
+}
+
+export interface RoutePreviewRequest {
+  profile: RoutingProfile
+  days: Array<{
+    date: string
+    stops: Array<{ stopOrder: number; latitude: number; longitude: number }>
+  }>
+}
+
+export interface SuggestedChatAction {
+  id: string
+  label: string
+  kind: 'button' | 'select' | 'compare' | 'window' | 'date'
+  options: Array<{ id: string; label: string }>
+  minSelections: number
+  maxSelections: number
+  start?: string
+  end?: string
+}
+
+export interface ChatActionValues {
+  selectedIds?: string[]
+  start?: string
+  end?: string
+  date?: string
+}
+
 export interface TravelActivity { id: string; stopId: string; name: string; start: string; end: string; placeId?: string; order?: number; note: string; cost: number }
-export interface Stopover { id: string; tripId: string; placeId?: string; name: string; address: string; lat?: number; lng?: number; start: string; end: string; order: number; note: string }
-export interface Itinerary { id: string; userId: string; name: string; city: string; startDate: string; endDate: string; adults: number; children: number; budget: number; note: string; source: 'manual' | 'demo-planner'; status: 'DRAFT' | 'SAVED' | 'ARCHIVED'; updatedAt?: string }
+export interface Stopover { id: string; tripId: string; placeId?: string; name: string; address: string; lat?: number; lng?: number; start: string; end: string; order: number; note: string; distanceKmFromPrevious?: number | null; travelMinutesFromPrevious?: number | null }
+export interface Itinerary { id: string; userId: string; name: string; city: string; startDate: string; endDate: string; adults: number; children: number; budget: number; note: string; source: 'manual' | 'demo-planner'; status: 'DRAFT' | 'SAVED' | 'ARCHIVED'; updatedAt?: string; routingSummary?: ItineraryRoutingSummary | null }
 export interface Booking { id: string; bookingCode?: string; userId: string; hotelId: string; roomId: string; roomIds?: string[]; roomGuests?: RoomGuestAllocation[]; checkIn: string; checkOut: string; rooms: number; adults: number; children: number; guestName: string; guestEmail: string; guestPhone: string; specialRequest: string; total: number; nightlyPrices: number[]; status: BookingStatus; holdExpiresAt: string; createdAt: string; cancelledAt?: string; cancellationFee?: number; cancellationAllowedNow?: boolean; cancellationUnavailableReason?: string | null; cancellationFeeAmountNow?: number | null; cancellationPolicySnapshot?: CancellationPolicySnapshot; cancellationRulesSnapshot?: CancellationPolicySnapshot['rules']; policySnapshot: string; policyTermsSnapshot: CancellationTerms; refundId?: string; tripId?: string }
 export interface Payment { id: string; bookingId: string; status: PaymentStatus; amount: number; createdAt: string; reference?: string }
 export interface Refund { id: string; bookingId: string; status: RefundStatus; amount: number; createdAt: string; needsDestinationVerification?: boolean; failureReason?: string; failedAt?: string; reference?: string }
@@ -275,10 +345,13 @@ export interface TravelRecommendation {
   score: number
   reason: string
 }
-export interface ExploreChatInput { message: string; conversationId?: string; preferences?: string[] }
+export interface ExploreChatInput { message: string; mode?: 'search' | 'recommendation'; conversationId?: string; preferences?: string[] }
 export interface CurrentTripDraftStopSnapshot { placeId: string; start: string; end: string; note?: string }
 export interface CurrentTripDraftSnapshot { city: string; startDate: string; endDate: string; adults: number; children: number; budget?: number; note?: string; interests?: string[]; stops: CurrentTripDraftStopSnapshot[] }
 export interface TravelChatInput {
+  requestId?: string
+  actionId?: string
+  actionValues?: ChatActionValues
   message: string
   intent: 'recommendation' | 'trip_planning'
   usePreferences?: boolean
@@ -299,6 +372,12 @@ export interface PlannerResult {
   draftVersion?: number
   changedDay?: number | null
   totalDistanceKm?: number | null
+  routingDays?: Array<{
+    date: string
+    totalDistanceKm: number | null
+    totalTravelMinutes: number | null
+    returnLeg?: { distanceKm: number | null; travelMinutes: number | null } | null
+  }>
   explanation: string
   warnings?: string[]
   costBreakdown?: { lodging: number; food: number; activities: number }
@@ -310,8 +389,17 @@ export interface SaveItineraryPlanInput {
   stops: Stopover[]
   activities: TravelActivity[]
   expectedUpdatedAt?: string
+  routingSummary?: ItineraryRoutingSummary | null
 }
-interface TravelChatResponseBase { conversationId: string; status: string; message: string; messageSource: 'gemini' | 'template_fallback' | 'template' | 'workflow'; degraded: boolean }
+interface TravelChatResponseBase {
+  discoveryMode?: 'search' | 'recommendation'
+  suggestedActions?: SuggestedChatAction[]
+  conversationId: string
+  status: string
+  message: string
+  messageSource: 'gemini' | 'template_fallback' | 'template' | 'workflow'
+  degraded: boolean
+}
 export type TravelChatResponse =
   | (TravelChatResponseBase & { intent: 'recommendation'; result: { type: 'recommendation'; pois: TravelRecommendation[] } })
   | (TravelChatResponseBase & { intent: 'trip_planning'; result: { type: 'trip_preview'; preview: PlannerResult | null } })

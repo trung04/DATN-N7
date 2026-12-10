@@ -53,7 +53,7 @@ export function detectFormPromptConflicts(
   if (dayMatch) {
     const noteDays = Number(dayMatch[1])
     const formDays = nights(form.startDate, form.endDate) + 1
-    if (noteDays >= 1 && noteDays <= 10 && noteDays !== formDays) {
+    if (noteDays >= 1 && noteDays <= 14 && noteDays !== formDays) {
       conflicts.push({
         field: 'days',
         message: `Form đang đặt ${formDays} ngày, nhưng ghi chú viết ${noteDays} ngày.`,

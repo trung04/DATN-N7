@@ -1,10 +1,24 @@
 import { Link } from 'react-router'
-import { MapPin, Pencil, RotateCcw, Route, Save, WalletCards } from 'lucide-react'
+import { Bike, Car, Footprints, Loader2, MapPin, Navigation, Pencil, RotateCcw, Route, Save, WalletCards } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { currency, day } from '@/lib/utils'
-import type { Itinerary, Stopover, TravelActivity } from '@/types/domain'
+import type {
+  Itinerary,
+  ItineraryRoutingSummary,
+  MapRouteDisplayScope,
+  RoutingProfile,
+  Stopover,
+  TravelActivity,
+} from '@/types/domain'
 import { itineraryCostSummary } from '../itinerary-cost'
+import { formatRoutingSummaryLine } from '../routing-summary'
 import { IconButton } from './tray-primitives'
+
+const PROFILE_OPTIONS: Array<{ value: RoutingProfile; label: string; Icon: typeof Car }> = [
+  { value: 'driving', label: 'Ô tô', Icon: Car },
+  { value: 'walking', label: 'Đi bộ', Icon: Footprints },
+  { value: 'cycling', label: 'Xe đạp', Icon: Bike },
+]
 
 export function TrayHeader({
   trip,
@@ -15,6 +29,15 @@ export function TrayHeader({
   dirty,
   savingPlan,
   totalDistanceKm,
+  routingSummary,
+  routingProfile = 'driving',
+  routeDisplayScope = 'active_day',
+  calculatingRoute = false,
+  canCalculateRoute = false,
+  routeNeedsUpdate = false,
+  onChangeRoutingProfile,
+  onChangeRouteDisplayScope,
+  onCalculateRoute,
   onSavePlan,
   onDiscardDraft,
   onEditTripMeta,
@@ -27,6 +50,15 @@ export function TrayHeader({
   dirty: boolean
   savingPlan: boolean
   totalDistanceKm: number | null
+  routingSummary?: ItineraryRoutingSummary | null
+  routingProfile?: RoutingProfile
+  routeDisplayScope?: MapRouteDisplayScope
+  calculatingRoute?: boolean
+  canCalculateRoute?: boolean
+  routeNeedsUpdate?: boolean
+  onChangeRoutingProfile?: (profile: RoutingProfile) => void
+  onChangeRouteDisplayScope?: (scope: MapRouteDisplayScope) => void
+  onCalculateRoute?: () => Promise<void> | void
   onSavePlan?: () => Promise<void> | void
   onDiscardDraft?: () => void
   onEditTripMeta?: () => void
@@ -34,6 +66,9 @@ export function TrayHeader({
   const costs = itineraryCostSummary(trip.budget, stops, activities)
   const overBudget = costs.overBudget > 0
   const showSaveBar = Boolean(onSavePlan)
+  const effectiveDistance = routingSummary?.totalDistanceKm ?? totalDistanceKm
+  const effectiveMinutes = routingSummary?.totalTravelMinutes ?? null
+  const routingBadge = formatRoutingSummaryLine(effectiveDistance, effectiveMinutes)
 
   return (
     <header className="shrink-0 border-b border-slate-200 bg-white p-3">
@@ -88,12 +123,82 @@ export function TrayHeader({
         <span><MapPin className="inline" size={12} /> {stops.length} điểm</span>
         <span><Route className="inline" size={12} /> {activityCount} hoạt động</span>
         <span>{trip.adults} NL · {trip.children} TE</span>
-        <span>
-          {typeof totalDistanceKm === 'number' && totalDistanceKm > 0
-            ? `${totalDistanceKm.toFixed(1)} km`
-            : '— km'}
-        </span>
+        <span>{routingBadge || '— km'}</span>
       </div>
+
+      {onCalculateRoute && (
+        <div className="mt-2 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/80 p-2">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+              {PROFILE_OPTIONS.map(({ value, label, Icon }) => {
+                const active = routingProfile === value
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    disabled={calculatingRoute}
+                    aria-pressed={active}
+                    onClick={() => onChangeRoutingProfile?.(value)}
+                    className={
+                      'inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition ' +
+                      (active
+                        ? 'bg-[#1E3A5F] text-white'
+                        : 'text-slate-600 hover:bg-slate-100')
+                    }
+                  >
+                    <Icon size={12} />
+                    <span>{label}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant={routeNeedsUpdate ? 'default' : 'secondary'}
+              disabled={calculatingRoute || !canCalculateRoute}
+              onClick={() => void onCalculateRoute()}
+              className="h-7 gap-1 px-2.5 text-[11px] font-semibold"
+              title="Gọi Mapbox Directions tính quãng đường & vẽ đường đi theo thứ tự điểm dừng"
+            >
+              {calculatingRoute ? (
+                <Loader2 size={12} className="animate-spin" />
+              ) : (
+                <Navigation size={12} />
+              )}
+              <span>{calculatingRoute ? 'Đang tính...' : 'Tính đường đi'}</span>
+            </Button>
+          </div>
+          {onChangeRouteDisplayScope && (
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-500">Hiển thị tuyến:</span>
+              <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                {(
+                  [
+                    ['active_day', 'Ngày đang chọn'],
+                    ['all_days', 'Toàn bộ lịch trình'],
+                  ] as const
+                ).map(([scope, label]) => (
+                  <button
+                    key={scope}
+                    type="button"
+                    aria-pressed={routeDisplayScope === scope}
+                    onClick={() => onChangeRouteDisplayScope(scope)}
+                    className={
+                      'rounded px-2 py-0.5 text-[11px] font-medium transition ' +
+                      (routeDisplayScope === scope
+                        ? 'bg-[#EAF0F6] font-semibold text-[#1E3A5F]'
+                        : 'text-slate-600 hover:text-slate-900')
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <div
         className={

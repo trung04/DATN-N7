@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Link, useParams } from 'react-router'
 import { AppErrorBoundary } from '@/app/error-boundary'
 import { EmptyState, ErrorState, LoadingState, Picture } from '@/components/common'
@@ -6,6 +7,8 @@ import { Button } from '@/components/ui/button'
 import { usePublicPlace } from '@/hooks/data'
 import { travelImage } from '@/lib/travel-images'
 import { currency, errorMessage } from '@/lib/utils'
+import { repo } from '@/services'
+import { useSession } from '@/stores/session'
 import { AddDestinationToTrip } from '../components/add-destination-to-trip'
 import { FavoriteButton } from '../components/favorite-button'
 import { DestinationMap } from '../destination-map'
@@ -13,7 +16,13 @@ import { OpeningHoursList, PlaceReviewsSlide } from '../place-detail-sections'
 
 export function DestinationDetailPage() {
   const { id } = useParams()
+  const user = useSession(s => s.user)
   const { data: item, isLoading, error } = usePublicPlace(id)
+
+  useEffect(() => {
+    if (!item?.id || user?.role !== 'tourist') return
+    void repo.recordRecommendationInteraction(item.id, 'view').catch(() => undefined)
+  }, [item?.id, user?.role])
   if (isLoading) return <LoadingState />
   if (error) return <div className="container-app section-pad"><ErrorState message={errorMessage(error)} /></div>
   if (!item) {

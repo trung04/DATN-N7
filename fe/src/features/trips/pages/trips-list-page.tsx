@@ -14,10 +14,15 @@ import { useTripDraftStore } from '@/stores/trip-draft'
 
 export function TripsPage() {
   const user = useSession(state => state.user)
+  const ownerKey = user?.id ?? 'guest'
   const { data, isLoading, error } = useMyItineraries()
-  const existingNewDraft = useTripDraftStore(s => (s.mode === 'new' && s.trip ? s.trip : null))
+  const existingNewDraft = useTripDraftStore(s =>
+    s.ownerKey === ownerKey && s.mode === 'new' && s.trip ? s.trip : null,
+  )
+  const clearDraft = useTripDraftStore(s => s.clearDraft)
   const queryClient = useQueryClient()
   const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [confirmDiscardDraft, setConfirmDiscardDraft] = useState(false)
   const [message, setMessage] = useState('')
 
   if (isLoading) return <LoadingState />
@@ -51,14 +56,27 @@ export function TripsPage() {
       {existingNewDraft && (
         <Card className="mb-5 flex flex-wrap items-center justify-between gap-3 border-[#1E3A5F]/30 bg-[#EAF0F6]/70 p-4">
           <div className="text-sm text-[#1E3A5F]">
-            <strong>Bản nháp chưa lưu:</strong> {existingNewDraft.name} · {existingNewDraft.city} ({day(existingNewDraft.startDate)} – {day(existingNewDraft.endDate)})
+            <strong>Bản nháp chưa lưu:</strong> {existingNewDraft.name}
+            {existingNewDraft.city ? ` · ${existingNewDraft.city}` : ''} ({day(existingNewDraft.startDate)} – {day(existingNewDraft.endDate)})
           </div>
-          <Button asChild size="sm" className="bg-[#1E3A5F] hover:bg-[#294E7B]">
-            <Link to="/trips/draft">
-              Tiếp tục chỉnh sửa
-              <ArrowRight size={15} />
-            </Link>
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button asChild size="sm" className="bg-[#1E3A5F] hover:bg-[#294E7B]">
+              <Link to="/trips/draft">
+                Tiếp tục chỉnh sửa
+                <ArrowRight size={15} />
+              </Link>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="text-red-700 hover:bg-red-50 hover:text-red-800"
+              onClick={() => setConfirmDiscardDraft(true)}
+            >
+              <Trash2 size={14} />
+              Xóa bản nháp
+            </Button>
+          </div>
         </Card>
       )}
 
@@ -117,6 +135,20 @@ export function TripsPage() {
           />
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmDiscardDraft}
+        onOpenChange={setConfirmDiscardDraft}
+        title="Xóa bản nháp chưa lưu?"
+        description="Bản nháp lịch trình tạm thời sẽ bị xóa khỏi phiên làm việc hiện tại. Các chuyến đi đã lưu không bị ảnh hưởng."
+        cancelLabel="Giữ lại"
+        confirmLabel="Xóa bản nháp"
+        onConfirm={() => {
+          clearDraft()
+          setConfirmDiscardDraft(false)
+          setMessage('Đã xóa bản nháp chưa lưu.')
+        }}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteId)}
