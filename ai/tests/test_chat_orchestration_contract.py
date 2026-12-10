@@ -8,7 +8,7 @@ from tests import test_chat_acceptance_30 as acceptance
 
 class OrchestrationContractTests(unittest.TestCase):
     def test_suite_partition_is_complete_and_disjoint(self):
-        cases=json.loads((Path(__file__).resolve().parent/'fixtures/chat_orchestration_cases.json').read_text(encoding='utf-8'))
+        cases=json.loads((Path(__file__).resolve().parents[1]/'evaluation/chat-orchestration/cases.json').read_text(encoding='utf-8'))
         self.assertEqual({c['id'] for c in cases},{f'TC{i}' for i in range(31,86)})
         self.assertEqual(len(cases),55)
         self.assertEqual(sum(c['split']=='holdout' for c in cases),13)

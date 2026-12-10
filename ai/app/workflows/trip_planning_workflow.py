@@ -31,13 +31,15 @@ class TripPlanningWorkflow:
         extracted=RequirementExtractor(rec.store).extract(body.message,context,body.use_llm,
             fields_override=understanding.fields.model_dump(mode='json',exclude_none=True) if understanding else None)
         response={"conversation_id":conversation["conversation_id"],"extraction":extracted,"trip":None}
-        from app.modules.trip_planner.input_gate import check_inputs
+        from app.modules.trip_planner.input_gate import check_inputs, acknowledge_supplied_fields, planning_defaults_note
+        acknowledge_supplied_fields(conversation,extracted['fields'])
         clarification=check_inputs(body.message,extracted['draft'],conversation) if not stored or extracted['draft'].get('unresolved_constraints') else None
         if clarification:
             conversation['draft']=extracted['draft']
             conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':clarification}])
             self.conversations.save(body.user_id,conversation)
             return {**response,'status':'needs_clarification','message':clarification}
+        extracted['missing_fields']=[k for k in extracted['missing_fields'] if not extracted['draft'].get(k)]
         if trip_id:
             conversation["trip_id"]=trip_id
             current=json.loads(stored["result"])
@@ -69,6 +71,11 @@ class TripPlanningWorkflow:
             result=self.create(req)
             conversation["trip_id"]=result["trip_id"]
             response.update(status="created",message=result["summary"],trip=result)
+        if response.get('trip'):
+            response['planning_assumptions']=dict(conversation.get('planning_assumptions',{}))
+            if response.get('status')=='created':
+                from app.modules.trip_planner.plan_message import plan_message
+                response['message']=plan_message(response['trip'])
         conversation["draft"]=extracted["draft"]
         conversation["messages"].extend([{"role":"user","text":body.message},{"role":"assistant","text":response["message"]}])
         self.conversations.save(body.user_id,conversation)

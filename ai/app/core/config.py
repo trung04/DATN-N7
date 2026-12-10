@@ -19,8 +19,6 @@ class Settings:
     document_collection: str
     recommendation_collection: str
     vector_name: str
-    database_backend: str
-    database_url: str | None = field(repr=False)
     db_path: str
     api_key: str | None = field(repr=False)
     gemini_api_key: str | None = field(repr=False)
@@ -28,26 +26,24 @@ class Settings:
 
     @classmethod
     def from_env(cls):
+        if env('AI_DATABASE_MODE','backend') not in ('backend','standalone'):
+            raise ValueError('AI_DATABASE_MODE must be backend or standalone')
+        if env('TRIP_ROUTING_PROVIDER','configured') not in ('configured','ors','mapbox'):
+            raise ValueError('TRIP_ROUTING_PROVIDER must be configured, ors or mapbox')
+        if env('TRIP_ROUTING_PROVIDER')=='mapbox' and not (env('MAPBOX_ACCESS_TOKEN') or env('VITE_MAPBOX_ACCESS_TOKEN')):
+            raise ValueError('Mapbox routing requires MAPBOX_ACCESS_TOKEN or VITE_MAPBOX_ACCESS_TOKEN')
+        if env('GEMINI_TOOL_CALLING','false').lower() not in ('true','false'):
+            raise ValueError('GEMINI_TOOL_CALLING must be true or false')
         backend=env('TRIP_BACKEND_URL')
         if backend:
             from urllib.parse import urlsplit
             parsed=urlsplit(backend)
             if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ('','/'):
                 raise ValueError('TRIP_BACKEND_URL must be an HTTP(S) origin without credentials')
-        database_backend=env("AI_DATABASE_BACKEND","sqlite").strip().lower()
-        if database_backend not in ("sqlite","postgres"):
-            raise ValueError("AI_DATABASE_BACKEND must be sqlite or postgres")
-        database_url=env("DATABASE_URL")
-        if database_backend == "postgres" and not database_url:
-            raise ValueError("DATABASE_URL is required when AI_DATABASE_BACKEND=postgres")
-        service_key=env("RECOMMENDATION_API_KEY")
-        if database_backend == "postgres" and not service_key:
-            raise ValueError("RECOMMENDATION_API_KEY is required for remote PostgreSQL deployment")
         return cls(env("MODEL_NAME","BAAI/bge-m3"), env("QDRANT_URL","http://localhost:6333"),
             env("QDRANT_COLLECTION_NAME","documents_bge_m3"),env("RECOMMENDATION_COLLECTION","documents_bge_m3"),
-            env("RECOMMENDATION_VECTOR_NAME","dense"),database_backend,database_url,
-            env("RECOMMENDATION_DB_PATH","data/recommendation.sqlite3"),service_key,
-            env("GEMINI_API_KEY"),env("GEMINI_MODEL"))
+            env("RECOMMENDATION_VECTOR_NAME","dense"),env("RECOMMENDATION_DB_PATH","data/recommendation.sqlite3"),
+            env("RECOMMENDATION_API_KEY"),env("GEMINI_API_KEY"),env("GEMINI_MODEL"))
 
 @dataclass(frozen=True)
 class RankingConfig:

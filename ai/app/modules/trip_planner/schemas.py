@@ -60,7 +60,7 @@ class TripRequest(Contract):
     return_to_start: bool = False
     transport: Literal["driving", "walking", "cycling"] = "driving"
     allow_estimated_routes: bool = True
-    routing_provider: Literal['configured','ors'] = 'configured'
+    routing_provider: Literal['configured','ors','mapbox'] = 'configured'
     max_daily_activity_minutes: int = Field(480,ge=30,le=1440)
     activity_budget_mode: Literal['auto','explicit'] = 'explicit'
     candidate_limit: int = Field(40,ge=10,le=80)
@@ -131,6 +131,7 @@ class DayEdit(Contract):
     add_place_ids: list[Identifier] = Field(default_factory=list, max_length=30)
     replacement_query: str | None = Field(None, min_length=1, max_length=2000)
     window: TimeWindow | None = None
+    allow_optional_removal: bool = False
     ordered_place_ids: list[Identifier] | None = Field(None,max_length=30)
     duration_focus: list[Text] | None = Field(None,max_length=10)
 
@@ -149,6 +150,9 @@ class ExtractRequest(Contract):
 
 
 class ChatRequest(Contract):
+    chat_mode: Literal['planner','search','recommendation'] = 'planner'
+    action_id: Identifier | None = None
+    action_values: dict = Field(default_factory=dict,max_length=5)
     request_id: Identifier | None = None
     user_id: Identifier
     message: str = Field(min_length=1, max_length=4000)

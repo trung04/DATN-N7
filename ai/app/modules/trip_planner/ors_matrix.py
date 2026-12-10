@@ -14,7 +14,11 @@ class OrsMatrix:
         if mode not in ('auto','direct','backend'):raise ValueError('TRIP_ORS_MODE must be auto, direct or backend')
         if mode=='direct' or (mode=='auto' and env('ORS_API_KEY')):
             from .standalone_ors import StandaloneOrs
-            return StandaloneOrs().build(locations,transport)
+            try:return StandaloneOrs().build(locations,transport)
+            except HTTPException as exc:
+                if exc.status_code in (502,503,504):
+                    raise HTTPException(exc.status_code,{'code':'ORS_MATRIX_UNAVAILABLE','message':str(exc.detail)[:500]}) from None
+                raise
         base=env('TRIP_BACKEND_URL','').rstrip('/')
         parsed=urlsplit(base)
         if parsed.scheme not in ('http','https') or not parsed.netloc or parsed.username or parsed.password:

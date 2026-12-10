@@ -15,6 +15,38 @@ class GroundedResponse(Contract):
     answer: str = Field(min_length=1, max_length=5000)
 
 
+def format_day_narrative(answer,evidence):
+    days=evidence.get('days',[])
+    if not days:return answer
+    headings=list(re.finditer(r'(?:\*\*|#{1,3}\s*)?Ngày\s+(\d{1,2})(?:\*\*)?\s*[:.\-–]?\s*',answer))
+    if [int(m[1]) for m in headings]==[d['day'] for d in days]:
+        sections=[]
+        for index,match in enumerate(headings):
+            end=headings[index+1].start() if index+1<len(headings) else len(answer)
+            paragraph=' '.join(answer[match.end():end].strip().split())
+            if not paragraph:break
+            sections.append(f"**Ngày {match[1]}**\n{paragraph}")
+        if len(sections)==len(days):return '\n\n'.join(sections)
+    if evidence.get('status')=='preview_created':
+        # A presentation fallback uses only confirmed venue names; no extra LLM
+        # retry and no changes to the actual itinerary.
+        return '\n\n'.join(f"**Ngày {d['day']}**\nLịch tham quan: "+' → '.join(a['name'] for a in d['activities'] if a.get('name'))+'.' for d in days)
+    return answer
+
+
+def valid_day_mentions(answer,evidence):
+    days=evidence.get('days',[])
+    headings=list(re.finditer(r'\*\*Ngày\s+(\d{1,2})\*\*',answer))
+    if not days or not headings:return True
+    if [int(m[1]) for m in headings]!=[d['day'] for d in days]:return False
+    all_names={a['name'].casefold() for d in days for a in d['activities'] if a.get('name')}
+    for i,(heading,day) in enumerate(zip(headings,days)):
+        section=answer[heading.end():headings[i+1].start() if i+1<len(headings) else len(answer)].casefold()
+        allowed={a['name'].casefold() for a in day['activities'] if a.get('name')}
+        if any(name in section and not any(name in venue for venue in allowed) for name in all_names-allowed):return False
+    return True
+
+
 def tool_evidence(output):
     """Allowlist public facts; no vectors, internal IDs, user data or raw provider errors."""
     if output.get('status') in ('needs_clarification', 'temporarily_unavailable'):
@@ -32,11 +64,13 @@ def tool_evidence(output):
         evidence['places'] = [
             {k: (v[:350] if isinstance(v, str) else [str(x)[:200] for x in v[:3]] if isinstance(v, list) else v)
              for k, v in row.items() if k in ('name', 'city', 'place_type', 'description',
-                 'address', 'rating', 'review_count', 'opening_hours', 'reasons')}
+                 'address', 'rating', 'review_count', 'opening_hours', 'duration_minutes',
+                 'amenities','tags','suitable_for','missing_fields','reasons')}
             for row in rows[:5]
         ]
         evidence['shown'] = len(evidence['places'])
         evidence['warnings'] = [str(w)[:300] for w in result.get('warnings', [])[:4]]
+        if result.get('comparison_criteria'):evidence['comparison_criteria']=result['comparison_criteria']
         return evidence
     trip = output.get('trip')
     if trip:
@@ -63,7 +97,9 @@ def present(message, output, confirmed_state=None):
         evidence['requirements']={**context,**evidence.get('requirements',{})}
     payload = json.dumps({'request': message[:2000], 'evidence': evidence}, ensure_ascii=False)
     try:
-        answer = GeminiClient().generate(RESPONSE_SYSTEM, payload, GroundedResponse).answer.strip()
+        # Prose is optional: don't spend another full 30 seconds after the plan
+        # has already been computed when Gemini is overloaded.
+        answer = GeminiClient().generate(RESPONSE_SYSTEM, payload, GroundedResponse,timeout_seconds=8).answer.strip()
         # A prose-only pass must not reinterpret a nonempty tool result as empty.
         if evidence.get('places') and re.search(r'(?:không|chưa)\s+(?:tìm\s+)?(?:thấy|có)\s+(?:địa điểm|kết quả)|no\s+(?:matching\s+)?(?:results|places)',answer,re.I):
             return None
@@ -81,6 +117,12 @@ def present(message, output, confirmed_state=None):
                   if name.casefold() in answer.casefold()]
         ranks=[i for _,i in sorted(mentions)]
         if ranks != sorted(ranks):return None
+        if (output.get('result') or {}).get('facts'):
+            from app.modules.semantic_search.text_utils import folded
+            if not all(name.casefold() in answer.casefold() for name in names):return None
+            if re.search(r'\b(?:de (?:toi|minh)|(?:toi|minh) se)\s+(?:kiem tra|tra cuu|tim hieu)\b',folded(answer)):return None
+        answer=format_day_narrative(answer,evidence)
+        if not valid_day_mentions(answer,evidence):return None
         return answer
     except (HTTPException, ValueError, TimeoutError, ConnectionError):
         logger.warning('Response generation unavailable; retaining confirmed tool result')

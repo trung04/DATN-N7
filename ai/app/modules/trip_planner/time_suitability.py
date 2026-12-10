@@ -27,16 +27,16 @@ def mark_sunset_candidates(req,candidates,matrix=None):
     eligible=[]
     for c in candidates:
         c.pop('sunset_visit',None);c.pop('time_priority',None)
-        p=c['place'];text=folded(' '.join([p.get('name',''),p.get('description') or '',*p.get('tags',[])]))
+        p=c['place'];text=folded(' '.join([p.get('name',''),p.get('description') or '',*p.get('tags',[]),*p.get('best_visit_times',[])]))
         if p['place_type']!='Attraction' or night_market(p) or p['place_id'] in req.visit_windows or p.get('latitude') is None or p.get('longitude') is None:continue
         explicit='hoang hon' in text or 'sunset' in text
-        coastal=bool(re.search(r'\b(bien|beach|ban dao|coast)\b',text))
         degree=0
         if matrix is not None:
             index=candidates.index(c)
             degree=sum(matrix['minutes'][index][j] is not None and matrix['minutes'][j][index] is not None for j in range(len(candidates)) if j!=index)
             if not degree and len(candidates)>1:continue
-        if explicit or coastal:eligible.append((-degree,not explicit,-c['score'],p['place_id'],c))
+        # A coastal coordinate alone does not establish a west-facing sunset view.
+        if explicit:eligible.append((-degree,not explicit,-c['score'],p['place_id'],c))
     for *_,c in sorted(eligible,key=lambda x:x[:4])[:req.days]:
         c['sunset_visit']=True;c['time_priority']=True
     return candidates

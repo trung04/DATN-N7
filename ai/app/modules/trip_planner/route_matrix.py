@@ -10,6 +10,12 @@ from app.core.geo import distance_km
 
 class RouteMatrix:
     def build(self, locations, transport, allow_estimates=True):
+        if env('TRIP_ROUTING_PROVIDER')=='mapbox':
+            from .mapbox_matrix import MapboxMatrix
+            return MapboxMatrix().build(locations,transport)
+        if env('TRIP_ROUTING_PROVIDER')=='ors':
+            from .ors_matrix import OrsMatrix
+            return OrsMatrix().build(locations,transport)
         if env('TRIP_ORS_MODE','auto')=='direct' or (env('TRIP_ORS_MODE','auto')=='auto' and env('ORS_API_KEY')):
             from .standalone_ors import StandaloneOrs
             return StandaloneOrs().build(locations,transport)

@@ -27,7 +27,7 @@ from app.tools.tool_registry import ToolRegistry
 from app.memory.conversation_store import ConversationStore
 from app.modules.semantic_search.text_utils import folded
 
-ROOT = Path(__file__).resolve().parents[1] / 'data' / 'chat-orchestration'
+ROOT = Path(__file__).resolve().parents[1] / 'evaluation' / 'chat-orchestration'
 LAST_REQUEST = 0.0
 
 
@@ -150,8 +150,7 @@ def main():
     args = parser.parse_args()
     if args.split=='holdout' and args.label!='final':parser.error('Holdout can only run after selection with --label final.')
     logging.disable(logging.WARNING)
-    ROOT.mkdir(parents=True,exist_ok=True)
-    cases = json.loads((Path(__file__).resolve().parents[1]/'tests/fixtures/chat_orchestration_cases.json').read_text(encoding='utf-8'))
+    cases = json.loads((ROOT/'cases.json').read_text(encoding='utf-8'))
     cases = [c for c in cases if c['split'] == args.split and (not args.ids or c['id'] in args.ids)]
     output = ROOT/(args.label + '.' + args.split + '.json')
     results = []

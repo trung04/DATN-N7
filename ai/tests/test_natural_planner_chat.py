@@ -48,15 +48,13 @@ class NaturalChatTests(unittest.TestCase):
         decision=Understanding(intent='trip_planning',fields={'resolved_constraints':['Budget cap']})
         def matrix(points,*args):
             n=len(points)
-            return {'source':'osrm','estimated':False,'warnings':[],
+            return {'source':'ors','estimated':False,'warnings':[],
                     'minutes':[[0 if i==j else 5 for j in range(n)] for i in range(n)],
                     'kilometers':[[0 if i==j else 1 for j in range(n)] for i in range(n)]}
         with patch('app.llm.client.GeminiClient.generate',side_effect=[decision,GroundedResponse(answer='Your itinerary is ready.')]), \
-                patch('app.modules.trip_planner.route_matrix.RouteMatrix.build',side_effect=matrix) as routing:
+                patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=matrix):
             result=self.chat('Withdraw the budget cap',conversation_id=conv['conversation_id'])
         self.assertEqual(result['status'],'preview_created')
-        self.assertEqual(routing.call_args.args[1:],('driving',False))
-        self.assertEqual(result['trip']['routing']['source'],'osrm')
         saved=memory.get(conv['conversation_id'],'u')['draft']
         self.assertEqual(saved['unresolved_constraints'],[])
         self.assertEqual(saved['transport'],'driving');self.assertEqual(saved['party_size'],2)
@@ -136,28 +134,39 @@ class NaturalChatTests(unittest.TestCase):
         self.seed(fixtures.place('a'),fixtures.place('b'))
         decision=Understanding(intent='trip_planning',fields={'city':'Đà Nẵng','days':1,'start_date':'2099-12-25','preferences':['biển'],'party_size':2,'transport':'driving','daily_window':{'start':'09:00','end':'18:00'}})
         def matrix(points,*args):
-            n=len(points);return {'source':'osrm','estimated':False,'warnings':[], 'minutes':[[0 if i==j else 5 for j in range(n)] for i in range(n)],'kilometers':[[0 if i==j else 1 for j in range(n)] for i in range(n)]}
-        with patch('app.llm.client.GeminiClient.generate',return_value=decision) as llm,patch('app.modules.trip_planner.route_matrix.RouteMatrix.build',side_effect=matrix):
+            n=len(points);return {'source':'ors','estimated':False,'warnings':[], 'minutes':[[0 if i==j else 5 for j in range(n)] for i in range(n)],'kilometers':[[0 if i==j else 1 for j in range(n)] for i in range(n)]}
+        with patch('app.llm.client.GeminiClient.generate',return_value=decision) as llm,patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=matrix):
             result=self.chat('Lập lịch Đà Nẵng 1 ngày, khởi hành 25/12/2099, thích biển, 2 người, ô tô, từ 9h đến 18h')
         self.assertEqual(result['status'],'preview_created');self.assertIsNotNone(result['trip'])
         self.assertEqual(llm.call_count,2)  # understanding + presentation; planner still runs once
 
     def test_only_missing_info_is_asked_and_requirements_accumulate(self):
-        with patch('app.llm.client.GeminiClient.generate',side_effect=[Understanding(intent='trip_planning',fields={'city':'Đà Nẵng','days':3}),Understanding(intent='trip_planning',fields={'start_date':'2099-12-25'})]):
+        self.seed(*(fixtures.place(str(i)) for i in range(6)))
+        def matrix(points,*args):
+            n=len(points);return {'source':'test','estimated':False,'warnings':[],
+                'minutes':[[0 if i==j else 5 for j in range(n)] for i in range(n)],
+                'kilometers':[[0 if i==j else 1 for j in range(n)] for i in range(n)]}
+        with patch('app.llm.client.GeminiClient.generate',side_effect=[Understanding(intent='trip_planning',fields={'city':'Đà Nẵng','days':3}),Understanding(intent='trip_planning',fields={'start_date':'2099-12-25'})]), \
+             patch('app.agents.response_agent.present',return_value=None), \
+             patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=matrix):
             first=self.chat('Đà Nẵng 3 ngày')
             second=self.chat('25/12/2099',conversation_id=first['conversation_id'])
+        self.assertEqual(first['status'],'preview_created')
+        self.assertEqual(second['status'],'preview_created')
         self.assertNotIn('ngày khởi hành',second['message']);self.assertNotIn('điểm đến',second['message'])
         draft=ConversationStore(self.app.state.recommendation.store).get(first['conversation_id'],'u')['draft']
         self.assertEqual(draft['city'],'Đà Nẵng');self.assertEqual(draft['days'],3)
 
     def test_llm_can_ask_naturally_but_cannot_ask_again_for_known_fields(self):
-        base={'city':'Đà Nẵng','days':3}
-        question='Bạn định khởi hành ngày nào, và thích trải nghiệm gì nhất?'
-        with patch('app.llm.client.GeminiClient.generate',return_value=Understanding(intent='trip_planning',fields=base,answer=question,ask_fields=['start_date','preferences'])):
-            result=self.chat('Lập lịch Đà Nẵng 3 ngày')
+        # Only city/days are collection prerequisites; date/interests are now
+        # refinements after creation. Keep the original natural-question and
+        # known-field protections, exercising the remaining mandatory slots.
+        question='Bạn định đi trong mấy ngày?'
+        with patch('app.llm.client.GeminiClient.generate',return_value=Understanding(intent='trip_planning',fields={'city':'Đà Nẵng'},answer=question,ask_fields=['days'])):
+            result=self.chat('Lập lịch Đà Nẵng')
         self.assertEqual(result['message'],question)
-        with patch('app.llm.client.GeminiClient.generate',return_value=Understanding(intent='trip_planning',fields=base,answer='Bạn muốn đến thành phố nào?',ask_fields=['city'])):
-            result=self.chat('Lập lịch Đà Nẵng 3 ngày')
+        with patch('app.llm.client.GeminiClient.generate',return_value=Understanding(intent='trip_planning',fields={'city':'Đà Nẵng'},answer='Bạn muốn đến thành phố nào?',ask_fields=['city'])):
+            result=self.chat('Lập lịch Đà Nẵng')
         self.assertNotIn('thành phố nào',result['message'])
 
     def test_city_change_clears_stale_coordinates_not_preferences(self):

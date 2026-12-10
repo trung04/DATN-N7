@@ -7,6 +7,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from app.core.geo import distance_km
+from app.modules.semantic_search.text_utils import folded
 from .eligibility import display_identity, eligible_for_request
 from .place_document import DOCUMENT_VERSION
 from .profiles import build_explicit_profile
@@ -46,7 +47,7 @@ def recommend_content_rating(service, request, *, now=None, log=True):
     for row, place in places:
         if not place["active"] or place["place_id"] in excluded:
             continue
-        if request.city and place["city"].casefold() != request.city.casefold():
+        if request.city and folded(place["city"]) != folded(request.city):
             continue
         if request.place_type and place["place_type"] != request.place_type:
             continue

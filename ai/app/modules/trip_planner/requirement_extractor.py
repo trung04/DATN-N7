@@ -28,7 +28,7 @@ class RequirementFields(Contract):
     city: Text | None = None
     start_date: date | None = Field(None,description='Valid full departure date: explicit day/month/year, a relative date anchored to current_date, or resolved from previously stated dates. Never supply an unstated month/year from current_date. Otherwise null and clarify.')
     days: int | None = Field(None,ge=1,le=14)
-    party_size: int | None = Field(None,ge=1,le=100)
+    party_size: int | None = Field(None,ge=1,le=100,description='Total travelers including the speaker. Apply an explicit increase/decrease to the confirmed group size; do not repeat the old total. If no starting count is known, clarify rather than inventing it.')
     preferences: list[Text] | None = Field(None,max_length=30)
     duration_focus: list[Text] | None = Field(None,max_length=10,description='Experiences or named venues the user explicitly wants to spend MORE TIME on; [] means automatic similarity-based time allocation. This is separate from general preferences. Never invent visit durations.')
     visit_duration_mode: Literal['fixed','adaptive'] | None = None
@@ -62,8 +62,13 @@ class RequirementFields(Contract):
     transport: Literal["driving","walking","cycling"] | None = None
     modification_day: int | None = Field(None,ge=1,le=14)
     remove_text: str | None = Field(None,max_length=300)
-    add_text: str | None = Field(None,max_length=300)
-    replacement_query: str | None = Field(None,max_length=2000)
+    add_text: str | None = Field(None,max_length=300,description='Named venue explicitly requested to ADD to an existing itinerary, not required_place_names used to create a trip. Keep the venue even when the user has not specified a day yet.')
+    replacement_query: str | None = Field(None,max_length=2000,description='Only a replacement explicitly requested now; null for pure deletion or addition. Never carry a replacement from an earlier turn.')
+
+    @field_validator('remove_text','add_text','replacement_query',mode='before')
+    @classmethod
+    def empty_edit_is_unspecified(cls,value):
+        return None if isinstance(value,str) and not value.strip() else value
 
 
 class RequirementExtractor:
@@ -74,7 +79,7 @@ class RequirementExtractor:
         from app.llm.client import GeminiClient
         return GeminiClient().extract(message,context,RequirementFields)
 
-    def extract(self,message,context=None,use_llm=False,fields_override=None):
+    def extract(self,message,context=None,use_llm=False,fields_override=None,strict_fields_override=False):
         text=folded(message)
         warnings=[]
         fields={}
@@ -84,8 +89,9 @@ class RequirementExtractor:
             fields["city"]=found[0]
         elif len(found)>1:
             warnings.append("Chuyến đi nhiều thành phố chưa hỗ trợ; hãy chọn một city")
-        if match:=re.search(r"\b(\d{1,2})\s+ngay\b",text):
-            fields["days"]=int(match[1])
+        from .temporal_requirements import temporal_evidence,reconcile_temporal
+        calendar_evidence=temporal_evidence(message)
+        if calendar_evidence['days'] is not None:fields['days']=calendar_evidence['days']
         if match:=re.search(r"(?<!\w)(-?\d{1,3})\s+(?:người|nguoi)\b",message,re.I) or re.search(r"\b(\d{1,3})\s+nguoi\b",text):
             fields["party_size"]=int(match[1])
         if match:=re.search(r"\b(\d{4}-\d{2}-\d{2})\b",message):
@@ -122,12 +128,23 @@ class RequirementExtractor:
             fields['remove_text']=match[1].strip()
             fields['replacement_query']=match[2].strip()
         if fields_override is not None:
+            if strict_fields_override:
+                fields={};found=[];warnings=[]
             for key in ('modification_day','remove_text','add_text','replacement_query'):fields.pop(key,None)
             fields.update(fields_override)
         elif use_llm:
             understood=self.llm(message,context or {})
             for key in ('modification_day','remove_text','add_text','replacement_query'):fields.pop(key,None)
             fields.update(understood)
+        fields,calendar_evidence=reconcile_temporal(message,fields,context or {},strict_fields_override)
+        # Explicit relative counts have deterministic evidence, like date offsets.
+        # Limit this to a standalone update so later corrections in a compound
+        # request remain the model's responsibility instead of being overwritten.
+        if not strict_fields_override and isinstance((context or {}).get('party_size'),int):
+            from .temporal_requirements import NUMBER,number_value
+            delta=re.fullmatch(r'(?:(?:toi|minh|chuyen di)\s+)?(them|tang|giam|bot)\s+('+NUMBER+r')\s+(?:nguoi|khach)(?:\s+nua)?[.!?]*',text)
+            if delta:
+                fields['party_size']=context['party_size']+(1 if delta[1] in ('them','tang') else -1)*number_value(delta[2])
         # Preserve an explicit time priority even if the model omits it. Match only
         # stated preference labels inside a positive, bounded more-time clause.
         focus=[]
@@ -142,7 +159,7 @@ class RequirementExtractor:
         # A schema-valid LLM date can still invent an unstated month/year.
         # Accept full years, contextual dates or genuinely relative expressions.
         relative_date=re.search(r'\b(ngay mai|ngay kia|hom nay|hom qua|tuan nay|tuan sau|thang sau|tomorrow|today|yesterday|next|this|monday|tuesday|wednesday|thursday|friday|saturday|sunday|thu hai|thu ba|thu tu|thu nam|thu sau|thu bay|chu nhat)\b',text)
-        if fields.get('start_date') and not (context or {}).get('start_date') and not re.search(r'\b\d{4}\b',text) and not relative_date:
+        if fields.get('start_date') and not (context or {}).get('start_date') and not calendar_evidence['start_date'] and not re.search(r'\b\d{4}\b',text) and not relative_date:
             fields.pop('start_date')
             warnings.append('Cần xác định đủ ngày, tháng và năm khởi hành; không tự suy đoán phần còn thiếu.')
         if explicit_transport:
@@ -156,19 +173,30 @@ class RequirementExtractor:
             if not existing.get('daily_window') and not re.search(r'\d\s*(?:h|gio|:)',message,re.I):fields['daily_window']={'start':'09:00','end':'18:00'}
         if fields.get('preferences') is not None and re.search(r'\b(?:them trai nghiem|them so thich|thich them)\b',text):
             fields['preferences']=list(dict.fromkeys([*(context or {}).get('preferences',[]),*fields['preferences']]))
-        if not re.search(r'\b(bo|thay|doi|xoa|them)\b',text):
+        if not strict_fields_override and not re.search(r'\b(bo|thay|doi|xoa|them)\b',text):
             for name in ('modification_day','remove_text','replacement_query','add_text'):fields.pop(name,None)
         if (match:=re.search(r'(?:moi ngay|mot ngay|ngay)\s+(?:khoang|toi da)?\s*(\d{1,2})\s*(?:tieng|gio)\s*(?:hoat dong|tham quan)',text)):
             fields['max_daily_activity_minutes']=int(match[1])*60
         if (match:=re.search(r'(?:tham quan|hoat dong)\s*(?:khoang|toi da)?\s*(\d{1,2})\s*(?:tieng|gio)',text)):
             fields['max_daily_activity_minutes']=int(match[1])*60
-        from .time_parser import parse_daily_window,parse_clock_ranges
+        from .time_parser import parse_daily_window,parse_clock_ranges,MISSING_WINDOW_CONSTRAINT
         # Exact clocks need user evidence; a vague period or "later" is not one.
-        clock_evidence=re.search(r'\d{1,2}\s*(?:h\b|h(?=\d)|gio\b|:|tieng\b)|\b(?:mot|hai|ba|tu|bon|nam|sau|bay|tam|chin|muoi)\s+(?:gio|tieng)\b',text)
+        # folded() removes punctuation, including the colon in HH:MM. Inspect
+        # complete ranges on the original message before judging model evidence.
+        explicit_ranges=parse_clock_ranges(message)
+        clock_evidence=explicit_ranges or re.search(r'\d{1,2}\s*(?:h\b|h(?=\d)|gio\b|:|tieng\b)|\b(?:mot|hai|ba|tu|bon|nam|sau|bay|tam|chin|muoi)\s+(?:gio|tieng)\b',text)
+        meal_time_missing=bool(not clock_evidence and re.search(r'\b(?:doi|dieu chinh)\b.*\b(?:gio an|bua an|an trua|an toi)\b',text))
+        window_change_requested=bool(re.search(r'\b(?:khung gio|gio tham quan|gio di choi|(?:bat dau|ket thuc|tham quan|di choi)(?:\s+\w+){0,2}\s+(?:som|muon|tre))\b',text))
+        if meal_time_missing:
+            # Asking to change a meal without supplying a clock is not a new
+            # daily window. Keep all confirmed times until the user supplies it.
+            for key in ('daily_window','day_windows','meal_windows','meal_start_times'):
+                fields.pop(key,None)
         if fields.get('daily_window') and not clock_evidence and 'dung mac dinh' not in text:
             if fields['daily_window']!=(context or {}).get('daily_window'):
                 fields.pop('daily_window',None)
-                fields['unresolved_constraints']=list(dict.fromkeys([*fields.get('unresolved_constraints',[]),'Cần xác định giờ bắt đầu và kết thúc cụ thể trước khi đổi khung giờ.']))
+                if window_change_requested:
+                    fields['unresolved_constraints']=list(dict.fromkeys([*fields.get('unresolved_constraints',[]),MISSING_WINDOW_CONSTRAINT]))
         meal=re.search(r'\b(?:an|bua)\s+(trua|toi)\b',text)
         meal_only=meal and not re.search(r'\b(khung gio|tham quan|moi ngay|lap lich|lich trinh)\b',text)
         rest_only=bool(re.search(r'\bnghi\s+(?:trua|tu|luc)\b',text)) and len(parse_clock_ranges(message))==1
@@ -201,6 +229,14 @@ class RequirementExtractor:
                 hour=int(clock[2]);minute=int(clock[3] or 0)
                 if clock[1]=='toi' and hour<12:hour+=12
                 fields.setdefault('meal_start_times',{})['lunch' if clock[1]=='trua' else 'dinner']=f'{hour:02d}:{minute:02d}'
+        if strict_fields_override and fields_override is not None:
+            # In the experiment, a number in a hypothetical clause is not a confirmed update.
+            # Keep backend evidence checks above, but never reintroduce regex-only fields.
+            allowed_overrides=set(fields_override)
+            if calendar_evidence['start_date'] and re.fullmatch(r'(?:(?:ngày khởi hành|ngay khoi hanh|khởi hành|khoi hanh|ngày|ngay)\s+)?(?:\d{1,2}/\d{1,2}(?:/\d{4})?|\d{4}-\d{2}-\d{2}|(?:(?:năm|nam)\s+)?\d{4})',message.strip(),re.I):
+                allowed_overrides.add('start_date')
+            if 'daily_window' in allowed_overrides:allowed_overrides.add('unresolved_constraints')
+            fields={k:v for k,v in fields.items() if k in allowed_overrides}
         # Typed validation catches impossible day counts/party sizes from both parsers.
         fields=RequirementFields.model_validate(fields).model_dump(mode="json",exclude_none=True)
         cleared=set(fields.get('clear_fields',[]))
@@ -226,6 +262,17 @@ class RequirementExtractor:
         if 'stops_per_day' in cleared:draft['fill_day']=True
         if 'breaks' in cleared:draft.pop('meal_break_is_rest',None)
         draft.update({k:v for k,v in fields.items() if k in allowed})
+        if explicit_ranges and fields.get('daily_window') and not meal_only and not rest_only:
+            # Recover conversations already carrying this exact parser-generated
+            # blocker. Never clear unrelated user constraints or infer missing clocks.
+            draft['unresolved_constraints']=[c for c in draft.get('unresolved_constraints',[]) if c!=MISSING_WINDOW_CONSTRAINT]
+            if fields.get('unresolved_constraints') is not None:
+                fields['unresolved_constraints']=[c for c in fields['unresolved_constraints'] if c!=MISSING_WINDOW_CONSTRAINT]
+        elif not window_change_requested and (MISSING_WINDOW_CONSTRAINT not in (context or {}).get('unresolved_constraints',[]) or
+                not (context or {}).get('daily_window') and (calendar_evidence['start_date'] or calendar_evidence['partial_date'])):
+            # A model echo of an old assistant error cannot create a new missing-
+            # window constraint during an unrelated preference/venue update.
+            draft['unresolved_constraints']=[c for c in draft.get('unresolved_constraints',[]) if c!=MISSING_WINDOW_CONSTRAINT]
         if resolved:
             draft['unresolved_constraints']=[c for c in draft.get('unresolved_constraints',[]) if c not in resolved]
         if fields.get('daily_window') and 'max_daily_activity_minutes' not in fields and 'activity_budget_mode' not in (context or {}):
@@ -284,4 +331,5 @@ class RequirementExtractor:
         missing=[key for key in ("city","start_date","days") if not draft.get(key)]
         return {"extractor":"gemini_structured" if use_llm else "vietnamese_rules_v1","draft":draft,
                 "fields":fields,"missing_fields":missing,"needs_clarification":bool(missing or unresolved),
+                'meal_time_to_clarify':('lunch' if re.search(r'\b(?:an|bua) trua\b',text) else 'dinner' if re.search(r'\b(?:an|bua) toi\b',text) else 'unspecified') if meal_time_missing else None,
                 'unresolved_place_names':unresolved,"warnings":warnings}

@@ -32,7 +32,7 @@ class TimeSuitabilityTests(unittest.TestCase):
         self.assertIsNone(schedule_route([0],1,short,cs,self.matrix(1),None))
     def test_sunset_stop_covers_date_specific_sunset(self):
         req=self.req(activity_budget_mode='auto',preferences=['biển','hoàng hôn'])
-        cs=mark_sunset_candidates(req,[self.candidate('sea','Bãi biển Sơn Trà',130)])
+        cs=mark_sunset_candidates(req,[self.candidate('sea','Bãi biển Sơn Trà',130,tags=['hoàng hôn'])])
         setting=sunset_minute(date(2026,12,1),16.05,108.2)
         self.assertTrue(17*60<=setting<=17*60+30)
         day=schedule_route([0],1,req,cs,self.matrix(1),None)
@@ -66,7 +66,7 @@ class TimeSuitabilityTests(unittest.TestCase):
 
     def test_three_days_keep_mornings_and_do_not_consume_all_night_markets_on_one_day(self):
         req=self.req(activity_budget_mode='auto',visit_duration_mode='adaptive',preferences=['biển','hoàng hôn']).model_copy(update={'days':3})
-        cs=[self.candidate('sea'+str(i),'Bãi biển '+str(i)) for i in range(3)]
+        cs=[self.candidate('sea'+str(i),'Bãi biển '+str(i),tags=['hoàng hôn']) for i in range(3)]
         cs += [self.candidate('day'+str(i),'Điểm văn hóa '+str(i),tags=['văn hóa']) for i in range(15)]
         cs += [self.candidate('night'+str(i),'Chợ đêm '+str(i)) for i in range(3)]
         prepare_durations(req,cs)
@@ -81,12 +81,17 @@ class TimeSuitabilityTests(unittest.TestCase):
 
     def test_unreachable_coast_is_not_forced_as_sunset_anchor(self):
         req=self.req(preferences=['hoàng hôn'])
-        cs=[self.candidate(str(i),'Bãi biển '+str(i)) for i in range(3)]
+        cs=[self.candidate(str(i),'Bãi biển '+str(i),tags=['hoàng hôn']) for i in range(3)]
         matrix=self.matrix(3)
         for j in (1,2):matrix['minutes'][0][j]=matrix['minutes'][j][0]=None
         mark_sunset_candidates(req,cs,matrix)
         self.assertFalse(cs[0].get('sunset_visit'))
         self.assertTrue(cs[1].get('sunset_visit'))
+
+    def test_unverified_coast_is_not_a_claimed_sunset_viewpoint(self):
+        req=self.req(preferences=['hoàng hôn'])
+        cs=mark_sunset_candidates(req,[self.candidate('sea','Bãi biển không có dữ liệu hướng nhìn')])
+        self.assertFalse(cs[0].get('sunset_visit'))
 
     def test_late_day_keeps_dinner_before_the_expandable_evening_visit(self):
         req=self.req(activity_budget_mode='auto',visit_duration_mode='adaptive',duration_overrides={'food':60}).model_copy(
