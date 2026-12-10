@@ -1,6 +1,7 @@
 import { TravelAiException } from '../../../exceptions/travel-ai.exceptions';
 import type {
   ChatResult,
+  SuggestedChatAction,
   PlaceReviewItem,
   PlaceReviewsPage,
   PlaceSearchInput,
@@ -93,6 +94,12 @@ export function readPlaceSearch(
     ),
     reasonsById,
     inferredFilters,
+    warnings:
+      result.warnings === undefined ? [] : texts(result.warnings, 100, 2000),
+    unsupportedRequirements:
+      result.unsupported_requirements === undefined
+        ? []
+        : texts(result.unsupported_requirements, 100, 2000),
   };
 }
 
@@ -195,17 +202,61 @@ const plannerEnvelopeIntents = new Set([
   'restore_trip',
 ]);
 
+function readSuggestedActions(value: unknown): SuggestedChatAction[] {
+  return list(value, 4).map((raw) => {
+    const item = record(raw);
+    const kind = text(item.kind, 20);
+    if (!['button', 'select', 'compare', 'window', 'date'].includes(kind)) {
+      invalid();
+    }
+    const min = number(item.minSelections);
+    const max = number(item.maxSelections);
+    if (
+      !Number.isInteger(min) ||
+      !Number.isInteger(max) ||
+      min < 1 ||
+      max > 5 ||
+      min > max
+    ) {
+      invalid();
+    }
+    const clock = (rawClock: unknown) => {
+      const result = text(rawClock, 5);
+      if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(result)) invalid();
+      return result;
+    };
+    return {
+      id: text(item.id, 128),
+      label: text(item.label, 200),
+      kind: kind as SuggestedChatAction['kind'],
+      options: list(item.options, 80).map((rawOption) => {
+        const option = record(rawOption);
+        return {
+          id: text(option.id, 128),
+          label: text(option.label, 400),
+        };
+      }),
+      minSelections: min,
+      maxSelections: max,
+      ...(item.start === undefined ? {} : { start: clock(item.start) }),
+      ...(item.end === undefined ? {} : { end: clock(item.end) }),
+    };
+  });
+}
+
 export function readChat(
   value: unknown,
   expectedIntent: TravelChatIntent,
   userId: string,
+  expectedMode: 'planner' | 'search' | 'recommendation' = 'planner',
 ): ChatResult {
   const envelope = record(value);
   const temporarilyUnavailable =
-    envelope.status === 'temporarily_unavailable' &&
-    envelope.degraded === true &&
-    envelope.trip == null;
+    envelope.status === 'temporarily_unavailable' && envelope.trip == null;
   const allowedAlternativeIntent =
+    (expectedMode !== 'planner' &&
+      envelope.intent ===
+        (expectedMode === 'search' ? 'place_search' : 'recommendation')) ||
     (temporarilyUnavailable && envelope.intent === null) ||
     (expectedIntent === 'recommendation' && envelope.intent === 'general_chat') ||
     (expectedIntent === 'trip_planning' &&
@@ -218,20 +269,44 @@ export function readChat(
   )
     invalid();
   const intent: TravelChatIntent = expectedIntent;
+  if (temporarilyUnavailable) {
+    throw new TravelAiException(
+      envelope.failure_code === 'ROUTING_UNAVAILABLE'
+        ? 'routing'
+        : 'unavailable',
+    );
+  }
   const source = chatMessageSource(envelope.message_source);
+  const discovery =
+    envelope.discovery === undefined
+      ? undefined
+      : (() => {
+          const result = record(envelope.discovery);
+          if (expectedMode === 'planner' || result.mode !== expectedMode) {
+            invalid();
+          }
+          return {
+            mode: expectedMode as 'search' | 'recommendation',
+            items: readRecommendationItems(result.pois),
+          };
+        })();
   const common = {
     conversationId: text(envelope.conversation_id, 128),
     status: text(envelope.status, 80),
-    message: text(envelope.message, 2000),
+    message: text(envelope.message, 5000),
+    ...(envelope.suggested_actions === undefined
+      ? {}
+      : { suggestedActions: readSuggestedActions(envelope.suggested_actions) }),
+    ...(discovery ? { discovery } : {}),
     messageSource: source,
-    degraded: boolean(envelope.degraded),
+    degraded: boolean(envelope.degraded ?? false),
   };
-  if (temporarilyUnavailable) throw new TravelAiException('unavailable');
   if (intent === 'recommendation') {
     return {
       ...common,
       intent,
-      recommendations: readRecommendationItems(envelope.pois ?? []),
+      recommendations:
+        discovery?.items ?? readRecommendationItems(envelope.pois ?? []),
       preview: null,
     };
   }
@@ -269,28 +344,53 @@ function readPreviewResult(
   )
     invalid();
 
-  const rawDays = list(result.days, 10);
+  const rawDays = list(result.days, 14);
+  const routingNumber = (rawMetric: unknown): number | null => {
+    if (rawMetric === undefined || rawMetric === null) return null;
+    const metric = number(rawMetric);
+    if (metric < 0) invalid();
+    return metric;
+  };
   let distanceSum = 0;
   let hasDistance = false;
   const days = rawDays.map((item) => {
     const day = record(item);
-    if (
-      typeof day.total_distance_km === 'number' &&
-      Number.isFinite(day.total_distance_km) &&
-      day.total_distance_km >= 0
-    ) {
-      distanceSum += day.total_distance_km;
+    const totalDistanceKm = routingNumber(day.total_distance_km);
+    const totalTravelMinutes = routingNumber(day.total_travel_minutes);
+    if (totalDistanceKm !== null) {
+      distanceSum += totalDistanceKm;
       hasDistance = true;
     }
+    const returnLeg =
+      day.return_leg == null
+        ? null
+        : (() => {
+            const leg = record(day.return_leg);
+            return {
+              distanceKm: routingNumber(leg.distance_km),
+              travelMinutes: routingNumber(
+                leg.duration_minutes ?? leg.travel_minutes,
+              ),
+            };
+          })();
     return {
       date: text(day.date, 10),
-      activities: list(day.activities, 30).map((item) => {
-        const activity = record(item);
+      totalDistanceKm,
+      totalTravelMinutes,
+      returnLeg,
+      activities: list(day.activities, 30).map((rawActivity) => {
+        const activity = record(rawActivity);
         return {
           placeId: text(activity.place_id, 128),
           start: text(activity.start_time, 35),
           end: text(activity.end_time, 35),
           notes: texts(activity.notes, 50, 1000),
+          distanceKmFromPrevious: routingNumber(
+            activity.distance_from_previous_km,
+          ),
+          travelMinutesFromPrevious: routingNumber(
+            activity.travel_time_from_previous,
+          ),
         };
       }),
     };

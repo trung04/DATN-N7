@@ -35,6 +35,8 @@ export interface PlaceReviewsResponse {
 }
 
 interface TravelChatResponseBase {
+  discoveryMode?: 'search' | 'recommendation';
+  suggestedActions?: import('../../interfaces/travel-ai.integration').SuggestedChatAction[];
   conversationId: string;
   status: string;
   message: string;
@@ -85,6 +87,8 @@ export interface TravelPlanResponse {
     end: string;
     order: number;
     note: string;
+    distanceKmFromPrevious?: number | null;
+    travelMinutesFromPrevious?: number | null;
   }>;
   activities: Array<{
     id: string;
@@ -102,6 +106,15 @@ export interface TravelPlanResponse {
   draftVersion?: number;
   changedDay?: number | null;
   totalDistanceKm?: number | null;
+  routingDays?: Array<{
+    date: string;
+    totalDistanceKm: number | null;
+    totalTravelMinutes: number | null;
+    returnLeg?: {
+      distanceKm: number | null;
+      travelMinutes: number | null;
+    } | null;
+  }>;
   explanation: string;
   warnings: string[];
   input: PlanTravelRequest;

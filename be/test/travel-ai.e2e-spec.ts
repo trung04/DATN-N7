@@ -158,6 +158,53 @@ describe('Travel AI facade (local HTTP upstream)', () => {
       return;
     }
     if (req.url === '/api/v1/chat') {
+      const selectedMode = (body as { chat_mode?: string }).chat_mode;
+      if (selectedMode === 'search' || selectedMode === 'recommendation') {
+        reply(res, 200, {
+          conversation_id: 'discovery-conversation',
+          intent:
+            selectedMode === 'search' ? 'place_search' : 'recommendation',
+          status: 'answered',
+          message: 'Kết quả khám phá',
+          message_source: 'gemini',
+          trip: null,
+          discovery: {
+            mode: selectedMode,
+            pois: [
+              {
+                place_id: placeId,
+                place_type: 'Restaurant',
+                city: 'Đà Nẵng',
+                score: 0.8,
+                reasons: ['Phù hợp'],
+              },
+            ],
+          },
+        });
+        return;
+      }
+      if ((body as { action_id?: string }).action_id) {
+        reply(res, 200, {
+          conversation_id: 'conversation-plan',
+          intent: 'view_trip',
+          status: 'answered',
+          message: 'Thông tin địa điểm đã chọn.',
+          message_source: 'workflow',
+          degraded: false,
+          trip: null,
+          suggested_actions: [
+            {
+              id: draftId,
+              label: 'Chi tiết địa điểm',
+              kind: 'select',
+              options: [{ id: placeId, label: 'Ngày 1 · Địa điểm' }],
+              minSelections: 1,
+              maxSelections: 1,
+            },
+          ],
+        });
+        return;
+      }
       if ((body as { intent?: string }).intent !== 'recommendation') {
         const msg = String((body as { message?: string }).message ?? '');
         if (msg === 'chat temporarily unavailable') {
@@ -344,6 +391,13 @@ describe('Travel AI facade (local HTTP upstream)', () => {
           provide: PlacesService,
           useValue: {
             findPage: findPlaces,
+            registerCatalogChangeListener: jest.fn(() => jest.fn()),
+            resolveAiPlaceIds: async (ids: string[]) =>
+              Object.fromEntries(
+                ids
+                  .filter((id) => /^[0-9a-f-]{36}$/i.test(id))
+                  .map((id) => [id, id]),
+              ),
             findCatalogOptions: jest.fn().mockResolvedValue({
               categories: [{ code: 'ATTRACTION', name: 'Điểm tham quan' }],
             }),
@@ -467,6 +521,9 @@ describe('Travel AI facade (local HTTP upstream)', () => {
         data: [],
         meta: { page: 2, limit: 1, total: 0 },
         searchMode: 'keyword',
+        warnings: [
+          'Tìm kiếm ngữ nghĩa chưa khả dụng; đang hiển thị kết quả từ khóa.',
+        ],
       });
     expect(findPlaces).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -480,7 +537,14 @@ describe('Travel AI facade (local HTTP upstream)', () => {
     await request(app.getHttpServer())
       .post('/api/v1/ai/places/search')
       .send({ ...searchInput, search: 'zqxvnotexistingzqxv' })
-      .expect(200, { data: [], meta: { page: 2, limit: 1, total: 0 }, searchMode: 'semantic', inferredFilters: null });
+      .expect(200, {
+        data: [],
+        meta: { page: 2, limit: 1, total: 0 },
+        searchMode: 'semantic',
+        inferredFilters: null,
+        warnings: [],
+        unsupportedRequirements: [],
+      });
     expect(findPlaces).not.toHaveBeenCalled();
   });
 
@@ -513,6 +577,8 @@ describe('Travel AI facade (local HTTP upstream)', () => {
           user_id: userId,
           query: 'Biển',
           mode: 'auto',
+          exclude_place_ids: [],
+          preference_alpha: 0.85,
           preferences: ['Thiên nhiên', 'Biển'],
           limit: 12,
         },
@@ -524,6 +590,8 @@ describe('Travel AI facade (local HTTP upstream)', () => {
           user_id: userId,
           query: 'Biển',
           mode: 'content_rating',
+          exclude_place_ids: [],
+          preference_alpha: 0.5,
           preferences: [],
           limit: 12,
         },
@@ -911,6 +979,7 @@ describe('Travel AI facade (local HTTP upstream)', () => {
       .set('Cookie', cookie)
       .send({
         intent: 'trip_planning',
+        requestId: '40000000-0000-4000-8000-000000000015',
         message: 'Lập lịch trình Đà Nẵng 2 ngày cho 2 người',
       })
       .expect(200);
@@ -918,6 +987,7 @@ describe('Travel AI facade (local HTTP upstream)', () => {
     expect(res.body.result.preview).toBeTruthy();
     expect(outbound[0]?.body).not.toHaveProperty('intent');
     expect(outbound[0]?.body).toMatchObject({
+      request_id: '40000000-0000-4000-8000-000000000015',
       preview_only: true,
       context: {},
     });
@@ -931,4 +1001,56 @@ describe('Travel AI facade (local HTTP upstream)', () => {
       .expect(503);
     expect(response.body.code).toBe('AI_UNAVAILABLE');
   });
+
+  it('forwards an issued action and selections with server-owned identity and preserves next actions', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/ai/chat')
+      .set('Cookie', cookie)
+      .send({
+        intent: 'trip_planning',
+        message: 'Chi tiết địa điểm',
+        conversationId: 'conversation-plan',
+        draftId,
+        expectedVersion: 1,
+        actionId: draftId,
+        actionValues: { selectedIds: [placeId] },
+      })
+      .expect(200);
+    expect(outbound[0]?.body).toMatchObject({
+      user_id: userId,
+      action_id: draftId,
+      action_values: { selectedIds: [placeId] },
+      draft_id: draftId,
+      expected_version: 1,
+      conversation_id: 'conversation-plan',
+    });
+    expect(response.body.result.preview).toBeNull();
+    expect(response.body.suggestedActions[0]).toMatchObject({
+      id: draftId,
+      kind: 'select',
+    });
+    expect(response.body).not.toHaveProperty('user_id');
+  });
+
+  it.each(['search', 'recommendation'] as const)(
+    'routes explore chat in %s mode and hydrates discovery POIs',
+    async (mode) => {
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/ai/explore/chat')
+        .set('Cookie', cookie)
+        .send({ message: 'Khám phá Đà Nẵng', mode })
+        .expect(200);
+      expect(outbound).toHaveLength(1);
+      expect(outbound[0]?.body).toMatchObject({
+        user_id: userId,
+        chat_mode: mode,
+      });
+      expect(response.body.discoveryMode).toBe(mode);
+      expect(response.body.result.type).toBe('recommendation');
+      expect(response.body.result.pois[0]).toMatchObject({
+        id: placeId,
+        type: 'restaurant',
+      });
+    },
+  );
 });

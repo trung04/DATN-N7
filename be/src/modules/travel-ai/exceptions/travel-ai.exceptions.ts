@@ -1,6 +1,11 @@
 import { DomainException } from '../../../common/exceptions/domain.exception';
 
 const failures = {
+  routing: [
+    'AI_ROUTING_UNAVAILABLE',
+    'Chưa lấy được thời gian di chuyển để xếp lịch. Yêu cầu chuyến đi đã được giữ lại; bạn thử tạo lịch lại sau nhé.',
+    'service_unavailable',
+  ],
   configuration: [
     'AI_UNAVAILABLE',
     'Dịch vụ AI chưa được cấu hình.',

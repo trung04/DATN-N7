@@ -27,6 +27,7 @@ import {
   ExploreRecommendationsRequest,
   PlanTravelRequest,
   RecommendTravelRequest,
+  RecommendationInteractionRequest,
 } from '../dtos/requests/travel-ai.request';
 import { PlaceSearchService } from '../services/place-search.service';
 import { TravelAiService } from '../services/travel-ai.service';
@@ -43,6 +44,19 @@ export class TravelAiController {
     private readonly placeSearch: PlaceSearchService,
     @Optional() private readonly authService?: AuthService,
   ) {}
+
+  @ApiCookieAuth()
+  @Post('recommendation-interactions')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Record tourist view/favorite signal for AI recommendations',
+  })
+  recordInteraction(
+    @CurrentUser() user: UserEntity,
+    @Body() input: RecommendationInteractionRequest,
+  ) {
+    return this.travelAi.recordInteraction(user.id, input);
+  }
 
   @Public()
   @Post('places/search')
@@ -68,13 +82,28 @@ export class TravelAiController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      'Ask the public explore assistant for place recommendations without requiring login',
+      'Ask the public explore assistant for semantic search or recommendations with AI narration',
   })
-  exploreChat(
+  async exploreChat(
     @Body() input: ExploreChatRequest,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
+    const token = request.cookies?.[ACCESS_COOKIE] as unknown;
+    if (typeof token === 'string' && token && this.authService) {
+      try {
+        const actor = await this.authService.authenticate(token);
+        if (actor.role === UserRole.TOURIST) {
+          return this.travelAi.exploreChat(
+            { userId: actor.id, isGuest: false },
+            input,
+          );
+        }
+      } catch {
+        // Fall through to guest cookie when access token is missing/expired.
+      }
+    }
+
     const existing = request.cookies?.[EXPLORE_GUEST_COOKIE] as unknown;
     const guestId =
       typeof existing === 'string' && isUUID(existing, '4')
@@ -89,7 +118,10 @@ export class TravelAiController {
         maxAge: EXPLORE_GUEST_TTL_MS,
       });
     }
-    return this.travelAi.exploreChat(guestId, input);
+    return this.travelAi.exploreChat(
+      { userId: `guest-${guestId}`, isGuest: true },
+      input,
+    );
   }
 
   @Public()

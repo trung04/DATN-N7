@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { TravelAiException } from '../../exceptions/travel-ai.exceptions';
 import type {
+  CatalogSyncInput,
+  CatalogSyncResult,
   ChatInput,
   ChatResult,
   PlaceReviewsPage,
@@ -36,14 +38,68 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
 
   constructor(private readonly config: ConfigService) {}
 
+  async recordInteraction(
+    userId: string,
+    event: {
+      place_id: string;
+      action: 'view' | 'favorite';
+      active?: boolean;
+      event_id: string;
+      occurred_at: string;
+    },
+  ): Promise<void> {
+    await this.post(
+      `/api/v1/users/${encodeURIComponent(userId)}/interactions`,
+      userId,
+      event,
+    );
+  }
+
+  async syncCatalogPlace(input: CatalogSyncInput): Promise<CatalogSyncResult> {
+    const result = (await this.post(
+      '/api/v1/indexing/catalog-sync',
+      null,
+      {
+        backend_place_id: input.backendPlaceId,
+        ...(input.externalPlaceId
+          ? { external_place_id: input.externalPlaceId }
+          : {}),
+        revision: input.revision,
+        operation: input.operation,
+        ...(input.place ? { place: input.place } : {}),
+      },
+      true,
+    )) as Record<string, unknown>;
+    return {
+      status: String(result?.status ?? 'UNKNOWN'),
+      placeId: String(result?.place_id ?? input.backendPlaceId),
+      revision: Number(result?.revision ?? input.revision),
+      eventId:
+        typeof result?.event_id === 'string' ? result.event_id : undefined,
+    };
+  }
+
   async recommend(input: RecommendInput): Promise<Recommendation[]> {
-    const result = await this.post('/api/v1/recommendations', input.userId, {
-      user_id: input.userId,
-      mode: input.personalized ? 'auto' : 'content_rating',
-      query: input.query,
-      preferences: input.preferences,
-      limit: 12,
-    });
+    // Read-only background suggestions share the bounded search pool, not the
+    // user's planner lock. Identity remains server-bound in the request body.
+    const result = await this.post(
+      '/api/v1/recommendations',
+      null,
+      {
+        user_id: input.userId,
+        mode: input.personalized ? 'auto' : 'content_rating',
+        query: input.query,
+        preferences: input.preferences,
+        city: input.city,
+        category: input.category,
+        place_type: input.placeType,
+        ...(input.inferPlaceType ? { infer_place_type: true } : {}),
+        exclude_place_ids: input.excludePlaceIds ?? [],
+        preference_alpha: input.preferences.length ? 0.85 : 0.5,
+        limit: input.limit ?? 12,
+      },
+      true,
+    );
     return readRecommendations(result, input.userId);
   }
 
@@ -97,8 +153,18 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
       {
         user_id: input.userId,
         message: input.message,
-        ...(input.intent === 'recommendation' ? { intent: 'recommendation' } : {}),
+        ...(input.chatMode ? { chat_mode: input.chatMode } : {}),
+        ...(input.actionId
+          ? {
+              action_id: input.actionId,
+              action_values: input.actionValues ?? {},
+            }
+          : {}),
+        ...(input.intent === 'recommendation'
+          ? { intent: 'recommendation' }
+          : {}),
         conversation_id: input.conversationId ?? null,
+        ...(input.requestId ? { request_id: input.requestId } : {}),
         ...(input.draftId ? { draft_id: input.draftId } : {}),
         ...(input.expectedVersion !== undefined
           ? { expected_version: input.expectedVersion }
@@ -108,7 +174,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
         preview_only: input.intent === 'trip_planning',
       },
     );
-    return readChat(result, input.intent, input.userId);
+    return readChat(result, input.intent, input.userId, input.chatMode);
   }
 
   async searchPlaces(input: PlaceSearchInput): Promise<PlaceSearchPage> {

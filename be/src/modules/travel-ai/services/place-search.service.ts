@@ -28,7 +28,12 @@ export class PlaceSearchService {
     const fallback = await this.places.findPage(catalogQuery);
     return Object.assign(
       PlaceMapper.toListResponse(fallback.items, page, limit, fallback.total),
-      { searchMode: 'keyword' as const },
+      {
+        searchMode: 'keyword' as const,
+        warnings: input.search
+          ? ['Tìm kiếm ngữ nghĩa chưa khả dụng; đang hiển thị kết quả từ khóa.']
+          : [],
+      },
     );
   }
 
@@ -80,7 +85,14 @@ export class PlaceSearchService {
       this.logger.warn({ code: error.code });
       return;
     }
-    const validIds = result.ids.filter((id) => isUUID(id, '4'));
+    const idMap = await this.places.resolveAiPlaceIds(result.ids);
+    const validIds = [
+      ...new Set(
+        result.ids
+          .map((id) => idMap[id])
+          .filter((id): id is string => Boolean(id && isUUID(id, '4'))),
+      ),
+    ];
     const matches = validIds.length
       ? await this.places.findPage(
           Object.assign(new SearchPlacesRequest(), input, {
@@ -90,6 +102,10 @@ export class PlaceSearchService {
           validIds,
         )
       : { items: [], total: 0 };
+    const byId = new Map(matches.items.map((item) => [item.place.id, item]));
+    matches.items = validIds.flatMap((id) =>
+      byId.has(id) ? [byId.get(id)!] : [],
+    );
     const dropped = result.ids.length - matches.items.length;
     if (dropped > 0) {
       this.logger.warn(
@@ -103,7 +119,10 @@ export class PlaceSearchService {
       limit,
       adjustedTotal,
     );
-    const reasonsById = result.reasonsById ?? {};
+    const reasonsById: Record<string, string[]> = {};
+    for (const id of result.ids) {
+      if (idMap[id]) reasonsById[idMap[id]] = result.reasonsById?.[id] ?? [];
+    }
     const searchMode =
       result.usedSemanticRanking || result.ids.length === 0
         ? 'semantic'
@@ -116,6 +135,13 @@ export class PlaceSearchService {
       meta: listResponse.meta,
       searchMode,
       inferredFilters: result.inferredFilters ?? null,
+      warnings: [
+        ...(result.warnings ?? []),
+        ...(dropped
+          ? ['Một số kết quả AI không còn trong danh mục công khai.']
+          : []),
+      ],
+      unsupportedRequirements: result.unsupportedRequirements ?? [],
     };
   }
 }
