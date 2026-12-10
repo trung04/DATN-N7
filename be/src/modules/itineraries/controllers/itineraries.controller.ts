@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -19,6 +20,7 @@ import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { UserEntity, UserRole } from '../../users/entities/user.entity';
 import { CreateItineraryRequest } from '../dtos/requests/create-itinerary.request';
 import { ListItinerariesRequest } from '../dtos/requests/list-itineraries.request';
+import { RoutePreviewRequest } from '../dtos/requests/route-preview.request';
 import { SaveItineraryPlanRequest } from '../dtos/requests/save-itinerary-plan.request';
 import { UpdateItineraryRequest } from '../dtos/requests/update-itinerary.request';
 import type { ItineraryPlanResponse } from '../dtos/responses/itinerary-plan.response';
@@ -29,6 +31,8 @@ import {
 import { ItineraryMapper } from '../mappers/itinerary.mapper';
 import { ItinerariesService } from '../services/itineraries.service';
 import { ItineraryPlanService } from '../services/itinerary-plan.service';
+import { ItineraryRoutingService } from '../services/itinerary-routing.service';
+import type { ItineraryRoutingSummary } from '../types/itinerary-routing-summary';
 
 @Roles(UserRole.TOURIST)
 @Controller({ path: 'itineraries', version: '1' })
@@ -36,7 +40,20 @@ export class ItinerariesController {
   constructor(
     private readonly itinerariesService: ItinerariesService,
     private readonly itineraryPlanService: ItineraryPlanService,
+    @Optional()
+    private readonly itineraryRoutingService?: ItineraryRoutingService,
   ) {}
+
+  @Post('route-preview')
+  @HttpCode(HttpStatus.OK)
+  async calculateRoutePreview(
+    @Body() input: RoutePreviewRequest,
+  ): Promise<ItineraryRoutingSummary> {
+    if (!this.itineraryRoutingService) {
+      throw new Error('ItineraryRoutingService is not available');
+    }
+    return this.itineraryRoutingService.calculatePreview(input);
+  }
 
   @Post('plan')
   async createPlan(

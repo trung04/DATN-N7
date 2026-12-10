@@ -8,6 +8,7 @@ import {
   UpdateDateColumn,
   ValueTransformer,
 } from 'typeorm';
+import type { ItineraryRoutingSummary } from '../types/itinerary-routing-summary';
 
 export enum ItineraryStatus {
   DRAFT = 'DRAFT',
@@ -76,6 +77,9 @@ export class ItineraryEntity {
 
   @Column({ name: 'is_ai_generated', type: 'boolean', default: false })
   isAiGenerated: boolean;
+
+  @Column({ name: 'routing_summary', type: 'jsonb', nullable: true })
+  routingSummary: ItineraryRoutingSummary | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
