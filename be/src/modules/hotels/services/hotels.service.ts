@@ -139,7 +139,7 @@ export class HotelsService {
     return hotel;
   }
 
-  async getSettlementDestination(hotelId: string): Promise<{
+  async getSettlementDestination(hotelId: string, allowMissingBankDetails = false): Promise<{
     hotelId: string;
     hotelName: string;
     checkOutTime: string;
@@ -151,7 +151,7 @@ export class HotelsService {
   }> {
     const hotel = await this.findById(hotelId);
     const owner = await this.hotelOwnersService.findByUserId(hotel.ownerUserId);
-    if (!owner.bankName || !owner.bankAccountNumber || !owner.bankAccountHolder) {
+    if (!allowMissingBankDetails && (!owner.bankName || !owner.bankAccountNumber || !owner.bankAccountHolder)) {
       throw new BadRequestException(
         'Complete the hotel owner bank details before creating a payout batch.',
       );
@@ -161,10 +161,10 @@ export class HotelsService {
       hotelName: hotel.name,
       checkOutTime: hotel.checkOutTime,
       ownerUserId: hotel.ownerUserId,
-      bankName: owner.bankName,
+      bankName: owner.bankName ?? '',
       bankBin: owner.bankBin ?? null,
-      bankAccountNumber: owner.bankAccountNumber,
-      bankAccountHolder: owner.bankAccountHolder,
+      bankAccountNumber: owner.bankAccountNumber ?? '',
+      bankAccountHolder: owner.bankAccountHolder ?? '',
     };
   }
 

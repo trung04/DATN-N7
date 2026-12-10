@@ -10,3 +10,11 @@ def measure(timings, stage):
     finally:
         if timings is not None:
             timings[stage] = timings.get(stage, 0.0) + max(0.0, (perf_counter() - start) * 1000)
+
+@contextmanager
+def trace_stage(name):
+    start=perf_counter()
+    try:yield
+    finally:
+        from app.llm.telemetry import record
+        record({'kind':'stage','name':name,'latency_ms':(perf_counter()-start)*1000})

@@ -26,6 +26,8 @@ class Settings:
 
     @classmethod
     def from_env(cls):
+        if env('AI_DATABASE_MODE','backend') not in ('backend','standalone'):
+            raise ValueError('AI_DATABASE_MODE must be backend or standalone')
         if env('TRIP_ROUTING_PROVIDER','configured') not in ('configured','ors','mapbox'):
             raise ValueError('TRIP_ROUTING_PROVIDER must be configured, ors or mapbox')
         if env('TRIP_ROUTING_PROVIDER')=='mapbox' and not (env('MAPBOX_ACCESS_TOKEN') or env('VITE_MAPBOX_ACCESS_TOKEN')):

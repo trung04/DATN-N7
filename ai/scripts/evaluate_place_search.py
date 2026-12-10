@@ -132,7 +132,7 @@ def main():
         subset=[r for r in runs if category=='all' or r['category']==category]
         for k in ks:
             row={'category':category,'k':k,'queries':len({r['query_id'] for r in subset})}
-            for metric in ['recall','mrr','ndcg','judged_coverage']:
+            for metric in ['precision','recall','mrr','ndcg','judged_coverage']:
                 # Average repeats within query, then macro-average across queries.
                 values=defaultdict(list)
                 for run in subset:
@@ -180,7 +180,7 @@ def main():
         row={'query_id':q['query_id'],'query':q['query'],'category':q['category'],
              'mean_latency_ms':statistics.mean(r['latency_ms'] for r in selected),'failed_requests':sum(bool(r['error']) for r in selected)}
         for k in ks:
-            for metric in ['recall','mrr','ndcg','judged_coverage']:
+            for metric in ['precision','recall','mrr','ndcg','judged_coverage']:
                 values=[r['metrics'][str(k)][metric] for r in selected if r['metrics'][str(k)][metric] is not None]
                 row[f'{metric}@{k}']=statistics.mean(values) if values else None
         per_query.append(row)

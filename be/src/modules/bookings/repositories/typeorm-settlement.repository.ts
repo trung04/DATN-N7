@@ -1,6 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, In, QueryFailedError, Repository } from 'typeorm';
 import {
   BookingEntity,
   BookingStatus,
@@ -13,6 +13,7 @@ import { SettlementBatchEntity, SettlementBatchStatus, SettlementTransferMode } 
 import { SettlementItemEntity } from '../entities/settlement-item.entity';
 import { SettlementBatchEventEntity } from '../entities/settlement-batch-event.entity';
 import type {
+  AutomaticPayoutJob,
   SettlementBatchData,
   SettlementBatchWithItems,
   SettlementItemData,
@@ -40,11 +41,26 @@ export class TypeOrmSettlementRepository implements SettlementRepository {
     periodStart: string,
     periodEnd: string,
   ): Promise<BookingEntity[]> {
+    return this.eligibleBookings(periodStart, periodEnd)
+      .andWhere('booking.hotelId = :hotelId', { hotelId })
+      .orderBy('booking.checkOutDate', 'ASC')
+      .addOrderBy('booking.bookingCode', 'ASC')
+      .getMany();
+  }
+
+  async findEligibleHotelIds(periodStart: string, periodEnd: string): Promise<string[]> {
+    const rows = await this.eligibleBookings(periodStart, periodEnd)
+      .select('booking.hotelId', 'hotelId')
+      .distinct()
+      .getRawMany<{ hotelId: string }>();
+    return rows.map(({ hotelId }) => hotelId);
+  }
+
+  private eligibleBookings(periodStart: string, periodEnd: string) {
     return this.dataSource
       .getRepository(BookingEntity)
       .createQueryBuilder('booking')
-      .where('booking.hotelId = :hotelId', { hotelId })
-      .andWhere('booking.checkOutDate BETWEEN :periodStart AND :periodEnd', {
+      .where('booking.checkOutDate BETWEEN :periodStart AND :periodEnd', {
         periodStart,
         periodEnd,
       })
@@ -61,9 +77,7 @@ export class TypeOrmSettlementRepository implements SettlementRepository {
         refundStatus: RefundStatus.NONE,
       })
       .andWhere('booking.paymentProvider IN (:...providers)', { providers: [PaymentProvider.LEGACY_LIVE, PaymentProvider.PAYOS] })
-      .orderBy('booking.checkOutDate', 'ASC')
-      .addOrderBy('booking.bookingCode', 'ASC')
-      .getMany();
+      .andWhere('NOT EXISTS (SELECT 1 FROM settlement_items item WHERE item.booking_id = booking.id)');
   }
 
   async createBatch(
@@ -95,6 +109,7 @@ export class TypeOrmSettlementRepository implements SettlementRepository {
           refundStatus: RefundStatus.NONE,
         })
         .andWhere('booking.paymentProvider IN (:...providers)', { providers: [PaymentProvider.LEGACY_LIVE, PaymentProvider.PAYOS] })
+        .orderBy('booking.id', 'ASC')
         .getMany();
       if (locked.length !== ids.length) {
         throw new ConflictException(
@@ -122,6 +137,14 @@ export class TypeOrmSettlementRepository implements SettlementRepository {
         }),
       );
       return { ...batch, items, events: [event] };
+    }).catch((error: unknown) => {
+      if (error instanceof QueryFailedError) {
+        const { constraint } = error.driverError as { constraint?: string };
+        if (constraint === 'UQ_settlement_batches_hotel_period' || constraint === 'UQ_settlement_items_booking') {
+          throw new ConflictException('A settlement batch already exists for this period or one of its bookings.');
+        }
+      }
+      throw error;
     });
   }
 
@@ -184,17 +207,32 @@ export class TypeOrmSettlementRepository implements SettlementRepository {
   }
 
   async findDuePayosPayoutIds(checkBefore: Date, limit: number): Promise<string[]> {
-    const rows = await this.batches.createQueryBuilder('batch')
-      .select('batch.id')
+    const rows = await this.duePayosPayouts(checkBefore, limit, false)
+      .select('batch.id').getMany();
+    return rows.map((row) => row.id);
+  }
+
+  async findDueAutomaticPayouts(checkBefore: Date, limit: number): Promise<AutomaticPayoutJob[]> {
+    const rows = await this.duePayosPayouts(checkBefore, limit, true)
+      .select(['batch.id', 'batch.payoutRequestId']).getMany();
+    return rows.flatMap((row) => row.payoutRequestId ? [{ id: row.id, requestId: row.payoutRequestId }] : []);
+  }
+
+  private duePayosPayouts(checkBefore: Date, limit: number, automatic: boolean) {
+    return this.batches.createQueryBuilder('batch')
       .where('batch.transferMode = :mode AND batch.status = :status', {
         mode: SettlementTransferMode.PAYOS, status: SettlementBatchStatus.PROCESSING,
       })
+      .andWhere('batch.automatic = :automatic', { automatic })
       .andWhere('(batch.payoutSubmittedAt IS NULL OR batch.updatedAt <= :checkBefore)', { checkBefore })
       .orderBy('batch.updatedAt', 'ASC')
       .addOrderBy('batch.id', 'ASC')
-      .take(limit)
-      .getMany();
-    return rows.map((row) => row.id);
+      .take(limit);
+  }
+
+  async findByHotelPeriod(hotelId: string, periodStart: string, periodEnd: string) {
+    const batch = await this.batches.findOneBy({ hotelId, periodStart, periodEnd });
+    return batch ? this.findById(batch.id) : null;
   }
 
   async claimPayosPayoutCheck(id: string, requestId: string, submit: boolean, checkBefore: Date): Promise<boolean> {
@@ -263,6 +301,7 @@ export class TypeOrmSettlementRepository implements SettlementRepository {
         batch.processingAt = new Date();
         batch.failedAt = null;
         batch.failureReason = null;
+        if (input.bankSnapshot) Object.assign(batch, input.bankSnapshot);
         batch.transferMode = (input.transferMode ?? batch.transferMode) as SettlementBatchEntity['transferMode'];
         if (input.payoutRequestId && input.payoutBankBin) {
           batch.payoutRequestId = input.payoutRequestId;
@@ -310,9 +349,10 @@ export class TypeOrmSettlementRepository implements SettlementRepository {
       if (input.nextStatus === 'FAILED') {
         batch.failedAt = new Date();
         batch.failureReason = input.failureReason ?? null;
+        batch.transferMode = (input.transferMode ?? batch.transferMode) as SettlementBatchEntity['transferMode'];
       }
-      if (input.approvedBy) {
-        batch.approvedBy = input.approvedBy;
+      if (input.nextStatus === SettlementBatchStatus.APPROVED) {
+        batch.approvedBy = input.approvedBy ?? null;
         batch.approvedAt = new Date();
       }
       const fromStatus = batch.status;

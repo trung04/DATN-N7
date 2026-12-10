@@ -8,7 +8,10 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { HotelOwnerNotFoundException } from '../../hotel-owners/exceptions/hotel-owner.exceptions';
+import { HotelStatus } from '../../hotels/entities/hotel.entity';
+import { HotelNotFoundException } from '../../hotels/exceptions/hotel.exceptions';
 import { HotelsService } from '../../hotels/services/hotels.service';
 import { AuthorizationDeniedException } from '../../authorization/exceptions/authorization.exceptions';
 import type { AuthorizationActor } from '../../authorization/interfaces/authorization-actor.interface';
@@ -29,13 +32,22 @@ import type {
 import { PAYOS_GATEWAY } from '../interfaces/payos-gateway.interface';
 import type { PayosGateway, PayosRefundInput, PayosRefundResult } from '../interfaces/payos-gateway.interface';
 import { resolveBankBin } from '../../hotel-owners/catalog/vietqr-banks';
-import { CreateSettlementBatchRequest } from '../dtos/requests/create-settlement-batch.request';
+import type { CreateSettlementBatchRequest, SettlementPeriodRequest } from '../dtos/requests/create-settlement-batch.request';
+import type { CreateSettlementBatchesRequest, PreviewSettlementBatchesRequest, PreviewSettlementDetailsRequest } from '../dtos/requests/bulk-settlement-batches.request';
+import type { SettlementCreationResult, SettlementPreviewIssue, SettlementPreviewItem, SettlementPreviewReady, SettlementPreviewRow } from '../dtos/responses/bulk-settlement-batches.response';
 import { hasReachedCheckout } from './booking-checkout';
 
 const PAYOUT_POLL_INTERVAL_MS = 10_000;
 const PAYOUT_RECHECK_MS = 30_000;
 const PAYOUTS_PER_POLL = 10;
 const CHECKOUT_PENDING = 'Kỳ đối soát có đơn chưa đến giờ trả phòng.';
+const PREVIEW_CONCURRENCY = 8;
+
+type SettlementDestination = Awaited<ReturnType<HotelsService['getSettlementDestination']>>;
+type PreparedSettlement = { batch: SettlementBatchData; items: SettlementItemData[] };
+type InspectedSettlement =
+  | { row: SettlementPreviewReady; prepared: PreparedSettlement }
+  | { row: SettlementPreviewIssue };
 
 @Injectable()
 export class SettlementsService implements OnModuleInit, OnModuleDestroy {
@@ -80,42 +92,69 @@ export class SettlementsService implements OnModuleInit, OnModuleDestroy {
 
   async findForAdmin(id: string) {
     const batch = await this.findById(id);
+    const canRequest = this.canRequestPayout(batch);
+    const recipient = canRequest ? await this.refreshAutomaticRecipient(batch) : batch;
     return {
-      ...batch,
-      payoutUnavailableReason: this.canRequestPayout(batch) ? await this.payoutUnavailableReason(batch) : null,
+      ...recipient,
+      payoutUnavailableReason: canRequest ? await this.payoutUnavailableReason(recipient) : null,
     };
   }
 
   async requestPayout(id: string, revision: number, actor: AuthorizationActor): Promise<SettlementBatchWithItems> {
     if (actor.role !== UserRole.ADMIN) throw new AuthorizationDeniedException();
-    const batch = await this.findById(id);
+    return this.queuePayout(await this.findById(id), revision, actor.id);
+  }
+
+  private async queuePayout(batch: SettlementBatchWithItems, revision: number, actorId: string | null) {
     if (this.hasActivePayout(batch)) return batch;
     if (!this.canRequestPayout(batch) || batch.revision !== revision) {
       throw new ConflictException('Kỳ đối soát đã thay đổi hoặc chưa được duyệt. Hãy kiểm tra lại trước khi xác nhận chi trả.');
     }
     if (!this.payos.isPayoutConfigured()) throw new ServiceUnavailableException('Kênh chi payOS chưa sẵn sàng.');
-    const bankBin = batch.payoutBankBin ?? resolveBankBin(batch.bankNameSnapshot);
-    const unavailable = await this.payoutUnavailableReason(batch, bankBin);
+    const recipient = await this.refreshAutomaticRecipient(batch);
+    const bankBin = recipient.payoutBankBin ?? resolveBankBin(recipient.bankNameSnapshot);
+    const unavailable = await this.payoutUnavailableReason(recipient, bankBin);
     if (unavailable) throw new ConflictException(unavailable);
 
     let queued: SettlementBatchWithItems;
     try {
-      queued = await this.transition(id, batch.status, SettlementBatchStatus.PROCESSING, {
+      queued = await this.transition(batch.id, batch.status, SettlementBatchStatus.PROCESSING, {
         expectedRevision: revision,
         transferMode: SettlementTransferMode.PAYOS,
         payoutRequestId: randomUUID().replaceAll('-', ''),
         payoutBankBin: bankBin!,
-        eventNote: 'Quản trị viên đã xác nhận chi trả cho khách sạn qua payOS.',
-      }, actor.id);
+        bankSnapshot: batch.automatic ? {
+          bankNameSnapshot: recipient.bankNameSnapshot,
+          bankAccountNumberSnapshot: recipient.bankAccountNumberSnapshot,
+          bankAccountHolderSnapshot: recipient.bankAccountHolderSnapshot,
+          payoutBankBin: bankBin!,
+        } : undefined,
+        eventNote: actorId
+          ? 'Quản trị viên đã xác nhận chi trả cho khách sạn qua payOS.'
+          : 'Hệ thống đã xếp hàng chi trả qua payOS.',
+      }, actorId);
     } catch (error) {
       if (!(error instanceof ConflictException)) throw error;
-      const latest = await this.findById(id);
+      const latest = await this.findById(batch.id);
       if (this.hasActivePayout(latest)) return latest;
       throw error;
     }
 
+    // For automatic payouts the committed PROCESSING row is the durable queue source.
+    if (queued.automatic) return queued;
     await this.checkPayout(queued, new Date(Date.now() - PAYOUT_RECHECK_MS));
-    return this.findById(id);
+    return this.findById(queued.id);
+  }
+
+  findDueAutomaticPayouts() {
+    if (!this.payos.isPayoutConfigured()) return Promise.resolve([]);
+    return this.repository.findDueAutomaticPayouts(new Date(Date.now() - PAYOUT_RECHECK_MS), PAYOUTS_PER_POLL);
+  }
+
+  async processAutomaticPayout(id: string, requestId: string): Promise<void> {
+    const batch = await this.repository.findById(id);
+    if (!batch?.automatic || batch.payoutRequestId !== requestId || !this.payos.isPayoutConfigured()) return;
+    await this.checkPayout(batch, new Date(Date.now() - PAYOUT_RECHECK_MS));
   }
 
   async processPendingPayouts(): Promise<void> {
@@ -144,18 +183,32 @@ export class SettlementsService implements OnModuleInit, OnModuleDestroy {
     if (batch.transferMode !== SettlementTransferMode.PAYOS || batch.status !== SettlementBatchStatus.PROCESSING ||
         !payoutRequestId || !payoutBankBin) return;
     const submit = batch.payoutSubmittedAt === null;
+    let failureReason: string | null = null;
     if (submit) {
       const hotel = await this.hotelsService.findById(batch.hotelId);
       if (hotel.ownerUserId !== batch.ownerUserId) {
-        await this.transition(batch.id, batch.status, SettlementBatchStatus.FAILED, {
-          expectedRevision: batch.revision,
-          failureReason: 'Chủ khách sạn đã thay đổi trước khi gửi lệnh chi.',
-        }, null);
+        failureReason = 'Chủ khách sạn đã thay đổi trước khi gửi lệnh chi.';
+      } else if (batch.automatic && hotel.status !== HotelStatus.ACTIVE) {
+        failureReason = 'Khách sạn đã ngừng hoạt động trước khi gửi lệnh chi.';
+      } else if (!this.hasReachedAllCheckouts(batch, hotel.checkOutTime)) {
         return;
+      } else if (batch.automatic) {
+        const recipient = await this.refreshAutomaticRecipient(batch);
+        if (recipient.bankAccountNumberSnapshot !== batch.bankAccountNumberSnapshot ||
+            recipient.payoutBankBin !== batch.payoutBankBin ||
+            recipient.bankAccountHolderSnapshot !== batch.bankAccountHolderSnapshot) {
+          failureReason = 'Thông tin tài khoản nhận đã thay đổi. Kiểm tra và thử chi trả lại.';
+        }
       }
-      if (!this.hasReachedAllCheckouts(batch, hotel.checkOutTime)) return;
     }
     if (!await this.repository.claimPayosPayoutCheck(batch.id, payoutRequestId, submit, checkBefore)) return;
+    if (failureReason) {
+      await this.transition(batch.id, batch.status, SettlementBatchStatus.FAILED, {
+        expectedRevision: batch.revision,
+        failureReason,
+      }, null);
+      return;
+    }
     const input: PayosRefundInput = {
       requestId: payoutRequestId,
       amount: batch.netAmount,
@@ -195,6 +248,23 @@ export class SettlementsService implements OnModuleInit, OnModuleDestroy {
       [SettlementBatchStatus.PROCESSING, SettlementBatchStatus.PAID].includes(batch.status);
   }
 
+  private async refreshAutomaticRecipient(batch: SettlementBatchWithItems): Promise<SettlementBatchWithItems> {
+    if (!batch.automatic) return batch;
+    const destination = await this.hotelsService.getSettlementDestination(batch.hotelId, true).catch((error: unknown) => {
+      if (error instanceof HotelOwnerNotFoundException) return null;
+      throw error;
+    });
+    if (!destination) return { ...batch, payoutBankBin: null, bankNameSnapshot: '', bankAccountNumberSnapshot: '', bankAccountHolderSnapshot: '' };
+    if (destination.ownerUserId !== batch.ownerUserId) return batch;
+    return {
+      ...batch,
+      bankNameSnapshot: destination.bankName,
+      bankAccountNumberSnapshot: destination.bankAccountNumber.trim(),
+      bankAccountHolderSnapshot: destination.bankAccountHolder.trim(),
+      payoutBankBin: destination.bankBin ?? resolveBankBin(destination.bankName),
+    };
+  }
+
   private async payoutUnavailableReason(
     batch: SettlementBatchWithItems,
     bankBin = batch.payoutBankBin ?? resolveBankBin(batch.bankNameSnapshot),
@@ -206,6 +276,9 @@ export class SettlementsService implements OnModuleInit, OnModuleDestroy {
     if (!bankBin || !/^\d{4,24}$/.test(batch.bankAccountNumberSnapshot.trim())) {
       return 'Tài khoản ngân hàng trong bảng kê chưa hỗ trợ chi qua payOS.';
     }
+    if (batch.automatic && (!/^\d{6}$/.test(bankBin) || !batch.bankAccountHolderSnapshot.trim())) {
+      return 'Tài khoản nhận tiền chưa có đủ thông tin ngân hàng và chủ tài khoản.';
+    }
     const bookingIds = batch.items.map((item) => item.bookingId);
     if (!bookingIds.length || await this.repository.countLivePayments(bookingIds) !== bookingIds.length) {
       return 'Kỳ đối soát có booking thử nghiệm hoặc chưa đủ điều kiện chi trả.';
@@ -214,6 +287,7 @@ export class SettlementsService implements OnModuleInit, OnModuleDestroy {
     if (hotel.ownerUserId !== batch.ownerUserId) {
       return 'Chủ khách sạn đã thay đổi so với thông tin trong bảng kê.';
     }
+    if (batch.automatic && hotel.status !== HotelStatus.ACTIVE) return 'Khách sạn hiện chưa hoạt động.';
     return this.hasReachedAllCheckouts(batch, hotel.checkOutTime) ? null : CHECKOUT_PENDING;
   }
 
@@ -223,24 +297,212 @@ export class SettlementsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async create(input: CreateSettlementBatchRequest, adminUserId: string): Promise<SettlementBatchWithItems> {
-    if (input.periodEnd < input.periodStart) {
-      throw new BadRequestException('periodEnd must be on or after periodStart.');
+    const batch = await this.buildBatch(input, adminUserId);
+    if (!batch) throw new ConflictException('No eligible paid bookings were found in this period.');
+    return batch;
+  }
+
+  async previewBulk(input: PreviewSettlementBatchesRequest): Promise<SettlementPreviewRow[]> {
+    this.assertPeriod(input);
+    const { periodStart, periodEnd } = input;
+    const hotelIds = input.scope === 'ALL'
+      ? await this.repository.findEligibleHotelIds(periodStart, periodEnd)
+      : input.hotelIds ?? [];
+    const rows: SettlementPreviewRow[] = [];
+    for (let index = 0; index < hotelIds.length; index += PREVIEW_CONCURRENCY) {
+      const slice = hotelIds.slice(index, index + PREVIEW_CONCURRENCY);
+      const inspected = await Promise.all(slice.map(async (hotelId) => {
+        const { row } = await this.inspectBulkHotel({ hotelId, periodStart, periodEnd }, null);
+        return row;
+      }));
+      rows.push(...inspected);
     }
+    return rows.sort((first, second) =>
+      (first.hotelName ?? first.hotelId).localeCompare(second.hotelName ?? second.hotelId, 'vi') ||
+      first.hotelId.localeCompare(second.hotelId),
+    );
+  }
+
+  async previewDetails(hotelId: string, input: PreviewSettlementDetailsRequest): Promise<SettlementPreviewItem[]> {
+    this.assertPeriod(input);
+    const { periodStart, periodEnd, version } = input;
+    const inspected = await this.inspectBulkHotel({ hotelId, periodStart, periodEnd }, null);
+    if (inspected.row.status === 'FAILED') {
+      throw new ServiceUnavailableException(inspected.row.reason);
+    }
+    if (!('prepared' in inspected) || inspected.row.version !== version) {
+      throw new ConflictException('Số liệu bảng kê đã thay đổi. Hãy xem trước lại để cập nhật danh sách đơn.');
+    }
+    return inspected.prepared.items.map((item) => ({
+      bookingCode: item.bookingCodeSnapshot,
+      checkOutDate: item.checkOutDateSnapshot,
+      grossAmount: Number(item.grossAmount),
+      commissionRate: Number(item.commissionRateSnapshot),
+      commissionAmount: Number(item.commissionAmount),
+      netAmount: Number(item.netAmount),
+    }));
+  }
+
+  async createBulk(input: CreateSettlementBatchesRequest, adminId: string): Promise<SettlementCreationResult[]> {
+    this.assertPeriod(input);
+    const results: SettlementCreationResult[] = [];
+    const { periodStart, periodEnd } = input;
+    for (const { hotelId, version } of input.hotels) {
+      const inspected = await this.inspectBulkHotel({ hotelId, periodStart, periodEnd }, adminId);
+      if (!('prepared' in inspected)) {
+        results.push(inspected.row);
+        continue;
+      }
+      const { hotelName } = inspected.row;
+      const hotel = { hotelId, hotelName };
+      if (inspected.row.version !== version) {
+        results.push({ ...hotel, status: 'SKIPPED', reason: 'Số liệu đã thay đổi. Hãy xem trước lại.' });
+        continue;
+      }
+      const { batch, items } = inspected.prepared;
+      try {
+        const created = await this.repository.createBatch(batch, items);
+        results.push({ ...hotel, status: 'CREATED', batchId: created.id });
+      } catch (error) {
+        const existing = await this.repository.findByHotelPeriod(hotelId, periodStart, periodEnd).catch(() => null);
+        if (existing) {
+          results.push({ ...hotel, status: 'EXISTS', batchId: existing.id });
+        } else {
+          results.push(this.bulkIssue(hotel, error));
+        }
+      }
+    }
+    return results;
+  }
+
+  private async inspectBulkHotel(input: CreateSettlementBatchRequest, adminId: string | null): Promise<InspectedSettlement> {
+    const { hotelId, periodStart, periodEnd } = input;
+    const hotel: { hotelId: string; hotelName?: string } = { hotelId };
+    try {
+      const existing = await this.repository.findByHotelPeriod(hotelId, periodStart, periodEnd);
+      if (existing) {
+        return { row: { ...hotel, hotelName: existing.hotelNameSnapshot, status: 'EXISTS', batchId: existing.id } };
+      }
+      const [destination, candidates] = await Promise.all([
+        this.hotelsService.getSettlementDestination(hotelId, true),
+        this.repository.findEligibleBookings(hotelId, periodStart, periodEnd),
+      ]);
+      hotel.hotelName = destination.hotelName;
+      const prepared = this.assembleBatch(input, adminId, destination, candidates);
+      if (!prepared) {
+        return { row: { ...hotel, status: 'SKIPPED', reason: 'Không có đơn đủ điều kiện trong kỳ.' } };
+      }
+      if (![destination.bankName, destination.bankAccountNumber, destination.bankAccountHolder].every((value) => value.trim())) {
+        return { row: { ...hotel, status: 'SKIPPED', reason: 'Thiếu thông tin tài khoản ngân hàng.' } };
+      }
+      const { bookingCount, currency, grossAmount, commissionAmount, netAmount } = prepared.batch;
+      const items = prepared.items.map(({
+        bookingId, bookingCodeSnapshot, checkOutDateSnapshot, grossAmount, commissionRateSnapshot, commissionAmount, currencySnapshot,
+      }) => ({ bookingId, bookingCodeSnapshot, checkOutDateSnapshot, grossAmount, commissionRateSnapshot, commissionAmount, currencySnapshot }))
+        .sort((first, second) => first.bookingId.localeCompare(second.bookingId));
+      const version = createHash('sha256').update(JSON.stringify({ hotelId, periodStart, periodEnd, items })).digest('hex');
+      return { row: { ...hotel, status: 'READY', version, bookingCount, currency, grossAmount, commissionAmount, netAmount }, prepared };
+    } catch (error) {
+      return { row: this.bulkIssue(hotel, error) };
+    }
+  }
+
+  private bulkIssue(hotel: { hotelId: string; hotelName?: string }, error: unknown): SettlementPreviewIssue {
+    if (error instanceof HotelNotFoundException || error instanceof HotelOwnerNotFoundException) {
+      return { ...hotel, status: 'SKIPPED', reason: 'Không tìm thấy khách sạn hoặc hồ sơ chủ khách sạn.' };
+    }
+    if (error instanceof ConflictException) {
+      return { ...hotel, status: 'SKIPPED', reason: 'Dữ liệu đối soát có xung đột. Hãy kiểm tra lại bảng kê và các đơn trong kỳ.' };
+    }
+    this.logger.error(`Failed to process bulk settlement for hotel ${hotel.hotelId}.`);
+    return { ...hotel, status: 'FAILED', reason: 'Không thể xử lý bảng kê lúc này. Vui lòng thử lại.' };
+  }
+
+  async settleAutomatically(
+    input: CreateSettlementBatchRequest,
+    adminId: string | null = null,
+  ): Promise<SettlementBatchWithItems | null> {
+    const existing = () => this.repository.findByHotelPeriod(input.hotelId, input.periodStart, input.periodEnd);
+    let batch = await existing();
+    if (!batch) {
+      try {
+        batch = await this.buildBatch(input, null) ?? await existing();
+      } catch (error) {
+        batch = await existing();
+        if (!batch) throw error;
+      }
+    }
+    if (!batch?.automatic) return batch;
+    if (batch.status === SettlementBatchStatus.DRAFT) {
+      batch = await this.transitionAutomaticBatch(batch, SettlementBatchStatus.APPROVED, {
+        approvedBy: adminId ?? undefined,
+        eventNote: adminId
+          ? 'Quản trị viên đã chạy đối soát ngay.'
+          : 'Hệ thống tự duyệt bảng kê theo lịch đối soát.',
+      }, adminId);
+    }
+    if (batch.status !== SettlementBatchStatus.APPROVED) return batch;
+
+    try {
+      return await this.queuePayout(batch, batch.revision, adminId);
+    } catch (error) {
+      if (!(error instanceof ConflictException || error instanceof ServiceUnavailableException)) throw error;
+      return this.transitionAutomaticBatch(batch, SettlementBatchStatus.FAILED, {
+        transferMode: SettlementTransferMode.PAYOS,
+        failureReason: error.message,
+      }, adminId);
+    }
+  }
+
+  private async transitionAutomaticBatch(
+    batch: SettlementBatchWithItems,
+    status: SettlementBatchStatus.APPROVED | SettlementBatchStatus.FAILED,
+    data: Pick<SettlementTransition, 'approvedBy' | 'eventNote' | 'transferMode' | 'failureReason'>,
+    adminId: string | null,
+  ): Promise<SettlementBatchWithItems> {
+    try {
+      return await this.transition(batch.id, batch.status, status, { ...data, expectedRevision: batch.revision }, adminId);
+    } catch (error) {
+      if (!(error instanceof ConflictException)) throw error;
+      const latest = await this.findById(batch.id);
+      if (latest.status === batch.status) throw error;
+      return latest;
+    }
+  }
+
+  private async buildBatch(
+    input: CreateSettlementBatchRequest, actorId: string | null,
+  ): Promise<SettlementBatchWithItems | null> {
+    this.assertPeriod(input);
     const [destination, candidates] = await Promise.all([
-      this.hotelsService.getSettlementDestination(input.hotelId),
+      actorId === null
+        ? this.hotelsService.getSettlementDestination(input.hotelId, true)
+        : this.hotelsService.getSettlementDestination(input.hotelId),
       this.repository.findEligibleBookings(
         input.hotelId,
         input.periodStart,
         input.periodEnd,
       ),
     ]);
+    const prepared = this.assembleBatch(input, actorId, destination, candidates);
+    return prepared ? this.repository.createBatch(prepared.batch, prepared.items) : null;
+  }
+
+  private assertPeriod(input: SettlementPeriodRequest): void {
+    if (input.periodEnd < input.periodStart) {
+      throw new BadRequestException('periodEnd must be on or after periodStart.');
+    }
+  }
+
+  private assembleBatch(
+    input: CreateSettlementBatchRequest, actorId: string | null,
+    destination: SettlementDestination, candidates: BookingEntity[],
+  ): PreparedSettlement | null {
     const now = Date.now();
     const bookings = candidates.filter((booking) =>
       hasReachedCheckout(booking.checkOutDate, destination.checkOutTime, now),
     );
-    if (bookings.length === 0) {
-      throw new ConflictException('No eligible paid bookings were found in this period.');
-    }
+    if (bookings.length === 0) return null;
     const currencies = new Set(bookings.map((booking) => booking.currency));
     if (currencies.size !== 1) {
       throw new ConflictException('A settlement batch cannot contain multiple currencies.');
@@ -254,7 +516,8 @@ export class SettlementsService implements OnModuleInit, OnModuleDestroy {
       items.reduce((sum, item) => sum + Number(item.commissionAmount), 0),
     );
     const batch: SettlementBatchData = {
-      createdBy: adminUserId,
+      createdBy: actorId,
+      ...(actorId === null ? { automatic: true } : {}),
       hotelId: destination.hotelId,
       hotelNameSnapshot: destination.hotelName,
       ownerUserId: destination.ownerUserId,
@@ -271,7 +534,7 @@ export class SettlementsService implements OnModuleInit, OnModuleDestroy {
       bankAccountNumberSnapshot: destination.bankAccountNumber,
       bankAccountHolderSnapshot: destination.bankAccountHolder,
     };
-    return this.repository.createBatch(batch, items);
+    return { batch, items };
   }
 
   async approve(id: string, adminUserId: string): Promise<SettlementBatchWithItems> {

@@ -9,6 +9,7 @@ class SearchEvaluationTests(unittest.TestCase):
         self.assertEqual(result['recall'],1)
         self.assertEqual(result['mrr'],1)
         self.assertEqual(result['ndcg'],1)
+        self.assertEqual(result['precision'],1)
 
     def test_recall_denominator_is_all_relevant_not_k(self):
         result=ranking_metrics(['x','b','a'],{'a':3,'b':2,'c':2,'x':0},2)
@@ -31,10 +32,12 @@ class SearchEvaluationTests(unittest.TestCase):
         self.assertEqual(result['judged_coverage'],.5)
         self.assertEqual(result['recall'],.5)
         self.assertEqual(result['returned'],2)
+        self.assertEqual(result['precision'],.1)
 
     def test_empty_or_failed_results_zero_quality(self):
         result=ranking_metrics([],{'a':3},10)
         self.assertEqual(result['recall'],0);self.assertEqual(result['mrr'],0);self.assertEqual(result['ndcg'],0)
+        self.assertEqual(result['precision'],0)
 
     def test_duplicate_results_rejected(self):
         with self.assertRaises(ValueError):ranking_metrics(['a','a'],{'a':3},2)

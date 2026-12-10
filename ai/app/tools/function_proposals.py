@@ -9,6 +9,8 @@ from pydantic import TypeAdapter
 
 INSTRUCTION = """Select one declared function as a proposal, never claim execution succeeded.
 create_itinerary collects partial requirements too; backend validates completeness before planning.
+Destination and days suffice for an initial draft. Optional date, interests, party size, transport,
+daily hours and time focus must not delay creation. Leave them absent for disclosed backend defaults.
 Preserve every explicit requirement even when incomplete. Ask at most two missing fields per turn.
 Invalid or contradictory itinerary requirements are still IN DOMAIN: propose create_itinerary or
 modify_itinerary with clarification_required=true and explain the conflict without executing it.

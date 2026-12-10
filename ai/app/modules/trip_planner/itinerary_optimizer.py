@@ -97,8 +97,9 @@ class PlanningEngine:
 
     def build(self, req):
         if req.unresolved_constraints:raise ValueError('Unresolved mandatory requirements; clarify before planning')
-        candidates=self.candidates(req)
-        matrix,anchor=self.prepare(req,candidates)
+        from app.core.timing import trace_stage
+        with trace_stage('candidate_selection'):candidates=self.candidates(req)
+        with trace_stage('routing_matrix'):matrix,anchor=self.prepare(req,candidates)
         from .time_suitability import mark_sunset_candidates,night_market
         mark_sunset_candidates(req,candidates,matrix)
         routes=[[] for _ in range(req.days)]

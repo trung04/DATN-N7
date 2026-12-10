@@ -127,10 +127,15 @@ class PostgresStore(PlaceRepository, UserRepository, InteractionRepository, Reco
                 VALUES(?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET vector=excluded.vector,
                 content_hash=excluded.content_hash,model=excluded.model,indexed=0""",
                 (place_id, json.dumps(vector), digest, model))
+    def indexing_place(self,item):
+        return json.loads(self.place(item.place_id)['data'])
     def mark_place_indexed(self, place_id):
         with self.connection() as db: db.execute('UPDATE place_embeddings SET indexed=1 WHERE id=?', (place_id,))
     def deactivate_index(self, place_id):
         canonical=self.canonical_place_id(place_id)
+        self.invalidate_place_index(canonical)
+    def invalidate_place_index(self,canonical):
+        """Invalidate an already-canonical ID even after its source row is deleted."""
         with self.connection() as db: db.execute('UPDATE place_embeddings SET indexed=0 WHERE id=?', (canonical,))
 
 

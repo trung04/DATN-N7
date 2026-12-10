@@ -27,7 +27,6 @@ import {
   ExploreRecommendationsRequest,
   PlanTravelRequest,
   RecommendTravelRequest,
-  RecommendationInteractionRequest,
 } from '../dtos/requests/travel-ai.request';
 import { PlaceSearchService } from '../services/place-search.service';
 import { TravelAiService } from '../services/travel-ai.service';
@@ -44,12 +43,6 @@ export class TravelAiController {
     private readonly placeSearch: PlaceSearchService,
     @Optional() private readonly authService?: AuthService,
   ) {}
-
-  @Post('recommendation-interactions')
-  @HttpCode(HttpStatus.OK)
-  recordInteraction(@CurrentUser() user: UserEntity, @Body() input: RecommendationInteractionRequest) {
-    return this.travelAi.recordInteraction(user.id, input);
-  }
 
   @Public()
   @Post('places/search')

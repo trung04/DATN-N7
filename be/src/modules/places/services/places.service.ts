@@ -145,10 +145,6 @@ export class PlacesService {
     return this.repository.findActiveDetailsByIds(ids);
   }
 
-  resolveAiPlaceIds(ids: string[]): Promise<Record<string, string>> {
-    return this.repository.resolveAiPlaceIds(ids);
-  }
-
   async update(id: string, input: UpdatePlaceRequest, file?: UploadedLodgingImage): Promise<PlaceEntity> {
     if (!file && this.isEmptyUpdate(input)) throw new EmptyPlaceUpdateException();
     const place = await this.findById(id);

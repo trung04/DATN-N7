@@ -23,14 +23,14 @@ def failure_message(status):
 
 
 class GeminiClient:
-    def generate(self,system,message,schema):
+    def generate(self,system,message,schema,*,timeout_seconds=30):
         key,model=env("GEMINI_API_KEY"),env("GEMINI_MODEL")
         if not key or not model or not re.fullmatch(r"[A-Za-z0-9._-]+",model):
             raise HTTPException(503,"use_llm=true cần GEMINI_API_KEY và GEMINI_MODEL hợp lệ")
         payload={"systemInstruction":{"parts":[{"text":system}]},
             "contents":[{"role":"user","parts":[{"text":message}]}],
             "generationConfig":{"temperature":0,"responseMimeType":"application/json","responseJsonSchema":generation_schema(schema.model_json_schema())}}
-        return self._invoke(payload, lambda decoded: parse_structured_response(decoded,schema))
+        return self._invoke(payload, lambda decoded: parse_structured_response(decoded,schema),timeout_seconds=timeout_seconds)
 
     def propose_tool(self,system,message,declarations):
         names=[item['name'] for item in declarations]
@@ -51,13 +51,14 @@ class GeminiClient:
             return call
         return self._invoke(payload,parse)
 
-    def _invoke(self,payload,parse):
+    def _invoke(self,payload,parse,*,timeout_seconds=30):
         key,model=env('GEMINI_API_KEY'),env('GEMINI_MODEL')
         if not key or not model or not re.fullmatch(r'[A-Za-z0-9._-]+',model):
             raise HTTPException(503,'Gemini configuration unavailable')
         request=Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
             data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
-        deadline=time.monotonic()+30
+        if not 0<timeout_seconds<=30:raise ValueError('LLM deadline must be in (0,30] seconds')
+        deadline=time.monotonic()+timeout_seconds
         status=None
         invalid_output=False
         for attempt in range(3):

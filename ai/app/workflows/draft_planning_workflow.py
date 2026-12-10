@@ -7,7 +7,8 @@ from app.database.repositories.trip_draft_repository import TripDraftRepository
 from app.memory.conversation_store import ConversationStore
 from app.core.exceptions import Conflict
 from app.modules.semantic_search.text_utils import folded
-from app.modules.trip_planner.input_gate import check_inputs,validated_followup
+from app.modules.trip_planner.input_gate import (check_inputs,validated_followup,
+    OPTIONAL_CHAT_FIELDS, acknowledge_supplied_fields, planning_defaults_note)
 
 
 class DraftPlanningWorkflow:
@@ -50,6 +51,7 @@ class DraftPlanningWorkflow:
             if automatic or matched:
                 overrides={**(overrides or {}),'duration_focus':[] if automatic else matched,'preferences':context.get('preferences',[])}
         extracted=RequirementExtractor(self.rec.store).extract(extraction_message or body.message,calendar_context,body.use_llm,fields_override=overrides,strict_fields_override=strict_fields_override)
+        acknowledge_supplied_fields(conv, extracted['fields'])
         recovered_edit=False
         if old:
             from app.modules.trip_planner.edit_references import resolve_fields,find_targets
@@ -129,7 +131,9 @@ class DraftPlanningWorkflow:
             all(extracted['fields'].get(key) is not None for key in understanding.ask_fields)
             or conv.get('pending_fields') and set(understanding.ask_fields).isdisjoint(conv['pending_fields'])
             and all(extracted['draft'].get(key) is not None for key in understanding.ask_fields)))
-        if understanding and understanding.clarification_required and not recovered_window and not supplied_answers and not recovered_edit:
+        optional_followup=bool(understanding and understanding.ask_fields and
+            set(understanding.ask_fields)<=OPTIONAL_CHAT_FIELDS)
+        if understanding and understanding.clarification_required and not optional_followup and not recovered_window and not supplied_answers and not recovered_edit:
             conv['draft']=extracted['draft']
             question=check_inputs(body.message,extracted['draft'],conv) if not old or getattr(body,'intent',None)=='trip_planning' else None
             if not question:conv['pending_fields']=understanding.ask_fields
@@ -147,6 +151,10 @@ class DraftPlanningWorkflow:
                 conv['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':clarification}])
                 self.memory.save(body.user_id,conv)
                 return response
+        # The extractor reports the strict engine contract; chat may supply
+        # disclosed defaults after validating destination and duration.
+        extracted['missing_fields']=[k for k in extracted['missing_fields'] if not extracted['draft'].get(k)]
+        extracted['needs_clarification']=bool(extracted['missing_fields'] or extracted.get('unresolved_place_names'))
         if not old:
             # Confirmed requirements survive a routing/provider failure. No plan
             # is created here and no existing itinerary is changed.
@@ -254,7 +262,7 @@ class DraftPlanningWorkflow:
                 count=len(old['result']['days'][day-1]['activities'])
                 edit=DayEdit(user_id=body.user_id,expected_version=old['version'],remove_place_ids=remove,add_place_ids=[candidates[0]['place_id']],target_stops=min(30,count+1-len(remove)))
                 changed=ToolRegistry(self.rec,body.user_id).execute('modify_itinerary',{'draft_id':draft_id,'day':day,'edit':edit.model_dump(mode='json')})
-                response.update(status='preview_updated',message='Đã thêm địa điểm và kiểm tra lại thời gian ngày '+str(day)+'. Chưa lưu thay đổi.',trip=changed['result'])
+                response.update(status='preview_updated',message='Đã thêm địa điểm và kiểm tra lại thời gian ngày '+str(day)+'.',trip=changed['result'])
         elif regenerate:
             if body.expected_version is not None and old['version']!=body.expected_version:raise Conflict('Bản xem trước đã đổi')
             if extracted.get('unresolved_place_names'):
@@ -305,7 +313,7 @@ class DraftPlanningWorkflow:
             data.setdefault('routing_provider','ors');data.setdefault('allow_estimated_routes',False)
             request=TripRequest.model_validate(data)
             preview=ToolRegistry(self.rec,body.user_id).execute('create_itinerary',{'request':request.model_dump(mode='json')});conv['draft_plan_id']=preview['draft_id']
-            response.update(status='preview_created',message=preview['result']['summary']+' Đây là bản xem trước, chưa lưu lịch trình.',trip=preview['result'])
+            response.update(status='preview_created',message=preview['result']['summary'],trip=preview['result'])
         if old and response.get('status')=='preview_updated':
             canonical=self.repo.get(draft_id,body.user_id)
             extracted['draft']={k:v for k,v in canonical['request'].items() if k!='user_id'}
@@ -316,9 +324,11 @@ class DraftPlanningWorkflow:
         if response.get('trip'):
             trip=response['trip']
             if response['status']=='preview_created':
-                response['message']=f"Mình đã xếp {len(trip['days'])} ngày ở {trip['city']}. Bạn xem lịch bên cạnh nhé; đây là bản xem trước, chưa lưu."
+                from app.modules.trip_planner.plan_message import plan_message
+                response['message']=plan_message(trip)
             conv['trip_summary']=[{'day':d['day'],'places':[a['name'][:70] for a in d['activities'][:4]],
                                   'total_places':len(d['activities'])} for d in trip['days'][:14]]
+            response['planning_assumptions']=dict(conv.get('planning_assumptions',{}))
         conv['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':response['message']}])
         self.memory.save(body.user_id,conv)
         return response

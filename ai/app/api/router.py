@@ -73,7 +73,20 @@ def collection_info(request: Request):
 
 @router.post("/api/v1/chat",dependencies=[Depends(authorize)],tags=["Travel assistant"])
 def chat(body: UnifiedChatRequest,request: Request):
-    return ChatWorkflow(request.app.state.recommendation).run(body)
+    import time
+    from app.llm.telemetry import capture
+    started=time.perf_counter()
+    with capture() as events:
+        result=ChatWorkflow(request.app.state.recommendation).run(body)
+    from .chat_contract import complete_chat_envelope
+    result=complete_chat_envelope(result)
+    # Technical timing only: no user text, coordinates, credentials or plan IDs.
+    logger.info('Chat timing status=%s total_ms=%.0f llm_attempts=%s llm_ms=%.0f stages=%s',
+        result.get('status'),(time.perf_counter()-started)*1000,
+        sum(e['kind']=='llm_attempt' for e in events),
+        sum(e.get('latency_ms',0) for e in events if e['kind']=='llm_response'),
+        {e['name']:round(e['latency_ms']) for e in events if e['kind']=='stage'})
+    return result
 
 from app.workflows.planner_v2_workflow import PlannerV2Workflow,PlannerV2Request
 

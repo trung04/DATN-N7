@@ -97,7 +97,9 @@ def present(message, output, confirmed_state=None):
         evidence['requirements']={**context,**evidence.get('requirements',{})}
     payload = json.dumps({'request': message[:2000], 'evidence': evidence}, ensure_ascii=False)
     try:
-        answer = GeminiClient().generate(RESPONSE_SYSTEM, payload, GroundedResponse).answer.strip()
+        # Prose is optional: don't spend another full 30 seconds after the plan
+        # has already been computed when Gemini is overloaded.
+        answer = GeminiClient().generate(RESPONSE_SYSTEM, payload, GroundedResponse,timeout_seconds=8).answer.strip()
         # A prose-only pass must not reinterpret a nonempty tool result as empty.
         if evidence.get('places') and re.search(r'(?:không|chưa)\s+(?:tìm\s+)?(?:thấy|có)\s+(?:địa điểm|kết quả)|no\s+(?:matching\s+)?(?:results|places)',answer,re.I):
             return None

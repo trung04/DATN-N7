@@ -35,8 +35,9 @@ class RecommendationService:
         results = []
         with self.lock:
             for item in places:
-                place = (json.loads(self.store.place(item.place_id)['data'])
-                         if hasattr(self.store, 'save_place_embedding') else item.model_dump(mode="json"))
+                place = (self.store.indexing_place(item) if hasattr(self.store,'indexing_place') else
+                         json.loads(self.store.place(item.place_id)['data']) if hasattr(self.store,'save_place_embedding')
+                         else item.model_dump(mode='json'))
                 place_id = place['place_id']
                 with measure(timings, "PREPROCESS"):
                     text = self._text(place)

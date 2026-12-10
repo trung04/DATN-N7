@@ -29,6 +29,9 @@ class SuggestedActions:
         except NotFound:return {**output,'suggested_actions':[]}
         public=[];private={}
         def add(label,tool,kind='button',args=None,options=None,minimum=1,maximum=1):
+            # The deployed web contract accepts at most four suggestions.
+            # Keep private executable tokens aligned with the visible actions.
+            if len(public)>=4:return
             label=label[:180]
             token=str(uuid.uuid4());choices=[];mapping={}
             for text,value in options or []:
@@ -48,6 +51,7 @@ class SuggestedActions:
                 add('Áp dụng phương án','confirm_pending_change');add('Giữ lịch hiện tại','cancel_pending_change')
                 add('Chi tiết địa điểm','get_place_details','select',options=stops)
             else:
+                # Optional refinement follows a computed draft, never blocks it.
                 add('Chi tiết địa điểm','get_place_details','select',options=stops)
                 if len(stops)>=2:add('So sánh địa điểm','compare_places','compare',options=stops,minimum=2,maximum=5)
                 add('Đổi giờ một ngày','modify_itinerary','window',options=days)
@@ -58,7 +62,7 @@ class SuggestedActions:
                 if history:add('Hoàn tác lần sửa cuối','undo_last_change')
                 else:add('Tối ưu lại lịch','reoptimize_itinerary','select',options=[('Toàn bộ chuyến đi',{})]+days)
         else:
-            pending=conv.get('pending_fields') or [key for key in ('city','start_date','days','preferences','party_size','transport','daily_window') if not conv.get('draft',{}).get(key)]
+            pending=conv.get('pending_fields') or [key for key in ('city','days') if not conv.get('draft',{}).get(key)]
             key=pending[0] if pending else 'continue'
             presets={
                 'city':[('Đà Nẵng',{'city':'Đà Nẵng'}),('Hội An',{'city':'Hội An'})],
@@ -144,7 +148,7 @@ class SuggestedActions:
             conv['draft']={k:v for k,v in updated['request'].items() if k!='user_id'}
             conv['trip_summary']=[{'day':d['day'],'places':[a['name'][:70] for a in d['activities'][:4]],'total_places':len(d['activities'])} for d in updated['result']['days']]
             conv.pop('pending_edit',None);conv.pop('edit_proposal',None)
-            output['message']+=' Đây là bản nháp, chưa lưu chính thức.'
+            output['message']+=' Đây là bản nháp.'
         output['message']=output['message'][:4900]
         from app.guardrails import safe_output
         if not safe_output(output['message']):

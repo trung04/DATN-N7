@@ -5,12 +5,6 @@ export interface RecommendInput {
   query: string;
   preferences: string[];
   personalized: boolean;
-  city?: string;
-  category?: string;
-  placeType?: 'Hotel' | 'Restaurant' | 'Attraction';
-  inferPlaceType?: boolean;
-  excludePlaceIds?: string[];
-  limit?: number;
 }
 
 export interface Recommendation {
@@ -44,16 +38,11 @@ export interface PlanPreview {
   warnings: string[];
   days: Array<{
     date: string;
-    totalDistanceKm?: number | null;
-    totalTravelMinutes?: number | null;
-    returnLeg?: {distanceKm: number | null; travelMinutes: number | null} | null;
     activities: Array<{
       placeId: string;
       start: string;
       end: string;
       notes: string[];
-      distanceKmFromPrevious?: number | null;
-      travelMinutesFromPrevious?: number | null;
     }>;
   }>;
 }
@@ -95,17 +84,11 @@ export interface PlaceSearchPage {
   usedSemanticRanking: boolean;
   reasonsById?: Record<string, string[]>;
   inferredFilters?: Record<string, unknown> | null;
-  warnings?: string[];
-  unsupportedRequirements?: string[];
 }
 
 export type TravelChatIntent = 'recommendation' | 'trip_planning';
 
 export interface ChatInput {
-  chatMode?: 'planner' | 'search' | 'recommendation';
-  actionId?: string;
-  actionValues?: { selectedIds?: string[]; start?: string; end?: string; date?: string };
-  requestId?: string;
   userId: string;
   message: string;
   intent: TravelChatIntent;
@@ -116,20 +99,7 @@ export interface ChatInput {
   anonymous?: boolean;
 }
 
-export interface SuggestedChatAction {
-  id: string;
-  label: string;
-  kind: 'button' | 'select' | 'compare' | 'window' | 'date';
-  options: { id: string; label: string }[];
-  minSelections: number;
-  maxSelections: number;
-  start?: string;
-  end?: string;
-}
-
 interface ChatResultBase {
-  discovery?: {mode: 'search' | 'recommendation'; items: Recommendation[]};
-  suggestedActions?: SuggestedChatAction[];
   conversationId: string;
   intent: TravelChatIntent;
   status: string;
@@ -163,7 +133,6 @@ export interface PlaceReviewsPage {
 }
 
 export interface TravelAiIntegration {
-  recordInteraction?(userId: string, event: { place_id: string; action: 'view' | 'favorite'; active?: boolean; event_id: string; occurred_at: string }): Promise<void>;
   recommend(input: RecommendInput): Promise<Recommendation[]>;
   preview(input: PlanInput): Promise<PlanPreview>;
   importPreview(input: PreviewImportInput): Promise<PlanPreview>;

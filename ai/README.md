@@ -1,6 +1,8 @@
 > Native Gemini tool proposals: [NATIVE_TOOL_CALLING.md](NATIVE_TOOL_CALLING.md). Enable GEMINI_TOOL_CALLING=true.
 
-> Production persistence: see [POSTGRES.md](POSTGRES.md). AI_DATABASE_URL is required; SQLite paths below apply only to legacy/offline tests.
+> **Database hiện tại: PostgreSQL AI-only** (`AI_DATABASE_MODE=standalone`). Migration độc lập và hướng dẫn: [migrations/standalone/README.md](migrations/standalone/README.md), SQL: [001_ai_only.sql](migrations/standalone/001_ai_only.sql). AI không đọc bảng web; SQLite chỉ dùng fixture test. Các mục tích hợp database/backend dùng chung phía dưới là lịch sử của chế độ `backend`, không phải cấu hình hiện tại.
+
+> Timeout vận hành: backend `AI_TIMEOUT_MS=110000`, frontend/proxy 120 giây. BGE cache tối đa 128 embedding text trong RAM mỗi model/process, TTL 5 phút, không lưu raw query hoặc kết quả lịch và không cache lỗi. Bước diễn đạt kết quả Gemini tối đa 8 giây, thất bại giữ kết quả tool đã xác nhận. Log `Chat timing` ghi tổng thời gian, các lần gọi LLM, chọn ứng viên và định tuyến, không ghi nội dung hội thoại/khóa. Đây là giới hạn chờ, không phải cam kết mọi lịch dưới 110 giây; truy xuất toàn catalog vẫn là phần cần tối ưu tiếp.
 
 # AI service in DATN-N7
 
@@ -53,7 +55,17 @@ Chợ đêm chỉ xếp từ 18:00 và phải nằm trong giờ mở cửa có t
 
 Nhà hàng mặc định chỉ nằm trong bữa trưa **11:30–13:30** hoặc bữa tối **18:00–20:00**, tối đa một nhà hàng mỗi bữa. Lịch kết thúc 18:00 không tự thêm ăn tối lúc 16–17h. `meal_windows` thay khung từng bữa; `meal_start_times` đặt giờ bắt đầu chính xác khi khách yêu cầu, ví dụ `{"lunch":"14:00"}`. Giữ khung đi chơi: nếu giờ ăn mới nằm ngoài khung thì hỏi lại. `visit_windows` cụ thể theo địa điểm là yêu cầu ưu tiên của khách. Bữa trưa được phép thay phần nghỉ mặc định 12–13h, còn khoảng nghỉ khách chủ động đặt vẫn là ràng buộc cứng. `meal_slot` trong hoạt động cho biết bữa trưa/tối, `meal_pause_minutes` ghi phần bữa trưa thay khoảng nghỉ để không tính hai lần.
 
-Chat dùng `visit_duration_mode=adaptive`: nếu có nhiều sở thích, hỏi một lần muốn dành nhiều thời gian cho trải nghiệm nào. `duration_focus=["ẩm thực"]` ưu tiên thời gian theo embedding BGE của nhóm đó; `duration_focus=[]` hoặc bỏ qua dùng content similarity hiện có, không dùng rating để chia phút. Giữ nguyên sở thích ban đầu. API cấu trúc mặc định `fixed` để tương thích; gửi `adaptive` để bật.
+Chat dùng `visit_duration_mode=adaptive`: không bắt buộc hỏi ưu tiên trước khi tạo lịch. `duration_focus=["ẩm thực"]` ưu tiên thời gian theo embedding BGE của nhóm đó; `duration_focus=[]` hoặc bỏ qua dùng content similarity hiện có, không dùng rating để chia phút. Giữ nguyên sở thích ban đầu. API cấu trúc mặc định `fixed` để tương thích; gửi `adaptive` để bật.
+
+### Tạo bản nháp nhanh với hai thông tin
+
+Trong luồng chat, chỉ **`city` và `days` (1–14)** là thông tin bắt buộc. Ví dụ: “Lập lịch Đà Nẵng 2 ngày”. Ngày khởi hành, số người, phương tiện, khung giờ, sở thích và ưu tiên thời gian là thông tin bổ sung sau khi có bản nháp, không chặn bước tạo đầu tiên.
+
+AI-service giữ nguyên thông tin khách đã cung cấp. Nếu thiếu, backend lập lịch của AI-service dùng các giả định: 1 người, ô tô, 09:00–18:00, không có sở thích cá nhân và tự phân bổ thời lượng. Vì thuật toán cần ngày để kiểm tra giờ mở cửa, khi chưa có ngày đi sẽ tạm dùng **ngày mai theo múi giờ Việt Nam**; đây không phải ngày được khách xác nhận. Phản hồi luôn ghi rõ giả định này và trả thêm `planning_assumptions`, lưu cùng conversation. Khách bổ sung ngày/giờ/sở thích sẽ tính lại bản nháp theo luồng hiện có; trường được bổ sung bị loại khỏi danh sách giả định. Không sửa lịch đã lưu tự động.
+
+Sau khi có bản nháp, `suggested_actions` có lựa chọn bổ sung ngày đi và sở thích khi đang dùng mặc định. Không gọi thêm Gemini chỉ để hỏi các trường tùy chọn. Ngày nhập dở, giá trị không hợp lệ, yêu cầu mâu thuẫn và mục tiêu sửa mơ hồ vẫn được làm rõ; không ghi đè bằng mặc định để bỏ qua lỗi. API nhận `TripRequest` trực tiếp vẫn cần ngày đầy đủ như trước; thay đổi này thuộc tầng hội thoại, không nới schema thuật toán.
+
+Kiểm tra tập trung: `python -m unittest tests.test_minimal_planner_chat tests.test_planner_input_gate -q` từ thư mục `ai/`. Test dùng dữ liệu và định tuyến giả lập, không tiêu tốn quota Gemini.
 
 Các mục 60 phút hoặc thiếu thời lượng được coi là mốc tham khảo và điều chỉnh 45–90 phút theo độ phù hợp. Sau khi chọn tuyến, phân bổ thời gian còn khả thi theo trọng số, bước 5 phút, trần thông thường 120 phút/nhà hàng và 180 phút/điểm tham quan. Thời lượng catalog dài hơn 180 phút giữ nguyên; `duration_overrides` của khách luôn cố định. Mỗi bước kiểm tra lại di chuyển, nghỉ, giờ mở cửa, khung giờ và ngân sách hoạt động. Không đảm bảo kết thúc đúng giờ cuối nếu hết phương án khả thi.
 
@@ -796,7 +808,7 @@ Chưa có ngày bắt đầu → status needs_clarification, trả conversation_
 }
 ```
 
-Khi đủ city/start_date/days, API tạo lịch và trả status created. Context nhận các trường TripRequest, không dùng để ép user_id khác. Sau đó có thể yêu cầu “Ngày 2 bỏ TÊN ĐỊA ĐIỂM đi, thay bằng quán cà phê”; cần nhận diện được duy nhất địa điểm của ngày. Mơ hồ sẽ hỏi lại, không tự xóa một điểm bất kỳ. Có thể gửi trip_id và expected_version để chỉnh lịch đã lưu; hội thoại giữ liên kết với lịch cho các lượt tiếp theo.
+Trong chat, khi đủ city/days hợp lệ, API có thể tạo bản nháp với các giả định đã công bố cho trường tùy chọn còn thiếu (xem “Tạo bản nháp nhanh với hai thông tin”). Context nhận các trường TripRequest, không dùng để ép user_id khác. Sau đó có thể yêu cầu “Ngày 2 bỏ TÊN ĐỊA ĐIỂM đi, thay bằng quán cà phê”; cần nhận diện được duy nhất địa điểm của ngày. Mơ hồ sẽ hỏi lại, không tự xóa một điểm bất kỳ. Có thể gửi trip_id và expected_version để chỉnh lịch đã lưu; hội thoại giữ liên kết với lịch cho các lượt tiếp theo.
 
 Fallback parser nhận city phổ biến hoặc trong catalog, số ngày/người, ngày ISO hoặc dd/mm/yyyy, một số sở thích/phương tiện, số điểm/ngày và mẫu bỏ/thay cơ bản. Không hỗ trợ mọi diễn đạt, không tự đoán “thứ sáu tuần tới”, không tự đặt giới hạn cho “không đi xa”. Gửi giới hạn số qua context/backend khi cần. Không chuyển phủ định tự do thành ràng buộc cứng; cần excluded_place_ids. Raw query yêu cầu ban đầu được giữ để retrieval không chỉ phụ thuộc danh sách sở thích nhận diện.
 

@@ -112,6 +112,8 @@ class ChatWorkflow:
             from app.agents.response_agent import present
             state=(conversation or {}).get('draft',{})
             answer=present(body.message,output,state) or answer
+        if output.get('trip') and conversation:
+            output['planning_assumptions']=dict(conversation.get('planning_assumptions',{}))
         from app.guardrails import safe_output
         if answer and not safe_output(answer):
             answer='Mình chưa thể trình bày kết quả này an toàn. Bạn thử diễn đạt lại yêu cầu nhé.'
@@ -283,9 +285,16 @@ class ChatWorkflow:
             # details not recognized by the offline seed parser without guessing.
             seed=RequirementExtractor(self.rec.store).extract(body.message,{},False)['draft']
             fresh['draft']={k:v for k,v in seed.items() if v not in (None,[],{})}
-            labels={'city':'điểm đến','start_date':'ngày khởi hành','days':'số ngày đi',
-                    'preferences':'trải nghiệm bạn thích','party_size':'số người','transport':'phương tiện','daily_window':'khung giờ tham quan'}
+            labels={'city':'điểm đến','days':'số ngày đi'}
             missing=[label for key,label in labels.items() if not fresh['draft'].get(key)]
+            if not missing:
+                memory.save(body.user_id,fresh)
+                clone=body.model_copy(update={'conversation_id':fresh['conversation_id'],'draft_id':None,
+                    'trip_id':None,'expected_version':None,'intent':'trip_planning','context':{}})
+                if body.preview_only:
+                    from app.workflows.draft_planning_workflow import DraftPlanningWorkflow
+                    return {'intent':'trip_planning',**DraftPlanningWorkflow(self.rec).chat(clone)}
+                return {'intent':'trip_planning',**TripPlannerAgent(self.rec).run(clone)}
             answer=('Mình bắt đầu chuyến đi mới nhé. Bạn cho mình biết thêm '+' và '.join(missing[:2])+' nhé?'
                     if missing else 'Mình đã ghi nhận yêu cầu cho chuyến đi mới, tách biệt với lịch trước đó.')
             fresh['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':answer}])

@@ -1,0 +1,6 @@
+# Web and AI now use different PostgreSQL databases on the same server.
+# Append this override when starting the backend; no backend source edits needed.
+services:
+  backend:
+    environment:
+      DATABASE_NAME: ${WEB_DATABASE_NAME:-tourism_web_db}

@@ -11,5 +11,10 @@ def create_store(test_path=None):
         return Store(test_path)
     if not dsn:
         raise RuntimeError('AI_DATABASE_URL is required; production does not fall back to SQLite')
+    mode=os.environ.get('AI_DATABASE_MODE','backend')
+    if mode=='standalone':
+        from .standalone_postgres import StandalonePostgresStore
+        return StandalonePostgresStore(dsn)
+    if mode!='backend':raise ValueError('AI_DATABASE_MODE must be backend or standalone')
     from .postgres import PostgresStore
     return PostgresStore(dsn)

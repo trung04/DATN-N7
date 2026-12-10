@@ -11,7 +11,8 @@ export type SettlementBatchWithItems = SettlementBatchEntity & {
 };
 
 export interface SettlementBatchData {
-  createdBy: string;
+  createdBy: string | null;
+  automatic?: boolean;
   hotelId: string;
   hotelNameSnapshot: string;
   ownerUserId: string;
@@ -28,6 +29,11 @@ export interface SettlementBatchData {
   bankAccountNumberSnapshot: string;
   bankAccountHolderSnapshot: string;
 }
+
+export type SettlementBankSnapshot = Pick<SettlementBatchData,
+  'bankNameSnapshot' | 'bankAccountNumberSnapshot' | 'bankAccountHolderSnapshot' | 'payoutBankBin'>;
+
+export type AutomaticPayoutJob = { id: string; requestId: string };
 
 export type SettlementItemData = Pick<
   SettlementItemEntity,
@@ -55,11 +61,13 @@ export interface SettlementTransition {
   payoutBankBin?: string;
   failureReason?: string;
   eventNote?: string;
+  bankSnapshot?: SettlementBankSnapshot;
   actorUserId: string | null;
 }
 
 export interface SettlementRepository {
   countLivePayments(bookingIds: string[]): Promise<number>;
+  findEligibleHotelIds(periodStart: string, periodEnd: string): Promise<string[]>;
   findEligibleBookings(
     hotelId: string,
     periodStart: string,
@@ -75,7 +83,9 @@ export interface SettlementRepository {
     ownerUserId?: string;
   }): Promise<SettlementBatchWithItems[]>;
   findById(id: string): Promise<SettlementBatchWithItems | null>;
+  findByHotelPeriod(hotelId: string, periodStart: string, periodEnd: string): Promise<SettlementBatchWithItems | null>;
   findDuePayosPayoutIds(checkBefore: Date, limit: number): Promise<string[]>;
+  findDueAutomaticPayouts(checkBefore: Date, limit: number): Promise<AutomaticPayoutJob[]>;
   claimPayosPayoutCheck(id: string, requestId: string, submit: boolean, checkBefore: Date): Promise<boolean>;
   transition(input: SettlementTransition): Promise<SettlementBatchWithItems | null>;
 }

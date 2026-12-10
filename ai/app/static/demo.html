@@ -18,7 +18,7 @@
 </div>
 <a href="/evaluation" style="display:inline-block;margin-top:16px;padding:10px 16px;border:1px solid #b9d1be;border-radius:10px;background:#e9f2e7;font-weight:600">↗ Gán nhãn & đánh giá tìm kiếm</a><nav aria-label="Chức năng">
 <button data-tab="images" aria-selected="true">Ảnh CLIP</button><button data-tab="places" aria-selected="false">Tìm địa điểm</button><button data-tab="recommend" aria-selected="false">Recommendation</button><button data-tab="chat" aria-selected="false">Chat & lịch trình</button>
-</nav>
+<a href="/planner-evaluation">LLM &amp; Planner ?</a></nav>
 
 <section id="images" class="box">
 <h2>Upload ảnh và tìm ảnh tương tự</h2>
@@ -41,7 +41,7 @@
 </section>
 
 <section id="recommend" class="box" hidden><h2>Địa điểm hợp gu, chất lượng đáng tin</h2>
-<form id="recForm"><label for="recMode">Phương án gợi ý</label><select id="recMode"><option value="content_rating">Content-based + Bayesian Rating</option><option value="personalized_mmr">Hành vi cá nhân + Rating + MMR</option></select><div class="row"><div><label for="recAlpha">Tỷ trọng sở thích khai báo alpha</label><input id="recAlpha" type="number" min="0" max="1" step="0.1" value="0.5"></div><div><label for="recLambda">MMR lambda (cao: ưu tiên phù hợp)</label><input id="recLambda" type="number" min="0" max="1" step="0.1" value="0.7"></div></div><div class="row"><div><label for="recCity">Thành phố</label><input id="recCity" placeholder="Đà Nẵng"></div><div><label for="recType">Loại địa điểm</label><select id="recType"><option value="">Tất cả</option><option>Attraction</option><option>Restaurant</option><option>Hotel</option></select></div></div>
+<form id="recForm"><label for="recMode">Phương án gợi ý</label><select id="recMode"><option value="content_rating">Content-based + Bayesian Rating</option><option value="personalized_mmr">Hành vi cá nhân + Rating + MMR</option></select><div class="row"><div><label for="recAlpha">Tỷ trọng sở thích khai báo alpha</label><input id="recAlpha" type="number" min="0" max="1" step="0.1" value="0.5"></div><div><label for="recLambda">MMR lambda (cao: ưu tiên phù hợp)</label><input id="recLambda" type="number" min="0" max="1" step="0.05" value="0.85"></div></div><div class="row"><div><label for="recCity">Thành phố</label><input id="recCity" placeholder="Đà Nẵng"></div><div><label for="recType">Loại địa điểm</label><select id="recType"><option value="">Tất cả</option><option>Attraction</option><option>Restaurant</option><option>Hotel</option></select></div></div>
 <label for="recPreferences">Sở thích, ngăn cách bằng dấu phẩy</label><input id="recPreferences" placeholder="biển, thiên nhiên, cà phê"><label for="recQuery">Bạn đang muốn trải nghiệm điều gì? (tùy chọn)</label><input id="recQuery" placeholder="Muốn tìm nơi yên tĩnh"><button class="primary" type="submit">Tìm gợi ý phù hợp</button></form>
 <p class="muted">Mặc định kết hợp độ phù hợp nội dung (75%) và chất lượng đánh giá (25%). Chế độ hành vi vẫn dùng lịch sử khi bạn để trống sở thích và nhu cầu.</p>
 <div id="recStatus" class="status" role="status" aria-live="polite"></div><div id="recResult"></div><details><summary>JSON phản hồi</summary><pre id="recJson"></pre></details>
@@ -77,8 +77,37 @@ async function run(section,work){
 }
 function json(id,data){$(id).textContent=JSON.stringify(data,null,2);}
 function notices(target,data){const items=[...(data.warnings||[]),...(data.unsupported_requirements||[])];if(items.length){const box=node('div',undefined,'warnings');items.forEach(w=>box.append(node('p',w)));target.append(box);}}
-function picture(target,url){if(!url)return;try{const u=new URL(url,location.href);if(!['http:','https:'].includes(u.protocol))return;const img=node('img');img.src=u.href;img.alt='Ảnh địa điểm';img.loading='lazy';img.referrerPolicy='no-referrer';img.onerror=()=>img.remove();target.append(img);}catch{}}
-function cards(target,items){for(const p of items){const card=node('div',undefined,'card');card.append(node('strong',p.name||p.image_id||p.place_id));picture(card,p.image_url);card.append(node('p','ID: '+p.place_id+(p.city?' · '+p.city:'')+(p.score!==undefined?' · Điểm: '+Number(p.score).toFixed(4):'')));if(p.reasons)card.append(node('p',p.reasons.join('; '),'muted'));target.append(card);}}
+function photoCandidates(source){
+  const place=source&&typeof source==='object'&&!Array.isArray(source)?source:null;
+  const urls=place?[place.image_url,...(place.image_urls||[])]:Array.isArray(source)?source:[source];
+  const result=[];
+  for(const raw of urls){try{
+    if(typeof raw!=='string'||!raw.trim())continue;
+    const u=new URL(raw,location.href);if(!['http:','https:'].includes(u.protocol))continue;
+    const large=new URL(u.href);
+    if(large.hostname==='streetviewpixels-pa.googleapis.com'&&large.pathname==='/v1/thumbnail'){
+      large.searchParams.set('w','1200');large.searchParams.set('h','800');
+    }else if(/(^|\.)googleusercontent\.com$/.test(large.hostname)){
+      large.pathname=large.pathname.replace(/=(?:w\d+|s\d+)[^/]*$/,'=w1200-h800-k-no');
+    }
+    result.push(large.href);if(large.href!==u.href)result.push(u.href);
+  }catch{}}
+  return [...new Set(result)].slice(0,16);
+}
+function picture(target,source){
+  const place=source&&typeof source==='object'&&!Array.isArray(source)?source:{};
+  const fallback=node('div',undefined,'place-photo-empty');
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 80 64');svg.setAttribute('aria-hidden','true');
+  for(const [tag,attrs] of [['rect',{x:8,y:6,width:64,height:48,rx:8}],['circle',{cx:28,cy:23,r:6}],['path',{d:'m12 48 18-18 13 13 10-10 15 15'}]]){const part=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [key,value] of Object.entries(attrs))part.setAttribute(key,value);svg.append(part);}fallback.append(svg);
+  fallback.append(node('strong','Đang cập nhật ảnh'),node('span',place.city||'Chưa có ảnh địa điểm phù hợp'));target.append(fallback);
+  const candidates=photoCandidates(source);let index=0;
+  const img=node('img');img.alt=place.name?'Ảnh '+place.name:'Ảnh địa điểm';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';img.style.opacity='0';
+  const next=()=>{img.style.opacity='0';fallback.hidden=false;if(index<candidates.length)img.src=candidates[index++];else img.remove();};
+  img.onerror=next;
+  img.onload=()=>{if(img.naturalWidth<400||img.naturalHeight<220){next();return;}img.style.opacity='1';fallback.hidden=true;};
+  if(candidates.length){target.append(img);next();}
+}
+function cards(target,items){for(const p of items){const card=node('div',undefined,'card');card.append(node('strong',p.name||p.image_id||p.place_id));picture(card,p);card.append(node('p','ID: '+p.place_id+(p.city?' · '+p.city:'')+(p.score!==undefined?' · Điểm: '+Number(p.score).toFixed(4):'')));if(p.reasons)card.append(node('p',p.reasons.join('; '),'muted'));target.append(card);}}
 document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(b=>{b.setAttribute('aria-selected',String(b===button));$(b.dataset.tab).hidden=b!==button;});});
 $('health').onclick=async()=>{try{const d=await api('/health',undefined,'GET');status('globalStatus','Dịch vụ: '+d.status+' · Model văn bản: '+d.model);}catch(e){status('globalStatus',e.message,true);}};
 $('catalog').onclick=async()=>{try{const d=await api('/api/v1/places?limit=1',undefined,'GET');status('globalStatus','Catalog có '+d.total+' địa điểm. '+(d.total?'Có thể thử tìm kiếm và lập lịch.':'Cần nạp địa điểm qua API /places/batch hoặc script index_places.py trước khi thử search/recommendation/planner.'));}catch(e){status('globalStatus',e.message,true);}};

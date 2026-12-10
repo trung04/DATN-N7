@@ -83,23 +83,6 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
     return this.repository.findOneBy({ externalProviderId });
   }
 
-  async resolveAiPlaceIds(ids: string[]): Promise<Record<string, string>> {
-    if (!ids.length) return {};
-    const rows = await this.repository.query(
-      `SELECT id, provider_place_id FROM places
-       WHERE deleted_at IS NULL AND status = 'ACTIVE'
-       AND (id::text = ANY($1::text[]) OR
-         (source_provider = 'AI_CATALOG' AND provider_place_id = ANY($1::text[])))`,
-      [[...new Set(ids)].slice(0, 100)],
-    ) as Array<{ id: string; provider_place_id: string | null }>;
-    const result: Record<string, string> = {};
-    for (const row of rows) {
-      if (ids.includes(row.id)) result[row.id] = row.id;
-      if (row.provider_place_id && ids.includes(row.provider_place_id)) result[row.provider_place_id] = row.id;
-    }
-    return result;
-  }
-
   async findPage(options: FindPlacesOptions): Promise<PlacePage> {
     const query = this.repository.createQueryBuilder('place');
 
@@ -112,19 +95,7 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
     if (options.city) {
       query.andWhere('place.city = :city', { city: options.city });
     }
-    if (options.categoryCode && ['HOTEL', 'RESTAURANT', 'ATTRACTION'].includes(options.categoryCode)) {
-      query.andWhere(`(SELECT CASE
-        WHEN bool_or(lower(category.name) ~ :hotelPattern) THEN 'HOTEL'
-        WHEN bool_or(lower(category.name) ~ :restaurantPattern) THEN 'RESTAURANT'
-        ELSE 'ATTRACTION' END
-        FROM place_category_mappings mapping JOIN place_categories category
-          ON category.id=mapping.place_category_id AND category.deleted_at IS NULL
-        WHERE mapping.place_id=place.id AND mapping.deleted_at IS NULL) = :groupCode`, {
-        groupCode: options.categoryCode,
-        hotelPattern: '(hotel|resort|villa|motel|homestay|khách sạn)',
-        restaurantPattern: '(restaurant|cafe|café|nhà hàng|ăn uống|quán ăn|quán cà phê)',
-      });
-    } else if (options.categoryCode) {
+    if (options.categoryCode) {
       query.andWhere(
         `EXISTS (
           SELECT 1

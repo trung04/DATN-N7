@@ -8,6 +8,17 @@ from app.core.config import env
 
 
 def saved_trip_call(action,user_id,parameters):
+    if env('AI_DATABASE_MODE')=='standalone':
+        from app.database.factory import create_store
+        from app.database.repositories.demo_trip_repository import DemoTripRepository
+        from app.database.repositories.trip_draft_repository import TripDraftRepository
+        store=create_store();repo=DemoTripRepository(store)
+        if action=='details':return repo.get(parameters['itineraryId'],user_id)
+        if action=='save':
+            draft=TripDraftRepository(store).get(parameters['draftId'],user_id)
+            return repo.save(user_id,parameters['draftId'],draft['version'],parameters['name'],
+                parameters.get('itineraryId'),parameters.get('expectedVersion'))
+        raise ValueError('Unsupported standalone trip operation')
     base=env('TRIP_BACKEND_URL','').rstrip('/')
     parsed=urlsplit(base)
     if parsed.scheme not in ('http','https') or not parsed.netloc or parsed.username or parsed.password:

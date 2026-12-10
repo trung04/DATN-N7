@@ -13,7 +13,8 @@ def ranking_metrics(ids, judgments, k, relevant_grade=2):
               for rank, pid in enumerate(top, 1))
     ideal = sum((2 ** grade - 1) / math.log2(rank + 1)
                 for rank, grade in enumerate(sorted(judgments.values(), reverse=True)[:k], 1))
-    return {'recall': recall, 'mrr': rr, 'ndcg': dcg / ideal if ideal else None,
+    return {'precision': len(set(top) & relevant) / k,
+            'recall': recall, 'mrr': rr, 'ndcg': dcg / ideal if ideal else None,
             'judged_coverage': sum(pid in judgments for pid in top) / len(top) if top else None,
             'relevant_total': len(relevant), 'returned': len(top)}
 

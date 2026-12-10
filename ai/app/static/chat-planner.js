@@ -1,21 +1,25 @@
 'use strict';
 let plannerTrip=null,plannerDay=1,plannerBusy=false,plannerUser=null;
 let plannerSaved=null,plannerName='';
+let plannerRequest=null;
 function plannerMessage(role,text){
  const row=node('div',undefined,'planner-message '+role),avatar=node('span',role==='user'?'B':'✳','planner-avatar'),body=node('div',undefined,'planner-message-body');
- body.append(node('small',role==='user'?'Bạn':'Trợ lý hành trình'),node('div',text,'planner-message-text'));row.append(avatar,body);$('chatHistory').append(row);$('chatHistory').scrollTop=$('chatHistory').scrollHeight;return body;
+ const content=node('div',undefined,'planner-message-text');
+ if(role==='assistant')for(const part of text.split(/(\*\*Ngày \d+\*\*)/g))content.append(/^\*\*Ngày \d+\*\*$/.test(part)?node('strong',part.slice(2,-2)):document.createTextNode(part));
+ else content.textContent=text;
+ body.append(node('small',role==='user'?'Bạn':'Trợ lý hành trình'),content);row.append(avatar,body);$('chatHistory').append(row);$('chatHistory').scrollTop=$('chatHistory').scrollHeight;return body;
 }
 function plannerWelcome(){
- $('chatHistory').replaceChildren();plannerMessage('assistant','Chào bạn! Hãy cho mình biết điểm đến, ngày khởi hành, số ngày, sở thích, số người, phương tiện và khung giờ đi chơi mỗi ngày. Mình sẽ hỏi phần còn thiếu, tóm tắt ràng buộc để bạn xác nhận rồi mới tạo lịch.');
+ $('chatHistory').replaceChildren();plannerMessage('assistant','Bạn muốn đi đâu và đi mấy ngày? Mình sẽ hỏi thêm phần còn thiếu rồi xếp lịch cho bạn.');
  const suggestions=node('div',undefined,'planner-suggestions');
- for(const text of ['Lập lịch Đà Nẵng 3 ngày, thích biển và ẩm thực','Tìm địa điểm thiên nhiên yên tĩnh ở Hội An']){
+ for(const text of ['Lập lịch Đà Nẵng 3 ngày, thích biển và ẩm thực','Lập lịch Hội An 2 ngày, ưu tiên nghỉ ngơi nhẹ nhàng']){
   const button=node('button',text);button.type='button';button.onclick=()=>{$('chatMessage').value=text;$('chatMessage').focus();};suggestions.append(button);
  }$('chatHistory').append(suggestions);
 }
 function plannerEmpty(){
  const out=$('itineraryContent');out.replaceChildren();const empty=node('div',undefined,'planner-empty');
  empty.append(node('div','✳','planner-empty-icon'),node('small','CHUYẾN ĐI CỦA BẠN'),node('h2','Một hành trình mới\nđang chờ bạn'),node('p','Trò chuyện với trợ lý để tạo lịch trình. Các ngày, điểm đến và thời gian di chuyển sẽ xuất hiện tại đây.'));
- const steps=node('div',undefined,'planner-empty-steps');for(const text of ['01 · Cung cấp yêu cầu chuyến đi','02 · Kiểm tra và xác nhận ràng buộc','03 · Nhận và chỉnh lịch bằng chat'])steps.append(node('span',text));empty.append(steps);out.append(empty);
+ const steps=node('div',undefined,'planner-empty-steps');for(const text of ['01 · Kể về chuyến đi','02 · Bổ sung thông tin còn thiếu','03 · Nhận và chỉnh lịch bằng chat'])steps.append(node('span',text));empty.append(steps);out.append(empty);
 }
 const plannerTime=value=>value?value.slice(11,16):'—';
 function plannerDate(value){try{return new Intl.DateTimeFormat('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'}).format(new Date(value.slice(0,10)+'T12:00:00Z'));}catch{return value;}}
@@ -57,7 +61,7 @@ function renderPlannerTrip(){
  if(trip.warnings?.length){const warnings=node('details',undefined,'planner-warnings');warnings.append(node('summary','Lưu ý chuyến đi ('+trip.warnings.length+')'));for(const warning of trip.warnings)warnings.append(node('p',warning));out.append(warnings);}
  out.append(node('p','Bạn muốn thay đổi? Nhắn “Ngày '+day.day+' bỏ [tên địa điểm], thay bằng [mong muốn]”.','planner-edit-hint'));
 }
-function resetPlanner(){conversationId=null;lastTrip=null;plannerTrip=null;plannerDay=1;plannerUser=null;plannerSaved=null;plannerName='';$('chatMessage').value='';$('chatStatus').textContent='';$('demoSavedTrips').replaceChildren();plannerWelcome();plannerEmpty();}
+function resetPlanner(){conversationId=null;lastTrip=null;plannerTrip=null;plannerDay=1;plannerUser=null;plannerSaved=null;plannerName='';plannerRequest=null;$('chatMessage').value='';$('chatStatus').textContent='';$('demoSavedTrips').replaceChildren();plannerWelcome();plannerEmpty();}
 async function plannerAction(work){if(plannerBusy)return;plannerBusy=true;$('sendPlannerChat').disabled=true;$('resetChat').disabled=true;$('userId').disabled=true;$('chatStatus').textContent='Đang xử lý…';try{await work();}catch(e){$('chatStatus').textContent=e.message;plannerMessage('assistant','Chưa thực hiện được: '+e.message+'. Lịch hiện tại vẫn được giữ.');}finally{plannerBusy=false;$('sendPlannerChat').disabled=false;$('resetChat').disabled=false;$('userId').disabled=false;}}
 async function savePlannerDemo(){if(!plannerTrip?.draft_id)return;return plannerAction(async()=>{
  const saved=await api('/api/v1/demo/trips',{user_id:user(),draft_id:plannerTrip.draft_id,expected_draft_version:plannerTrip.version,name:($('plannerTripName').value||'').trim(),...(plannerSaved?{trip_id:plannerSaved.id,expected_version:plannerSaved.version}:{})});
@@ -80,17 +84,20 @@ $('chatForm').onsubmit=async event=>{
  plannerMessage('user',message);$('chatMessage').value='';$('chatStatus').textContent='Trợ lý đang xử lý yêu cầu… Có thể mất khoảng 30 giây.';
  const pending=plannerMessage('assistant','Đang suy nghĩ…');pending.classList.add('planner-thinking');
  try{
-  const body={user_id:uid,message,use_llm:$('useLlm').checked,preview_only:true,context:{routing_provider:'ors',allow_estimated_routes:false}};if(conversationId)body.conversation_id=conversationId;
+  if(!plannerRequest||plannerRequest.message!==message||plannerRequest.user!==uid||plannerRequest.conversation!==conversationId)plannerRequest={message,user:uid,conversation:conversationId,id:crypto.randomUUID()};
+  const body={user_id:uid,message,request_id:plannerRequest.id,use_llm:$('useLlm').checked,preview_only:true,context:{routing_provider:'ors',allow_estimated_routes:false}};if(conversationId)body.conversation_id=conversationId;
   if(plannerTrip){body.draft_id=plannerTrip.draft_id;body.expected_version=plannerTrip.version;}
   const d=await api('/api/v1/chat',body);conversationId=d.conversation_id||conversationId;
+  if(d.status!=='temporarily_unavailable')plannerRequest=null;
+  if(d.status==='new_trip'){plannerTrip=null;plannerSaved=null;lastTrip=null;plannerEmpty();}
+  if(d.saved_trip){plannerSaved=d.saved_trip;plannerName=d.saved_trip.name;if(plannerTrip)renderPlannerTrip();}
+  if(d.status==='temporarily_unavailable')$('chatMessage').value=message;
   pending.parentElement?.remove();
   let answer=d.message||d.result?.answer;
-  if(!answer&&d.result?.results)answer='Mình tìm thấy '+d.result.results.length+' địa điểm phù hợp. Bạn có thể xem chi tiết bên dưới hoặc yêu cầu lập lịch trình.';
   const bubble=plannerMessage('assistant',answer||'Mình đã xử lý yêu cầu của bạn.');
-  if(d.result?.results)for(const p of d.result.results){const button=node('button',p.name,'planner-result-link');button.type='button';button.dataset.placeDetail=p.place_id;bubble.append(button);}
   if(d.trip){plannerTrip=d.trip;lastTrip=d.trip;plannerDay=plannerTrip.days.some(x=>x.day===plannerDay)?plannerDay:1;renderPlannerTrip();}
   $('chatStatus').textContent=d.status==='needs_clarification'?'Bạn trả lời ngay trong ô chat để tiếp tục.':d.trip?'Đã cập nhật bản xem trước. Bấm Lưu lịch demo khi bạn đồng ý.':'';
- }catch(e){pending.parentElement?.remove();plannerMessage('assistant','Chưa xử lý được yêu cầu: '+e.message);$('chatMessage').value=message;$('chatStatus').textContent='Bạn có thể sửa tin nhắn và gửi lại. Lịch trình hiện tại vẫn được giữ.';}
+ }catch(e){pending.parentElement?.remove();plannerMessage('assistant','Mình chưa xử lý được lúc này. Bạn thử gửi lại sau một chút nhé.');$('chatMessage').value=message;$('chatStatus').textContent='Lịch trình hiện tại vẫn được giữ.';}
  finally{plannerBusy=false;$('sendPlannerChat').disabled=false;$('resetChat').disabled=false;$('useLlm').disabled=false;$('userId').disabled=false;$('chatMessage').focus();}
 };
 resetPlanner();

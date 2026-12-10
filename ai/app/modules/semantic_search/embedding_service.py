@@ -24,6 +24,8 @@ class EmbeddingService:
         self.dimensions = dimension_getter()
         self.batch_size = int(env("BATCH_SIZE", 16))
         self.max_text_length = int(env("MAX_TEXT_LENGTH", 8000))
+        from app.core.embedding_cache import EmbeddingCache
+        self.text_cache=EmbeddingCache()
         
         logger.info("Model loaded; embedding dimensions=%s",self.dimensions)
      
@@ -37,9 +39,9 @@ class EmbeddingService:
     
     def embed_text(self, text: str) -> list[float]:
         text = self._validate_text(text=text)
-        embedding = self.model.encode(text,  normalize_embeddings=True ,convert_to_numpy=True)
-        # chuẩn hóa độ dài của embedding về 1 và trả về dưới dạng list thay vì tensor 
-        return embedding.tolist()
+        def compute():
+            return self.model.encode(text,normalize_embeddings=True,convert_to_numpy=True,show_progress_bar=False).tolist()
+        return self.text_cache.get_or_compute(text,compute)
     
     def embed_batch(self, texts: list[str]) -> list[list[float]]:
         

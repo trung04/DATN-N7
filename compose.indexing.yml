@@ -1,0 +1,29 @@
+# Add to the existing compose files; does not replace backend or AI configuration.
+services:
+  indexing-publisher:
+    build:
+      context: .
+      dockerfile: docker/indexing/Dockerfile
+    image: datn-n7-indexing:local
+    command: [publisher]
+    restart: unless-stopped
+    environment: &indexing-env
+      INDEXING_DATABASE_URL: ${INDEXING_DATABASE_URL:-${AI_DATABASE_URL:?Set AI_DATABASE_URL}}
+      AI_DATABASE_MODE: ${AI_DATABASE_MODE:-standalone}
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL}
+      AI_SERVICE_API_KEY: ${AI_SERVICE_API_KEY:?Set AI_SERVICE_API_KEY}
+      INDEXING_AI_URL: http://ai:9000
+      INDEXING_QUEUE_PREFIX: ${INDEXING_QUEUE_PREFIX:-place.indexing.v1}
+      INDEXING_RETRY_MS: ${INDEXING_RETRY_MS:-10000}
+      INDEXING_MAX_ATTEMPTS: ${INDEXING_MAX_ATTEMPTS:-5}
+      INDEXING_API_TIMEOUT: ${INDEXING_API_TIMEOUT:-120}
+    networks: [internal]
+  indexing-worker:
+    build:
+      context: .
+      dockerfile: docker/indexing/Dockerfile
+    image: datn-n7-indexing:local
+    command: [worker]
+    restart: unless-stopped
+    environment: *indexing-env
+    networks: [internal]

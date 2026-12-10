@@ -34,6 +34,9 @@ export class SettlementBatchEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
+  @Column({ type: 'boolean', default: false })
+  automatic: boolean;
+
   @Column({ name: 'hotel_id', type: 'uuid' })
   hotelId: string;
 

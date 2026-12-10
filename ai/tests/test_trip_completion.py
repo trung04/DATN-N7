@@ -108,13 +108,13 @@ class PreviewAPITests(unittest.TestCase):
             n=len(points)
             return {'source':'ors','estimated':False,'warnings':[], 'minutes':[[0 if i==j else 5 for j in range(n)] for i in range(n)],
                     'kilometers':[[0 if i==j else 1 for j in range(n)] for i in range(n)]}
-        body={'user_id':'u','preview_only':True,'intent':'trip_planning','message':'Lập lịch Đà Nẵng 1 ngày',
+        body={'user_id':'u','preview_only':True,'intent':'trip_planning','message':'Lập lịch Đà Nẵng',
               'context':{'required_place_ids':['a','b'],'stops_per_day':2,'preferences':['biển'],
                          'party_size':2,'transport':'driving','daily_window':{'start':'09:00','end':'18:00'}}}
         first=self.client.post('/api/v1/chat',json=body)
         self.assertEqual(first.status_code,200,first.text);self.assertEqual(first.json()['status'],'needs_clarification')
         with patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=routing):
-            second=self.client.post('/api/v1/chat',json={**body,'conversation_id':first.json()['conversation_id'],'message':'Ngày đi là 2026-12-10'})
+            second=self.client.post('/api/v1/chat',json={**body,'conversation_id':first.json()['conversation_id'],'message':'Đi 1 ngày, ngày đi là 2026-12-10'})
             self.assertEqual(second.status_code,200,second.text)
             self.assertEqual(second.json()['status'],'preview_created');trip=second.json()['trip']
             edited=self.client.post('/api/v1/chat',json={'user_id':'u','preview_only':True,'intent':'replanning',

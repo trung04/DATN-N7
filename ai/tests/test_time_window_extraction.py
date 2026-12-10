@@ -80,10 +80,13 @@ class ChatTimeRecoveryTests(unittest.TestCase):
         decision=Understanding(intent='trip_planning',fields={'city':'Đà Nẵng','days':1,'start_date':'2026-12-01',
             'party_size':2,'transport':'driving','preferences':['biển','ẩm thực']},
             clarification_required=True,ask_fields=['daily_window'],answer='Bạn cho mình biết khung giờ nhé?')
-        with patch('app.llm.client.GeminiClient.generate',return_value=decision),patch('app.tools.tool_registry.ToolRegistry.execute') as tool:
+        fixtures.APITests.seed(self,fixtures.place('beach',name='Bãi biển A'))
+        matrix={'source':'test','estimated':False,'warnings':[], 'minutes':[[0]],'kilometers':[[0]]}
+        with patch('app.llm.client.GeminiClient.generate',return_value=decision), \
+             patch('app.agents.response_agent.present',return_value=None), \
+             patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',return_value=matrix):
             data=self.client.post('/api/v1/chat',json={'user_id':'u','message':message,'use_llm':True,'preview_only':True}).json()
         self.assertEqual(data['extraction']['draft']['daily_window'],{'start':'09:00','end':'18:00'})
-        self.assertEqual(data['status'],'needs_clarification')
-        self.assertIn('nhiều thời gian',data['message'])
-        self.assertNotIn('khung giờ',data['message'])
-        tool.assert_not_called()
+        self.assertEqual(data['status'],'preview_created')
+        self.assertEqual(data['extraction']['draft']['duration_focus'],[])
+        self.assertEqual(data['trip']['days'][0]['window'],{'start':'09:00','end':'18:00'})

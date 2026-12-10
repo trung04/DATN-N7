@@ -4,6 +4,7 @@ import hashlib
 import json
 import uuid
 from typing import Literal
+from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 from qdrant_client import models
@@ -24,6 +25,55 @@ class IndexCommand(Contract):
 
 @router.post("/apply")
 def apply(command: IndexCommand, request: Request):
+    from .indexing_lock import resource_lock
+    svc=request.app.state.recommendation
+    resource=("TEXT:" if command.kind.startswith("TEXT") else "IMAGE:")+command.resource_id
+    with svc.lock,resource_lock(svc.store,resource):
+        return _apply(command,request)
+
+
+class SyncCommand(Contract):
+    event_id: UUID
+    place_id: Identifier
+    revision: int = Field(gt=0)
+
+
+@router.post('/sync')
+def sync(command: SyncCommand, request: Request):
+    """Process only a registered outbox event; all facts come from PostgreSQL.
+
+    An event is an invalidation, not a stale payload snapshot. A newer durable
+    event supersedes it. The cross-process lock orders Qdrant side effects.
+    """
+    from app.core.config import env
+    from .indexing_lock import resource_lock
+    svc=request.app.state.recommendation
+    if not env('RECOMMENDATION_API_KEY'):
+        raise HTTPException(503,'Internal indexing authentication is not configured')
+    if getattr(svc.store,'dialect',None)!='postgres':
+        raise HTTPException(503,'Outbox indexing requires primary PostgreSQL')
+    with svc.lock,resource_lock(svc.store,'TEXT:'+command.place_id):
+        with svc.store.connection() as db:
+            event=db.execute('SELECT place_id,revision,operation FROM ai_indexing.outbox WHERE event_id=?', (str(command.event_id),)).fetchone()
+            if not event or event['place_id']!=command.place_id or event['revision']!=command.revision:
+                raise HTTPException(404,'Indexing event not found')
+            current=db.execute('SELECT revision,operation FROM ai_indexing.place_revisions WHERE place_id=?',(command.place_id,)).fetchone()
+        if not current:raise HTTPException(409,'Indexing stream is not ready')
+        if current['revision']>command.revision:
+            return {'status':'SUPERSEDED','revision':current['revision'],'timings_ms':{}}
+        if current['revision']!=command.revision or current['operation']!=event['operation']:
+            raise HTTPException(409,'Indexing stream version mismatch')
+        place=None
+        if current['operation']=='TEXT_UPSERT':
+            # This reads the primary backend catalog view, not event-supplied facts.
+            from pydantic import ValidationError
+            try:place=PlaceData.model_validate_json(svc.store.place(command.place_id)['data'])
+            except ValidationError:raise HTTPException(422,'Canonical place data is not valid for indexing') from None
+        return _apply(IndexCommand(kind=current['operation'],resource_id=command.place_id,
+            place_id=command.place_id,revision=command.revision,place=place),request)
+
+
+def _apply(command: IndexCommand, request: Request):
     svc = request.app.state.recommendation
     images = request.app.state.image_search
     resource = ("TEXT:" if command.kind.startswith("TEXT") else "IMAGE:") + command.resource_id
@@ -35,6 +85,8 @@ def apply(command: IndexCommand, request: Request):
             old = db.execute("SELECT revision,kind,result FROM indexing_versions WHERE resource=?", (resource,)).fetchone()
             if old and old[0] > command.revision:
                 return {"status": "SUPERSEDED", "revision": old[0]}
+            if old and old[0] == command.revision and old[1] != command.kind:
+                raise HTTPException(409,'Conflicting operation for an existing indexing revision')
             if old and old[0] == command.revision and old[2]:
                 return {**json.loads(old[2]), "timings_ms": {}, "replayed": True}
             if command.kind.startswith("IMAGE") and command.kind.endswith("UPSERT"):
@@ -72,7 +124,10 @@ def apply(command: IndexCommand, request: Request):
             if svc.content.qdrant.collection_exists(svc.content.collection):
                 with measure(timings, "QDRANT_WRITE"):
                     svc.content.qdrant.delete(svc.content.collection, models.PointIdsList(points=[svc.content.point_id(command.resource_id)]), wait=True)
-            if hasattr(svc.store, 'deactivate_index'):
+            if hasattr(svc.store, 'invalidate_place_index'):
+                # A tombstone must work after hard deletion or canonical-ID changes.
+                svc.store.invalidate_place_index(command.resource_id)
+            elif hasattr(svc.store, 'deactivate_index'):
                 svc.store.deactivate_index(command.resource_id)
             else:
                 with svc.store.connection() as db:
@@ -105,6 +160,8 @@ def apply(command: IndexCommand, request: Request):
                         "place_type": command.image.place_type,
                     }, points=[point_id], wait=True)
                 result.update(reused_embedding=reused, content_hash=command.content_hash, point_id=point_id)
+        if command.kind.startswith('TEXT') and hasattr(svc.store,'record_index_revision'):
+            svc.store.record_index_revision(command.resource_id,command.revision)
         with svc.store.connection() as db:
             db.execute("UPDATE indexing_versions SET result=? WHERE resource=? AND revision=?", (json.dumps(result), resource, command.revision))
         return result

@@ -1,0 +1,12 @@
+**
+!ai/
+!ai/app/
+!ai/app/indexing/
+!ai/app/indexing/**
+!ai/requirements-indexing.txt
+!be/
+!be/indexing/
+!be/indexing/**
+**/__pycache__
+**/.env
+**/.env.local

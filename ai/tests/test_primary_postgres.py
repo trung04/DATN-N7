@@ -1,4 +1,4 @@
-"""Integration tests against the primary database, with SQLite connections forbidden.
+"""Legacy backend-connected PostgreSQL tests; standalone coverage is in test_ai_only_database.
 
 Uses unique AI state IDs; deletes only its own records. No LLM, embedding, ORS
 or catalog writes. Run explicitly, not in offline default test discovery.
@@ -10,7 +10,8 @@ import uuid
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-@unittest.skipUnless(os.environ.get('AI_DATABASE_URL'), 'Primary PostgreSQL integration requires AI_DATABASE_URL')
+@unittest.skipUnless(os.environ.get('AI_DATABASE_URL') and os.environ.get('AI_DATABASE_MODE','backend')=='backend',
+                    'Legacy shared-backend tests require AI_DATABASE_URL and AI_DATABASE_MODE=backend')
 class PrimaryPostgresTests(unittest.TestCase):
     def setUp(self):
         self.guard = patch('sqlite3.connect', side_effect=AssertionError('SQLite must never be opened'))
