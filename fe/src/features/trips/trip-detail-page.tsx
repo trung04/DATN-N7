@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Toast } from '@/components/ui/toast'
 import { EmptyState, ErrorState, LoadingState } from '@/components/common'
+import { workspacePaneClass } from '@/components/shared/workspace-layout'
+import { WorkspaceGrid, WorkspaceMobileTabs } from '@/components/shared/workspace-shell'
 import { TravelAssistantChatPanel } from '@/features/ai-assistant/chat-panel'
 import { useUnsavedChangesGuard } from '@/lib/use-unsaved-changes-guard'
 import { addDay, errorMessage, nights, uid } from '@/lib/utils'
@@ -683,49 +685,26 @@ export function TripDetailPage() {
       )}
 
       {/* Thanh chuyển tab cho màn hình nhỏ */}
-      <div className="sticky top-16 z-20 flex items-center gap-1 border-b border-slate-200 bg-white px-3 py-2 lg:hidden">
-        {(
-          [
-            ['chat', 'Trợ lý AI', MessageSquareText],
-            ['map', 'Bản đồ', MapIcon],
-            ['tray', `Lịch trình (${stops.length})`, List],
-          ] as const
-        ).map(([key, label, Icon]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setMobileTab(key)}
-            className={
-              'flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition ' +
-              (mobileTab === key
-                ? 'bg-[#1E3A5F] text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200')
-            }
-          >
-            <Icon size={14} />
-            {label}
-          </button>
-        ))}
-      </div>
+      <WorkspaceMobileTabs
+        tabs={[
+          { key: 'chat', label: 'Trợ lý AI', Icon: MessageSquareText },
+          { key: 'map', label: 'Bản đồ', Icon: MapIcon },
+          { key: 'tray', label: `Lịch trình (${stops.length})`, Icon: List },
+        ]}
+        activeTab={mobileTab}
+        onChange={setMobileTab}
+      />
 
-      <div
-        className={
-          'grid min-h-0 gap-3 bg-slate-100 p-3 lg:fixed lg:inset-x-0 lg:bottom-0 lg:top-16 lg:z-30 ' +
-          desktopGridClass
-        }
-      >
+      <WorkspaceGrid desktopGridClass={desktopGridClass}>
         {/* Thanh điều hướng dọc tối giản bên trái màn hình + nút bật/tắt Trợ lý AI */}
         <WorkspaceNavRail chatOpen={chatOpen} onToggleChat={() => setChatOpen(!chatOpen)} />
 
         {/* Cột trái: Chatbot chỉnh sửa bản nháp (bật/tắt qua thanh điều hướng bên trái) */}
         <div
-          className={
-            mobileTab === 'chat'
-              ? 'block min-h-0'
-              : chatOpen
-                ? 'hidden min-h-0 lg:block'
-                : 'hidden min-h-0'
-          }
+          className={workspacePaneClass({
+            mobileActive: mobileTab === 'chat',
+            desktopOpen: chatOpen,
+          })}
         >
           <TravelAssistantChatPanel
             title="Trợ lý AI Lịch trình"
@@ -754,10 +733,11 @@ export function TripDetailPage() {
         {/* Cột giữa (hoặc trái khi đóng chat): Bản đồ tương tác */}
         <section
           aria-label="Bản đồ lịch trình"
-          className={
-            (mobileTab === 'map' ? 'block' : 'hidden lg:block') +
-            ' relative min-h-[560px] min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm lg:h-full lg:min-h-0'
-          }
+          className={workspacePaneClass({
+            mobileActive: mobileTab === 'map',
+            className:
+              'relative min-h-[560px] min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm lg:h-full lg:min-h-0',
+          })}
         >
           <AppErrorBoundary compact title="Không thể hiển thị bản đồ lịch trình">
             <ItineraryMap
@@ -783,7 +763,7 @@ export function TripDetailPage() {
         </section>
 
         {/* Cột phải: Khay lịch trình (luôn ở bên phải để không nhảy layout) */}
-        <div className={mobileTab === 'tray' ? 'block min-h-0' : 'hidden min-h-0 lg:block'}>
+        <div className={workspacePaneClass({ mobileActive: mobileTab === 'tray' })}>
           <ItineraryTray
             trip={trip}
             stops={stops}
@@ -833,7 +813,7 @@ export function TripDetailPage() {
             onDelete={setDeleteTarget}
           />
         </div>
-      </div>
+      </WorkspaceGrid>
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
