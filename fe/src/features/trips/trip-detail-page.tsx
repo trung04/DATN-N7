@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { List, Map as MapIcon, MessageSquareText, Sparkles } from 'lucide-react'
+import { List, Map as MapIcon, MessageSquareText } from 'lucide-react'
 import { AppErrorBoundary } from '@/app/error-boundary'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -26,6 +26,7 @@ import type {
 import { TripChatEmptyGuide, TripChatFooterNote } from './components/trip-chat-guide'
 import { TripExitGuardDialog } from './components/trip-exit-dialog'
 import { TripMetaDialog } from './components/trip-meta-dialog'
+import { WorkspaceNavRail } from './components/workspace-nav-rail'
 import { ItineraryMap } from './itinerary-map-adapter'
 import { ItineraryTray, type DeleteTarget } from './itinerary-tray'
 import {
@@ -666,8 +667,8 @@ export function TripDetailPage() {
   }
 
   const desktopGridClass = chatOpen
-    ? 'lg:grid-cols-[clamp(300px,24vw,360px)_minmax(0,1fr)_clamp(380px,32vw,460px)]'
-    : 'lg:grid-cols-[minmax(0,1fr)_clamp(400px,35vw,500px)]'
+    ? 'lg:grid-cols-[56px_clamp(300px,24vw,350px)_minmax(0,1fr)_clamp(400px,33vw,470px)]'
+    : 'lg:grid-cols-[56px_minmax(0,1fr)_clamp(410px,35vw,480px)]'
 
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-slate-100">
@@ -713,7 +714,10 @@ export function TripDetailPage() {
           desktopGridClass
         }
       >
-        {/* Cột trái: Chatbot chỉnh sửa bản nháp (bật/tắt qua nút nổi góc dưới trái) */}
+        {/* Thanh điều hướng dọc tối giản bên trái màn hình + nút bật/tắt Trợ lý AI */}
+        <WorkspaceNavRail chatOpen={chatOpen} onToggleChat={() => setChatOpen(!chatOpen)} />
+
+        {/* Cột trái: Chatbot chỉnh sửa bản nháp (bật/tắt qua thanh điều hướng bên trái) */}
         <div
           className={
             mobileTab === 'chat'
@@ -831,19 +835,6 @@ export function TripDetailPage() {
         </div>
       </div>
 
-      {/* Nút nổi ghim ở góc cuối bên trái: Bật khung Chatbot AI */}
-      {!chatOpen && (
-        <button
-          type="button"
-          aria-label="Mở Trợ lý AI chỉnh sửa lịch trình"
-          onClick={() => setChatOpen(true)}
-          className="fixed bottom-5 left-5 z-40 hidden items-center gap-2 rounded-full bg-[#1E3A5F] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-[#1E3A5F]/30 ring-1 ring-white/20 transition-all hover:-translate-y-0.5 hover:bg-[#294E7B] lg:inline-flex"
-        >
-          <Sparkles size={16} />
-          <span>Trợ lý AI</span>
-        </button>
-      )}
-
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onOpenChange={open => { if (!open) setDeleteTarget(null) }}
@@ -855,8 +846,10 @@ export function TripDetailPage() {
           if (deleteTarget.kind === 'stop') {
             deleteStopFromDraft(deleteTarget.id)
             setActiveStopId(undefined)
+            if (activityForm?.stopId === deleteTarget.id) setActivityForm(null)
           } else {
             deleteActivityFromDraft(deleteTarget.id)
+            if (activityForm?.id === deleteTarget.id) setActivityForm(null)
           }
           setDeleteTarget(null)
           showToast('Đã xóa khỏi bản nháp.', 'success')
