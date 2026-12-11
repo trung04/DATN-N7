@@ -18,9 +18,11 @@ class ChatWorkflow:
     def __init__(self,rec):self.rec=rec
     def run(self,body):
         from app.memory.chat_execution import ChatExecution
+        from app.modules.trip_planner.route_cache import routing_provider_scope
         from app.tools.llm_selection import selection_scope
         try:
-            with selection_scope():return ChatExecution(self.rec.store).run(body,lambda:self._with_actions(body,self._execute(body)))
+            with selection_scope(), routing_provider_scope(body.routing_provider):
+                return ChatExecution(self.rec.store).run(body,lambda:self._with_actions(body,self._execute(body)))
         except Conflict:return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Yêu cầu trước đang xử lý hoặc dữ liệu đã thay đổi. Bạn đợi hoàn tất rồi mở lại lịch mới nhất nhé.'}
         except (sqlite3.Error,OSError,TimeoutError,ConnectionError):return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa kết nối được dữ liệu lúc này. Bạn thử lại sau nhé; lịch đã lưu vẫn được giữ.'}
 
@@ -73,7 +75,7 @@ class ChatWorkflow:
             if exc.status_code in (401,403):raise
             code=exc.detail.get('code') if isinstance(exc.detail,dict) else None
             logging.getLogger(__name__).warning('Chat dependency unavailable: status=%s code=%s',exc.status_code,code or 'UNCLASSIFIED')
-            if code in ('ORS_MATRIX_UNAVAILABLE','ORS_MATRIX_TIMEOUT','ROUTING_BACKEND_NOT_CONFIGURED','MAPBOX_MATRIX_UNAVAILABLE'):
+            if code in ('ORS_MATRIX_UNAVAILABLE','ORS_MATRIX_TIMEOUT','ROUTING_BACKEND_NOT_CONFIGURED','MAPBOX_MATRIX_UNAVAILABLE','OSRM_MATRIX_UNAVAILABLE'):
                 return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','failure_code':'ROUTING_UNAVAILABLE',
                         'message':'Mình chưa lấy được thời gian di chuyển để xếp lịch. Các yêu cầu chuyến đi vẫn được giữ lại; bạn thử tạo lịch lại sau nhé.'}
             return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa xử lý được lúc này. Bạn thử gửi lại sau một chút nhé; lịch hiện tại vẫn được giữ nguyên.'}

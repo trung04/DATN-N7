@@ -28,10 +28,16 @@ class Settings:
     def from_env(cls):
         if env('AI_DATABASE_MODE','backend') not in ('backend','standalone'):
             raise ValueError('AI_DATABASE_MODE must be backend or standalone')
-        if env('TRIP_ROUTING_PROVIDER','configured') not in ('configured','ors','mapbox'):
-            raise ValueError('TRIP_ROUTING_PROVIDER must be configured, ors or mapbox')
+        if env('TRIP_ROUTING_PROVIDER','configured') not in ('configured','osrm','ors','mapbox'):
+            raise ValueError('TRIP_ROUTING_PROVIDER must be configured, osrm, ors or mapbox')
         if env('TRIP_ROUTING_PROVIDER')=='mapbox' and not (env('MAPBOX_ACCESS_TOKEN') or env('VITE_MAPBOX_ACCESS_TOKEN')):
             raise ValueError('Mapbox routing requires MAPBOX_ACCESS_TOKEN or VITE_MAPBOX_ACCESS_TOKEN')
+        osrm_url=env('TRIP_OSRM_DRIVING_URL') or env('TRIP_OSRM_URL')
+        if env('TRIP_ROUTING_PROVIDER')=='osrm' and osrm_url:
+            from urllib.parse import urlsplit
+            parsed_osrm=urlsplit(osrm_url)
+            if parsed_osrm.scheme not in ('http','https') or not parsed_osrm.hostname or parsed_osrm.username or parsed_osrm.password or parsed_osrm.query or parsed_osrm.fragment:
+                raise ValueError('TRIP_OSRM_URL must be an HTTP(S) origin without credentials')
         if env('GEMINI_TOOL_CALLING','false').lower() not in ('true','false'):
             raise ValueError('GEMINI_TOOL_CALLING must be true or false')
         backend=env('TRIP_BACKEND_URL')

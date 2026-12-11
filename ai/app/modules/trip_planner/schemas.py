@@ -60,7 +60,7 @@ class TripRequest(Contract):
     return_to_start: bool = False
     transport: Literal["driving", "walking", "cycling"] = "driving"
     allow_estimated_routes: bool = True
-    routing_provider: Literal['configured','ors','mapbox'] = 'configured'
+    routing_provider: Literal['configured','osrm','ors','mapbox'] = 'configured'
     max_daily_activity_minutes: int = Field(480,ge=30,le=1440)
     activity_budget_mode: Literal['auto','explicit'] = 'explicit'
     candidate_limit: int = Field(40,ge=10,le=80)
@@ -163,6 +163,7 @@ class ChatRequest(Contract):
     use_llm: bool = False
     preview_only: bool = False
     draft_id: Identifier | None = None
+    routing_provider: Literal['configured','osrm','ors','mapbox'] = 'configured'
 
 
 class RouteMatrixRequest(Contract):
@@ -194,6 +195,7 @@ class PreviewImportRequest(Contract):
     transport: Literal["driving", "walking", "cycling"] = "driving"
     daily_window: TimeWindow = Field(default_factory=lambda: TimeWindow(start="09:00", end="18:00"))
     conversation_id: Identifier | None = None
+    routing_provider: Literal['configured','osrm','ors','mapbox'] = 'configured'
     day_plans: list[SnapshotDay] = Field(default_factory=list, max_length=14)
 
 

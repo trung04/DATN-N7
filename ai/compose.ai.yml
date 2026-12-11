@@ -25,6 +25,22 @@ services:
       - qdrant_data:/qdrant/storage
     networks: [ai-internal]
 
+  osrm:
+    image: osrm/osrm-backend:latest
+    restart: unless-stopped
+    command:
+      [
+        "osrm-routed",
+        "--algorithm",
+        "ch",
+        "--max-table-size",
+        "100",
+        "/data/osrm/${OSRM_DATASET:-vietnam-car.osrm}",
+      ]
+    volumes:
+      - ${OSRM_DATA_DIR:-./data/osrm}:/data/osrm:ro
+    networks: [ai-internal]
+
   ai:
     build:
       context: .
@@ -36,7 +52,10 @@ services:
       QDRANT_URL: http://qdrant:6333
       RECOMMENDATION_API_KEY: ${RECOMMENDATION_API_KEY:?Set RECOMMENDATION_API_KEY in ai/.env}
       GEMINI_TOOL_CALLING: ${GEMINI_TOOL_CALLING:-true}
-      TRIP_ROUTING_PROVIDER: ${TRIP_ROUTING_PROVIDER:-configured}
+      TRIP_ROUTING_PROVIDER: ${TRIP_ROUTING_PROVIDER:-osrm}
+      TRIP_OSRM_URL: http://osrm:5000
+      TRIP_OSRM_DRIVING_URL: http://osrm:5000
+      TRIP_ROUTE_CACHE_TTL_SECONDS: ${TRIP_ROUTE_CACHE_TTL_SECONDS:-2592000}
       MAPBOX_ACCESS_TOKEN: ${MAPBOX_ACCESS_TOKEN:-}
       TRIP_ORS_CACHE_PATH: /app/data/route_matrix_cache.sqlite3
     ports:
@@ -48,6 +67,8 @@ services:
       ai-postgres:
         condition: service_healthy
       qdrant:
+        condition: service_started
+      osrm:
         condition: service_started
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/ready', timeout=5)"]

@@ -15,7 +15,7 @@ from .ors_matrix import OrsMatrix
 class PlanningEngine:
     def __init__(self, recommendation, routing=None):
         self.rec = recommendation
-        self.routing = routing or RouteMatrix()
+        self.routing = routing or RouteMatrix(recommendation.store)
 
     def candidates(self,req,required=None,excluded=None,query=None):
         return CandidateGenerator(self.rec).generate(req,required,excluded,query)
@@ -35,11 +35,28 @@ class PlanningEngine:
             end_anchor=len(locations)
             locations.append(req.end_location.model_dump())
         from app.core.config import env
-        if req.routing_provider=='mapbox' or env('TRIP_ROUTING_PROVIDER')=='mapbox':
+        from .route_cache import current_routing_provider, routing_provider_scope
+        scoped = current_routing_provider()
+        env_provider = env('TRIP_ROUTING_PROVIDER', 'configured')
+        if scoped in ('mapbox', 'osrm', 'ors'):
+            chosen = scoped
+        elif req.routing_provider in ('mapbox', 'osrm'):
+            chosen = req.routing_provider
+        elif env_provider in ('mapbox', 'osrm'):
+            chosen = env_provider
+        else:
+            chosen = req.routing_provider
+
+        if chosen == 'mapbox':
             from .mapbox_matrix import MapboxMatrix
-            matrix=MapboxMatrix(self.rec.store).build(locations,req.transport)
-        else:matrix=(OrsMatrix().build(locations,req.transport) if req.routing_provider=='ors'
-                else self.routing.build(locations,req.transport,req.allow_estimated_routes))
+            matrix = MapboxMatrix(self.rec.store).build(locations, req.transport)
+        elif chosen == 'osrm':
+            with routing_provider_scope('osrm'):
+                matrix = self.routing.build(locations, req.transport, req.allow_estimated_routes)
+        elif chosen == 'ors':
+            matrix = OrsMatrix().build(locations, req.transport)
+        else:
+            matrix = self.routing.build(locations, req.transport, req.allow_estimated_routes)
         matrix['end_anchor']=end_anchor
         return matrix,anchor
 
