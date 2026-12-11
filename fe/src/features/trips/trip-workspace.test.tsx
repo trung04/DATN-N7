@@ -297,4 +297,26 @@ describe('Unified trip draft editor & chatbot flow', () => {
     })
     expect(await screen.findByText('Bảo tàng Chăm')).toBeInTheDocument()
   })
+
+  it('hides AI chat pane on desktop (lg:hidden) when closing chat from a blank AI draft', async () => {
+    const user = userEvent.setup()
+    renderWithDataRouter('/ai/trip-planner')
+
+    const chatAside = await screen.findByRole('complementary', { name: 'Trợ lý AI Lịch trình' })
+    const chatWrapper = chatAside.parentElement
+    expect(chatWrapper).not.toBeNull()
+    expect(chatWrapper).toHaveClass('block', 'lg:block')
+    expect(chatWrapper).not.toHaveClass('lg:hidden')
+
+    await user.click(screen.getByRole('button', { name: 'Đóng khung trợ lý AI' }))
+
+    expect(chatWrapper).toHaveClass('lg:hidden')
+    expect(chatWrapper).not.toHaveClass('lg:block')
+    expect(screen.getByRole('button', { name: 'Mở Trợ lý AI chỉnh sửa lịch trình' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Mở Trợ lý AI chỉnh sửa lịch trình' }))
+
+    expect(chatWrapper).toHaveClass('lg:block')
+    expect(chatWrapper).not.toHaveClass('lg:hidden')
+  })
 })

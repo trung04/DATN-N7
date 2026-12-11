@@ -1,5 +1,4 @@
 """Mapbox road matrices with directed PostgreSQL cache and bounded requests."""
-import hashlib
 import json
 import math
 import threading
@@ -10,6 +9,7 @@ from urllib.error import HTTPError,URLError
 from fastapi import HTTPException
 from app.core.config import env
 from app.database.factory import create_store
+from .route_cache import load_cached_pairs,route_cache_ttl_seconds,route_pair_key,save_cached_pairs
 
 _gate=threading.Lock()
 _next_call=0.0
@@ -69,15 +69,10 @@ class MapboxMatrix:
             lat,lon=point['latitude'],point['longitude']
             if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in (lat,lon)) or abs(lat)>90 or abs(lon)>180:raise ValueError('Invalid coordinates')
             coordinates.append([lon,lat])
-        n=len(locations);now=time.time();deadline=time.monotonic()+90
-        keys=[[hashlib.sha256(json.dumps(['mapbox-v1',transport,a,b],separators=(',',':')).encode()).hexdigest() if i!=j else '' for j,b in enumerate(coordinates)] for i,a in enumerate(coordinates)]
-        wanted=list({k for row in keys for k in row if k});hits={}
-        with self.store.connection() as db:
-            db.execute('CREATE TABLE IF NOT EXISTS route_pairs(key TEXT PRIMARY KEY,seconds REAL,meters REAL,expires_at REAL NOT NULL)')
-            for start in range(0,len(wanted),500):
-                batch=wanted[start:start+500]
-                for key,seconds,meters in db.execute('SELECT key,seconds,meters FROM route_pairs WHERE key IN ('+','.join('?' for _ in batch)+') AND expires_at>?',(*batch,now)):
-                    hits[key]=(seconds,meters)
+        n=len(locations);now=time.time();ttl=route_cache_ttl_seconds();deadline=time.monotonic()+90
+        keys=[[route_pair_key('mapbox-v1',transport,a,b) if i!=j else '' for j,b in enumerate(coordinates)] for i,a in enumerate(coordinates)]
+        wanted=list({k for row in keys for k in row if k})
+        hits=load_cached_pairs(self.store,wanted,now)
         cached=len(hits)
         # Off-diagonal tiles use at most 12+12=24 unique coordinates; a small
         # full matrix fits in one request. Mapbox's limit is 25, not 25 per axis.
@@ -95,9 +90,8 @@ class MapboxMatrix:
                         seconds,meters=result['durations'][x][y],result['distances'][x][y]
                         if seconds is None or meters is None:seconds=meters=None
                         hits[keys[i][j]]=(seconds,meters)
-                        values.append((keys[i][j],seconds,meters,time.time()+21600))
-                with self.store.connection() as db:
-                    db.executemany('INSERT INTO route_pairs VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET seconds=excluded.seconds,meters=excluded.meters,expires_at=excluded.expires_at',values)
+                        values.append((keys[i][j],seconds,meters,time.time()+ttl))
+                save_cached_pairs(self.store,values)
         return {'source':'mapbox','estimated':False,'transport':transport,
             'minutes':[[0 if i==j else None if hits[keys[i][j]][0] is None else hits[keys[i][j]][0]/60 for j in range(n)] for i in range(n)],
             'kilometers':[[0 if i==j else None if hits[keys[i][j]][1] is None else hits[keys[i][j]][1]/1000 for j in range(n)] for i in range(n)],

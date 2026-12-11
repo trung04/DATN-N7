@@ -256,15 +256,20 @@ export interface AutomaticSettlementSchedule extends AutomaticSettlementSchedule
   lastRunIssues: Array<{ hotelId: string; hotelName: string }>
 }
 export type PlatformSettingValue = string | number | boolean
+export interface PlatformSettingOption {
+  value: string
+  label: string
+}
 export interface PlatformSettingField {
   key: string
   label: string
-  kind: 'text' | 'secret' | 'number' | 'boolean'
+  kind: 'text' | 'secret' | 'number' | 'boolean' | 'select'
   value: PlatformSettingValue | null
   configured: boolean
   readOnly: boolean
   min?: number
   max?: number
+  options?: PlatformSettingOption[]
 }
 export interface PlatformSettingSection {
   section: string

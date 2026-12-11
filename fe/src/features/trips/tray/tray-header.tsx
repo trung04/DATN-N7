@@ -1,24 +1,16 @@
 import { Link } from 'react-router'
-import { Bike, Car, Footprints, Loader2, MapPin, Navigation, Pencil, RotateCcw, Route, Save, WalletCards } from 'lucide-react'
+import { MapPin, Pencil, RotateCcw, Route, Save, Users, WalletCards } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { currency, day } from '@/lib/utils'
 import type {
   Itinerary,
   ItineraryRoutingSummary,
-  MapRouteDisplayScope,
-  RoutingProfile,
   Stopover,
   TravelActivity,
 } from '@/types/domain'
 import { itineraryCostSummary } from '../itinerary-cost'
 import { formatRoutingSummaryLine } from '../routing-summary'
 import { IconButton } from './tray-primitives'
-
-const PROFILE_OPTIONS: Array<{ value: RoutingProfile; label: string; Icon: typeof Car }> = [
-  { value: 'driving', label: 'Ô tô', Icon: Car },
-  { value: 'walking', label: 'Đi bộ', Icon: Footprints },
-  { value: 'cycling', label: 'Xe đạp', Icon: Bike },
-]
 
 export function TrayHeader({
   trip,
@@ -30,14 +22,6 @@ export function TrayHeader({
   savingPlan,
   totalDistanceKm,
   routingSummary,
-  routingProfile = 'driving',
-  routeDisplayScope = 'active_day',
-  calculatingRoute = false,
-  canCalculateRoute = false,
-  routeNeedsUpdate = false,
-  onChangeRoutingProfile,
-  onChangeRouteDisplayScope,
-  onCalculateRoute,
   onSavePlan,
   onDiscardDraft,
   onEditTripMeta,
@@ -51,14 +35,6 @@ export function TrayHeader({
   savingPlan: boolean
   totalDistanceKm: number | null
   routingSummary?: ItineraryRoutingSummary | null
-  routingProfile?: RoutingProfile
-  routeDisplayScope?: MapRouteDisplayScope
-  calculatingRoute?: boolean
-  canCalculateRoute?: boolean
-  routeNeedsUpdate?: boolean
-  onChangeRoutingProfile?: (profile: RoutingProfile) => void
-  onChangeRouteDisplayScope?: (scope: MapRouteDisplayScope) => void
-  onCalculateRoute?: () => Promise<void> | void
   onSavePlan?: () => Promise<void> | void
   onDiscardDraft?: () => void
   onEditTripMeta?: () => void
@@ -69,192 +45,144 @@ export function TrayHeader({
   const effectiveDistance = routingSummary?.totalDistanceKm ?? totalDistanceKm
   const effectiveMinutes = routingSummary?.totalTravelMinutes ?? null
   const routingBadge = formatRoutingSummaryLine(effectiveDistance, effectiveMinutes)
+  const saveDisabled =
+    savingPlan || (!dirty && !isNewDraft) || !trip.city?.trim() || stops.length === 0
 
   return (
-    <header className="shrink-0 border-b border-slate-200 bg-white p-3">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <Link className="text-xs font-semibold text-[#1E3A5F] hover:underline" to="/trips">
-              ← Chuyến đi của tôi
-            </Link>
-            {isNewDraft ? (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                Bản nháp chưa lưu
-              </span>
-            ) : dirty ? (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                Có thay đổi chưa lưu
-              </span>
-            ) : (
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                Đã lưu
-              </span>
-            )}
-          </div>
-          <h1 className="mt-1 flex items-center gap-2 truncate text-base font-bold text-slate-900">
-            <span
-              className={
-                'h-2.5 w-2.5 shrink-0 rounded-full '
-                + (isNewDraft || dirty ? 'bg-amber-500' : 'bg-emerald-500')
-              }
-            />
-            <span className="truncate">{trip.name}</span>
-          </h1>
-        </div>
-        {onEditTripMeta ? (
-          <IconButton label="Sửa thông tin chuyến đi" title="Sửa thông tin chuyến đi" onClick={onEditTripMeta}>
-            <Pencil size={15} />
-          </IconButton>
-        ) : (
-          <Button asChild size="icon" variant="ghost" className="h-8 w-8">
-            <Link to={`/trips/${trip.id}/edit`} aria-label="Sửa thông tin chuyến đi" title="Sửa chuyến đi">
-              <Pencil size={15} />
-            </Link>
-          </Button>
-        )}
-      </div>
-
-      <p className="mt-1 truncate text-xs text-slate-500">
-        {trip.city?.trim() || 'Chưa chọn điểm đến'} · {day(trip.startDate)}–{day(trip.endDate)}
-      </p>
-
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-[#EAF0F6] px-2.5 py-1.5 text-xs text-[#1E3A5F]">
-        <span><MapPin className="inline" size={12} /> {stops.length} điểm</span>
-        <span><Route className="inline" size={12} /> {activityCount} hoạt động</span>
-        <span>{trip.adults} NL · {trip.children} TE</span>
-        <span>{routingBadge || '— km'}</span>
-      </div>
-
-      {onCalculateRoute && (
-        <div className="mt-2 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/80 p-2">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
-              {PROFILE_OPTIONS.map(({ value, label, Icon }) => {
-                const active = routingProfile === value
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    disabled={calculatingRoute}
-                    aria-pressed={active}
-                    onClick={() => onChangeRoutingProfile?.(value)}
-                    className={
-                      'inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition ' +
-                      (active
-                        ? 'bg-[#1E3A5F] text-white'
-                        : 'text-slate-600 hover:bg-slate-100')
-                    }
-                  >
-                    <Icon size={12} />
-                    <span>{label}</span>
-                  </button>
-                )
-              })}
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant={routeNeedsUpdate ? 'default' : 'secondary'}
-              disabled={calculatingRoute || !canCalculateRoute}
-              onClick={() => void onCalculateRoute()}
-              className="h-7 gap-1 px-2.5 text-[11px] font-semibold"
-              title="Gọi Mapbox Directions tính quãng đường & vẽ đường đi theo thứ tự điểm dừng"
-            >
-              {calculatingRoute ? (
-                <Loader2 size={12} className="animate-spin" />
-              ) : (
-                <Navigation size={12} />
-              )}
-              <span>{calculatingRoute ? 'Đang tính...' : 'Tính đường đi'}</span>
-            </Button>
-          </div>
-          {onChangeRouteDisplayScope && (
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-slate-500">Hiển thị tuyến:</span>
-              <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
-                {(
-                  [
-                    ['active_day', 'Ngày đang chọn'],
-                    ['all_days', 'Toàn bộ lịch trình'],
-                  ] as const
-                ).map(([scope, label]) => (
-                  <button
-                    key={scope}
-                    type="button"
-                    aria-pressed={routeDisplayScope === scope}
-                    onClick={() => onChangeRouteDisplayScope(scope)}
-                    className={
-                      'rounded px-2 py-0.5 text-[11px] font-medium transition ' +
-                      (routeDisplayScope === scope
-                        ? 'bg-[#EAF0F6] font-semibold text-[#1E3A5F]'
-                        : 'text-slate-600 hover:text-slate-900')
-                    }
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
+    <header className="shrink-0 border-b border-slate-200 bg-white px-3 py-2.5">
+      {/* Row 1: Back link + draft status (left) | Compact Save + Undo + Edit (top-right, pos 2) */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <Link
+            className="text-xs font-semibold text-[#1E3A5F] hover:underline"
+            to="/trips"
+          >
+            ← Chuyến đi của tôi
+          </Link>
+          {isNewDraft ? (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+              Bản nháp chưa lưu
+            </span>
+          ) : dirty ? (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+              Có thay đổi chưa lưu
+            </span>
+          ) : (
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+              Đã lưu
+            </span>
           )}
         </div>
-      )}
 
-      <div
-        className={
-          'mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs '
-          + (overBudget
-            ? 'border-red-200 bg-red-50 text-red-800'
-            : 'border-emerald-200 bg-emerald-50 text-emerald-900')
-        }
-      >
-        <span className="inline-flex items-center gap-1.5">
-          <WalletCards size={14} />
-          <span>Đã chi <strong>{currency(costs.spent)}</strong></span>
-        </span>
-        <span
-          className={
-            'rounded-md px-2 py-0.5 font-bold '
-            + (overBudget ? 'bg-red-100 text-red-800' : 'bg-white text-emerald-800 shadow-xs')
-          }
-        >
-          {overBudget ? `Vượt ${currency(costs.overBudget)}` : `Còn lại ${currency(costs.remaining)}`}
-        </span>
-      </div>
-
-      {showSaveBar && (
-        <div className="mt-2.5 flex items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            disabled={
-              savingPlan
-              || (!dirty && !isNewDraft)
-              || !trip.city?.trim()
-              || stops.length === 0
-            }
-            onClick={() => void onSavePlan?.()}
-            className="flex-1 bg-[#1E3A5F] text-xs font-semibold hover:bg-[#294E7B] disabled:opacity-50"
-          >
-            <Save size={14} />
-            {savingPlan ? 'Đang lưu...' : isNewDraft ? 'Lưu lịch trình' : 'Lưu thay đổi'}
-          </Button>
-          {onDiscardDraft && dirty && !isNewDraft && (
+        <div className="flex shrink-0 items-center gap-1">
+          {showSaveBar && (
             <Button
               type="button"
               size="sm"
-              variant="secondary"
+              disabled={saveDisabled}
+              onClick={() => void onSavePlan?.()}
+              title={isNewDraft ? 'Lưu lịch trình' : 'Lưu thay đổi'}
+              className="h-7 gap-1 bg-[#1E3A5F] px-2.5 text-[11px] font-semibold hover:bg-[#294E7B] disabled:opacity-45"
+            >
+              <Save size={13} />
+              <span>{savingPlan ? 'Đang lưu...' : 'Lưu'}</span>
+            </Button>
+          )}
+          {showSaveBar && onDiscardDraft && dirty && !isNewDraft && (
+            <IconButton
+              label="Hoàn tác thay đổi"
+              title="Hoàn tác mọi thay đổi chưa lưu"
               disabled={savingPlan}
               onClick={onDiscardDraft}
-              className="text-xs"
-              title="Hoàn tác mọi thay đổi chưa lưu"
             >
-              <RotateCcw size={13} />
-              Hoàn tác
+              <RotateCcw size={14} />
+            </IconButton>
+          )}
+          {onEditTripMeta ? (
+            <IconButton
+              label="Sửa thông tin chuyến đi"
+              title="Sửa thông tin chuyến đi"
+              onClick={onEditTripMeta}
+            >
+              <Pencil size={14} />
+            </IconButton>
+          ) : (
+            <Button asChild size="icon" variant="ghost" className="h-7 w-7">
+              <Link
+                to={`/trips/${trip.id}/edit`}
+                aria-label="Sửa thông tin chuyến đi"
+                title="Sửa chuyến đi"
+              >
+                <Pencil size={14} />
+              </Link>
             </Button>
           )}
         </div>
-      )}
+      </div>
+
+      {/* Row 2: Title + full destination/date (left) | Compact Budget badge directly below Save (right, pos 1) */}
+      <div className="mt-2 flex items-start justify-between gap-2.5">
+        <div className="min-w-0 flex-1">
+          <h1 className="flex items-start gap-1.5 text-[15px] font-bold leading-snug text-slate-900">
+            <span
+              className={
+                'mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ' +
+                (isNewDraft || dirty ? 'bg-amber-500' : 'bg-emerald-500')
+              }
+            />
+            <span className="break-words">{trip.name}</span>
+          </h1>
+          <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+            {trip.city?.trim() || 'Chưa chọn điểm đến'} · {day(trip.startDate)}–{day(trip.endDate)}
+          </p>
+        </div>
+
+        <div
+          title={
+            overBudget
+              ? `Ngân sách ${currency(trip.budget)} · Đã chi ${currency(costs.spent)} · Vượt ${currency(costs.overBudget)}`
+              : `Ngân sách ${currency(trip.budget)} · Đã chi ${currency(costs.spent)} · Còn lại ${currency(costs.remaining)}`
+          }
+          className={
+            'shrink-0 rounded-lg border px-2 py-1 text-right text-[11px] leading-tight ' +
+            (overBudget
+              ? 'border-red-200 bg-red-50 text-red-800'
+              : 'border-emerald-200 bg-emerald-50/90 text-emerald-900')
+          }
+        >
+          <div className="flex items-center justify-end gap-1 text-[10px] opacity-85">
+            <WalletCards size={11} className="shrink-0" />
+            <span>Đã chi {currency(costs.spent)}</span>
+          </div>
+          <div className="mt-0.5 font-bold tabular-nums">
+            {overBudget
+              ? `Vượt ${currency(costs.overBudget)}`
+              : `Còn ${currency(costs.remaining)}`}
+          </div>
+        </div>
+      </div>
+
+      {/* Row 3: Full-width overview metadata strip — zero truncation */}
+      <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg bg-[#F1F5F9] px-2.5 py-1.5 text-[11px] font-medium text-[#1E3A5F]">
+        <span className="inline-flex items-center gap-1">
+          <MapPin size={11} className="shrink-0 opacity-75" />
+          <span>{stops.length} điểm dừng</span>
+        </span>
+        <span className="text-slate-300">·</span>
+        <span className="inline-flex items-center gap-1">
+          <Route size={11} className="shrink-0 opacity-75" />
+          <span>{activityCount} hoạt động</span>
+        </span>
+        <span className="text-slate-300">·</span>
+        <span className="inline-flex items-center gap-1">
+          <Users size={11} className="shrink-0 opacity-75" />
+          <span>
+            {trip.adults} NL · {trip.children} TE
+          </span>
+        </span>
+        <span className="text-slate-300">·</span>
+        <span className="font-semibold tabular-nums">{routingBadge || '— km'}</span>
+      </div>
     </header>
   )
 }

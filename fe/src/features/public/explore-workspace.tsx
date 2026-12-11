@@ -4,6 +4,8 @@ import { List, Map as MapIcon, MessageSquareText, Search, Sparkles, X } from 'lu
 import { AppErrorBoundary } from '@/app/error-boundary'
 import { EmptyState, ErrorState, LoadingState } from '@/components/common'
 import { Pagination } from '@/components/pagination'
+import { workspacePaneClass } from '@/components/shared/workspace-layout'
+import { WorkspaceGrid, WorkspaceMobileTabs } from '@/components/shared/workspace-shell'
 import { Button } from '@/components/ui/button'
 import { TravelAssistantChatPanel } from '@/features/ai-assistant/chat-panel'
 import { ExplorePoiCard } from '@/features/ai-assistant/explore-poi-card'
@@ -292,46 +294,27 @@ export function ExploreWorkspacePage() {
 
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-slate-100">
-      <div className="sticky top-16 z-20 flex items-center gap-1 border-b border-slate-200 bg-white px-3 py-2 lg:hidden">
-        {(
-          [
-            ['chat', 'Trợ lý AI', MessageSquareText],
-            ['list', `Danh sách (${showingAiResults ? aiTurnPois.length : catalogPois.length})`, List],
-            ['map', 'Bản đồ', MapIcon],
-          ] as const
-        ).map(([key, label, Icon]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setMobileTab(key)}
-            className={
-              'flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition '
-              + (mobileTab === key
-                ? 'bg-[#1E3A5F] text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200')
-            }
-          >
-            <Icon size={14} />
-            {label}
-          </button>
-        ))}
-      </div>
+      <WorkspaceMobileTabs
+        tabs={[
+          { key: 'chat', label: 'Trợ lý AI', Icon: MessageSquareText },
+          {
+            key: 'list',
+            label: `Danh sách (${showingAiResults ? aiTurnPois.length : catalogPois.length})`,
+            Icon: List,
+          },
+          { key: 'map', label: 'Bản đồ', Icon: MapIcon },
+        ]}
+        activeTab={mobileTab}
+        onChange={setMobileTab}
+      />
 
-      <div
-        className={
-          'grid min-h-0 gap-3 bg-slate-100 p-3 lg:fixed lg:inset-x-0 lg:bottom-0 lg:top-16 lg:z-30 '
-          + desktopGridClass
-        }
-      >
+      <WorkspaceGrid desktopGridClass={desktopGridClass}>
         {!effectiveMapExpanded && (
           <div
-            className={
-              mobileTab === 'chat'
-                ? 'block min-h-0'
-                : chatOpen
-                  ? 'hidden min-h-0 lg:block'
-                  : 'hidden min-h-0'
-            }
+            className={workspacePaneClass({
+              mobileActive: mobileTab === 'chat',
+              desktopOpen: chatOpen,
+            })}
           >
             <TravelAssistantChatPanel
               title="Trợ lý Khám phá AI"
@@ -397,10 +380,12 @@ export function ExploreWorkspacePage() {
         {!effectiveMapExpanded && (
           <section
             aria-label="Danh sách địa điểm"
-            className={
-              (mobileTab === 'list' ? 'flex' : 'hidden lg:flex')
-              + ' min-h-[540px] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:h-full lg:min-h-0'
-            }
+            className={workspacePaneClass({
+              mobileActive: mobileTab === 'list',
+              display: 'flex',
+              className:
+                'min-h-[540px] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:h-full lg:min-h-0',
+            })}
           >
             <ExploreSearchHeader
               q={q}
@@ -565,13 +550,10 @@ export function ExploreWorkspacePage() {
         )}
 
         <div
-          className={
-            mobileTab === 'map'
-              ? 'block min-h-0'
-              : mapOpen
-                ? 'hidden min-h-0 lg:block'
-                : 'hidden min-h-0'
-          }
+          className={workspacePaneClass({
+            mobileActive: mobileTab === 'map',
+            desktopOpen: mapOpen,
+          })}
         >
           <AppErrorBoundary compact title="Không thể hiển thị bản đồ khám phá">
             <PoiResultsMap
@@ -593,7 +575,7 @@ export function ExploreWorkspacePage() {
             />
           </AppErrorBoundary>
         </div>
-      </div>
+      </WorkspaceGrid>
 
       {!chatOpen && !effectiveMapExpanded && (
         <button

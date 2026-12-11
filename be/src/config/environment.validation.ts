@@ -123,6 +123,13 @@ export function validateEnvironment(input: Record<string, unknown>) {
   if (typeof config.AI_API_KEY !== 'string') {
     throw new Error('AI_API_KEY must be a string');
   }
+  config.AI_ROUTING_PROVIDER ??= 'osrm';
+  if (
+    typeof config.AI_ROUTING_PROVIDER !== 'string' ||
+    !['osrm', 'mapbox', 'configured'].includes(config.AI_ROUTING_PROVIDER)
+  ) {
+    throw new Error('AI_ROUTING_PROVIDER must be osrm, mapbox, or configured');
+  }
   integer('AUTH_ACCESS_TTL_MS', 900000, 60000, 3600000);
   integer('AUTH_REFRESH_TTL_MS', 604800000, 3600000, 2592000000);
   integer('SMTP_PORT', 587, 1, 65535);

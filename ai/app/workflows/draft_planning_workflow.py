@@ -129,7 +129,7 @@ class DraftPlanningWorkflow:
             'daily_window':effective_window,
             'stops_per_day':min(30,max_stops),
             'max_daily_activity_minutes':min(1440,max_active),
-            'routing_provider':'configured',
+            'routing_provider':body.routing_provider,
             'allow_estimated_routes':True,
         })
         result={
@@ -448,7 +448,7 @@ class DraftPlanningWorkflow:
             response.update(status='needs_clarification',message=message)
         else:
             data={**extracted['draft'],'user_id':body.user_id}
-            data.setdefault('routing_provider','ors');data.setdefault('allow_estimated_routes',False)
+            data.setdefault('routing_provider',body.routing_provider if body.routing_provider!='configured' else 'configured');data.setdefault('allow_estimated_routes',False)
             request=TripRequest.model_validate(data)
             preview=ToolRegistry(self.rec,body.user_id).execute('create_itinerary',{'request':request.model_dump(mode='json')});conv['draft_plan_id']=preview['draft_id']
             response.update(status='preview_created',message=preview['result']['summary'],trip=preview['result'])

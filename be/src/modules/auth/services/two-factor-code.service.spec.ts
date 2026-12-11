@@ -24,7 +24,13 @@ describe('TwoFactorCodeService', () => {
 
     expect(encrypted).not.toContain('BASE32SECRET');
     expect(service.decryptSecret(encrypted)).toBe('BASE32SECRET');
-    expect(() => service.decryptSecret(encrypted.slice(0, -1) + 'A')).toThrow();
+
+    const [version, iv, tag, encodedCiphertext] = encrypted.split('.');
+    const ciphertext = Buffer.from(encodedCiphertext, 'base64url');
+    ciphertext[0] ^= 1;
+    const tampered = [version, iv, tag, ciphertext.toString('base64url')].join('.');
+
+    expect(() => service.decryptSecret(tampered)).toThrow();
   });
 
   it('creates normalized one-time recovery codes and stable user-scoped hashes', () => {

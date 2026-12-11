@@ -56,4 +56,18 @@ describe('AI admission isolation',()=>{
       await expect(service.chat(chat)).resolves.toMatchObject({status:'answered'});
     } finally {releases.forEach(release=>release());await Promise.all(background);}
   });
+
+  it('forwards AI_ROUTING_PROVIDER from platform settings to chat requests',async()=>{
+    const transport=jest.spyOn(globalThis,'fetch').mockResolvedValue(answer());
+    const settings={get:(key:string)=>key==='AI_ROUTING_PROVIDER'?'osrm':undefined} as never;
+    const service=new FastApiTravelAiClient(
+      new ConfigService({AI_API_KEY:'test-only',AI_BASE_URL:'http://ai.test',AI_TIMEOUT_MS:120000}),
+      settings,
+    );
+    await expect(service.chat(chat)).resolves.toMatchObject({status:'answered'});
+    const body=transport.mock.calls[0][1]?.body;
+    if (typeof body!=='string')throw new Error('Expected a serialized chat body');
+    const sent=JSON.parse(body) as {routing_provider?:string};
+    expect(sent.routing_provider).toBe('osrm');
+  });
 });

@@ -189,6 +189,14 @@ function IntegrationSettings({ section }: { section: PlatformSettingSection }) {
             <input type="checkbox" className="m-0! size-4! min-h-0! shrink-0 accent-[#1E3A5F]" checked={Boolean(draft[field.key] ?? field.value)}
               disabled={save.isPending} onChange={event => update(field.key, event.target.checked)} />{field.label}
           </label>
+          if (field.kind === 'select') return <div key={field.key} className="min-w-0 sm:col-span-2">
+            <label htmlFor={id} className="block text-sm font-medium text-slate-800">{field.label}</label>
+            <select id={id} value={String(draft[field.key] ?? field.value ?? field.options?.[0]?.value ?? '')}
+              disabled={save.isPending} onChange={event => update(field.key, event.target.value)}
+              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">
+              {field.options?.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </div>
           return <div key={field.key} className="min-w-0">
             <label htmlFor={id} className="flex items-center justify-between gap-2 text-sm font-medium text-slate-800">
               {field.label}

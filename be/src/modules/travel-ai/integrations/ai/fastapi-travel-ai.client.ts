@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
+import { PlatformSettingsService } from '../../../platform-settings/platform-settings.service';
 import { TravelAiException } from '../../exceptions/travel-ai.exceptions';
 import type {
   CatalogSyncInput,
@@ -36,7 +37,20 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
   private readonly activeUsers = new Set<string>();
   private activeSearches = 0;
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() private readonly settings?: PlatformSettingsService,
+  ) {}
+
+  private routingProvider(): 'osrm' | 'mapbox' | 'configured' {
+    const raw = (
+      this.settings?.get<string>('AI_ROUTING_PROVIDER') ??
+      this.config.get<string>('AI_ROUTING_PROVIDER') ??
+      'configured'
+    ).trim();
+    if (raw === 'osrm' || raw === 'mapbox') return raw;
+    return 'configured';
+  }
 
   async recordInteraction(
     userId: string,
@@ -113,7 +127,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
       preferences: input.preferences,
       query: input.query || null,
       stops_per_day: input.stopsPerDay,
-      routing_provider: 'configured',
+      routing_provider: this.routingProvider(),
       allow_estimated_routes: true,
     });
     return readPreview(result, input.userId);
@@ -131,6 +145,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
         party_size: input.partySize,
         preferences: input.preferences ?? [],
         conversation_id: input.conversationId ?? null,
+        routing_provider: this.routingProvider(),
         day_plans: input.dayPlans.map((day) => ({
           day: day.day,
           date: day.date,
@@ -172,6 +187,7 @@ export class FastApiTravelAiClient implements TravelAiIntegration {
         context: input.context,
         use_llm: true,
         preview_only: input.intent === 'trip_planning',
+        routing_provider: this.routingProvider(),
       },
     );
     return readChat(result, input.intent, input.userId, input.chatMode);

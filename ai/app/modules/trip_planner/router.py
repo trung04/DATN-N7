@@ -19,20 +19,24 @@ def components(request: Request):
 
 
 class PreviewRequest(BaseTripRequest):
-    routing_provider: Literal['configured', 'ors', 'mapbox'] = 'configured'
+    routing_provider: Literal['configured', 'osrm', 'ors', 'mapbox'] = 'configured'
     allow_estimated_routes: bool = False
 
 
 @router.post('/trips/preview')
 def preview_trip(body:PreviewRequest,services=Depends(components)):
     from app.workflows.draft_planning_workflow import DraftPlanningWorkflow
-    return DraftPlanningWorkflow(services[0]).create(body)
+    from .route_cache import routing_provider_scope
+    with routing_provider_scope(body.routing_provider):
+        return DraftPlanningWorkflow(services[0]).create(body)
 
 
 @router.post('/trips/previews/import')
 def import_preview_snapshot(body:PreviewImportRequest,services=Depends(components)):
     from app.workflows.draft_planning_workflow import DraftPlanningWorkflow
-    return DraftPlanningWorkflow(services[0]).import_snapshot(body)
+    from .route_cache import routing_provider_scope
+    with routing_provider_scope(body.routing_provider):
+        return DraftPlanningWorkflow(services[0]).import_snapshot(body)
 
 
 @router.get('/trips/previews/{draft_id}')

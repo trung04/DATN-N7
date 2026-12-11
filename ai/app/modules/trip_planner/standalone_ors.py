@@ -99,7 +99,8 @@ class StandaloneOrs:
             lat,lon=point['latitude'],point['longitude']
             if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in (lat,lon)) or abs(lat)>90 or abs(lon)>180:raise ValueError('Invalid location coordinates')
             coordinates.append([lon,lat])
-        n=len(locations);now=time.time();ttl=min(604800,max(60,int(env('ORS_CACHE_TTL_SECONDS','21600'))));deadline=time.monotonic()+120
+        from .route_cache import route_cache_ttl_seconds
+        n=len(locations);now=time.time();ttl=route_cache_ttl_seconds();deadline=time.monotonic()+120
         keys=[[hashlib.sha256(json.dumps([self.base,profile,a,b],separators=(',',':')).encode()).hexdigest() if i!=j else '' for j,b in enumerate(coordinates)] for i,a in enumerate(coordinates)]
         wanted=set(k for row in keys for k in row if k);hits={}
         with self.connection() as db:

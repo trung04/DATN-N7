@@ -1,9 +1,14 @@
-type FieldKind = 'text' | 'secret' | 'number' | 'boolean';
+type FieldKind = 'text' | 'secret' | 'number' | 'boolean' | 'select';
 export type SettingValue = string | number | boolean;
 
 export interface SettingsReader {
   get<T>(key: string, fallback?: T): T | undefined;
   getOrThrow<T>(key: string, fallback?: T): T;
+}
+
+export interface SettingOption {
+  value: string;
+  label: string;
 }
 
 interface Field {
@@ -13,9 +18,10 @@ interface Field {
   readOnly?: boolean;
   min?: number;
   max?: number;
+  options?: SettingOption[];
 }
 
-const field = (key: string, label: string, kind: FieldKind, options: Partial<Pick<Field, 'readOnly' | 'min' | 'max'>> = {}): Field => ({ key, label, kind, ...options });
+const field = (key: string, label: string, kind: FieldKind, options: Partial<Pick<Field, 'readOnly' | 'min' | 'max' | 'options'>> = {}): Field => ({ key, label, kind, ...options });
 const info = (key: string, label: string, kind: FieldKind = 'text') => field(key, label, kind, { readOnly: true });
 const payos = (prefix: string) => [
   field(`${prefix}_CLIENT_ID`, 'Mã định danh ứng dụng', 'secret'),
@@ -70,8 +76,14 @@ export const platformSections = {
     ],
   },
   ai: {
-    label: 'Dịch vụ AI', description: 'Kết nối nội bộ được cấp theo cấu hình triển khai. Cấu hình nhà cung cấp và mô hình nằm trong dịch vụ AI.', fields: [
+    label: 'Dịch vụ AI', description: 'Kết nối nội bộ và nguồn tính ma trận đường đi cho AI lập lịch trình (không ảnh hưởng đến vẽ đường trên bản đồ).', fields: [
       info('AI_BASE_URL', 'Địa chỉ dịch vụ AI'), info('AI_API_KEY', 'Khóa kết nối nội bộ', 'secret'), info('AI_TIMEOUT_MS', 'Thời gian chờ (ms)', 'number'),
+      field('AI_ROUTING_PROVIDER', 'Nguồn tính ma trận đường đi AI', 'select', {
+        options: [
+          { value: 'osrm', label: 'OSRM cục bộ (lái xe) + Mapbox (đi bộ / xe đạp)' },
+          { value: 'mapbox', label: 'Mapbox Matrix API (mọi phương tiện)' },
+        ],
+      }),
     ],
   },
   storage: {

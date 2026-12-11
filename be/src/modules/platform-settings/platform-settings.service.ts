@@ -43,6 +43,10 @@ export class PlatformSettingsService implements SettingsReader, OnModuleInit, On
       const configured = this.config.get<string>(key)?.trim();
       return (configured || new URL('/api/v1/auth/google/callback', this.config.getOrThrow<string>('FRONTEND_ORIGIN')).href) as T;
     }
+    if (key === 'AI_ROUTING_PROVIDER') {
+      const configured = this.config.get<string>(key)?.trim();
+      return (configured || 'osrm') as T;
+    }
     return this.config.get<T>(key) ?? fallback;
   }
 
@@ -104,6 +108,12 @@ export class PlatformSettingsService implements SettingsReader, OnModuleInit, On
       if (field.kind === 'number' && typeof raw === 'number' && Number.isInteger(raw) && raw >= field.min! && raw <= field.max!) {
         updates[key] = raw;
       } else if (field.kind === 'boolean' && typeof raw === 'boolean') {
+        updates[key] = raw;
+      } else if (
+        field.kind === 'select' &&
+        typeof raw === 'string' &&
+        field.options?.some((option) => option.value === raw)
+      ) {
         updates[key] = raw;
       } else if ((field.kind === 'text' || field.kind === 'secret') && typeof raw === 'string' && raw.length <= 2048 &&
         [...raw].every(character => character >= ' ' && character !== '\u007f')) {
