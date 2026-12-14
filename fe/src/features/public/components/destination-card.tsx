@@ -1,26 +1,90 @@
-import { MapPin } from 'lucide-react'
-import { Card, DetailLink, Picture } from '@/components/common'
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { MapPin, Star } from 'lucide-react'
+import { Card } from '@/components/common'
 import { travelImage } from '@/lib/travel-images'
 import { currency } from '@/lib/utils'
 import type { Destination } from '@/types/domain'
+import { PlaceTaxonomyRows } from './place-taxonomy-rows'
 
 export function DestinationCard({ item }: { item: Destination }) {
+  const fallbackSrc = travelImage(item.city)
+  const [imageFailed, setImageFailed] = useState(false)
+  const imageSrc = !imageFailed && item.image ? item.image : fallbackSrc
+  const categoryList = item.categories?.length
+    ? item.categories.map(entry => entry.name)
+    : item.category
+      ? [item.category]
+      : []
+  const hasRating =
+    typeof item.rating === 'number' && Number.isFinite(item.rating) && item.rating > 0
+
   return (
-    <Card className="group overflow-hidden transition-shadow hover:shadow-md">
-      <Picture label={item.name} src={item.image ?? travelImage(item.city)} fallbackSrc={travelImage(item.city)} />
-      <div className="p-5">
-        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#1E3A5F]">{item.category}</div>
-        <h3 className="text-lg font-semibold text-slate-900">{item.name}</h3>
-        <p className="mt-1 flex items-center gap-1 text-sm text-slate-500">
-          <MapPin size={14} />
-          {item.region}, {item.city}
-        </p>
-        <p className="mt-3 line-clamp-2 min-h-10 text-sm text-slate-600">{item.description}</p>
-        <div className="mt-4 flex items-center justify-between">
-          <DetailLink to={'/explore/' + item.id} />
-          <span className="text-sm font-medium">{item.price ? currency(item.price) : 'Miễn phí'}</span>
+    <Link
+      to={'/explore/' + item.id}
+      aria-label={`Xem chi tiết ${item.name}`}
+      className="group block h-full rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A5F]"
+    >
+      <Card className="flex h-full flex-col overflow-hidden transition-shadow group-hover:shadow-md">
+        <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100">
+          <img
+            src={imageSrc}
+            alt={item.name}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={() => {
+              if (!imageFailed && item.image) setImageFailed(true)
+            }}
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+          />
+          {item.city && (
+            <span className="absolute bottom-2.5 left-2.5 z-10 inline-flex max-w-[calc(100%-1.25rem)] items-center gap-1.5 rounded-full bg-[#1E3A5F]/95 px-2.5 py-1 text-xs font-bold text-white shadow-md backdrop-blur-xs">
+              <MapPin size={12} className="shrink-0" />
+              <span className="truncate">{item.city}</span>
+            </span>
+          )}
         </div>
-      </div>
-    </Card>
+
+        <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+          <div className="space-y-2 min-w-0">
+            <h3 className="line-clamp-2 text-base font-bold leading-snug text-slate-900 group-hover:text-[#1E3A5F] group-hover:underline">
+              {item.name}
+            </h3>
+
+            <PlaceTaxonomyRows
+              categories={categoryList}
+              topics={item.tags ?? []}
+              maxCategories={1}
+              maxTopics={2}
+            />
+
+            {item.description && (
+              <p className="line-clamp-2 text-xs leading-5 text-slate-600">
+                {item.description}
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs">
+            {hasRating ? (
+              <span className="inline-flex items-center gap-1 font-semibold text-slate-900">
+                <Star size={12} className="text-amber-500" fill="currentColor" />
+                <span className="tabular-nums">{item.rating!.toFixed(1)}</span>
+                {typeof item.reviewCount === 'number' && item.reviewCount > 0 && (
+                  <span className="font-normal text-slate-500">
+                    ({item.reviewCount.toLocaleString('vi-VN')})
+                  </span>
+                )}
+              </span>
+            ) : (
+              <span className="truncate text-slate-500">{item.region || item.city}</span>
+            )}
+            <span className="shrink-0 font-semibold text-[#1E3A5F]">
+              {item.price > 0 ? currency(item.price) : 'Miễn phí'}
+            </span>
+          </div>
+        </div>
+      </Card>
+    </Link>
   )
 }

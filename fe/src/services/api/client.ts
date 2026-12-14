@@ -1,5 +1,5 @@
 import type { CancellationPreview } from '@/types/domain'
-import type { MapPlacePage, MapPlaceQuery, PlaceReviewsResponse, PlaceTaxonomy, PlaceWeeklyOpeningHours, CreatePlaceTaxonomyInput, UpdatePlaceTaxonomyInput, TwoFactorRequired, TwoFactorVerification, TwoFactorSetup, TwoFactorRecoveryCodes, PreferenceOptions } from '@/types/domain'
+import type { MapPlacePage, MapPlaceQuery, PlaceImageItem, PlaceReferencePrice, PlaceReviewsResponse, PlaceReviewsSummary, PlaceTaxonomy, PlaceWeeklyOpeningHours, CreatePlaceTaxonomyInput, UpdatePlaceTaxonomyInput, TwoFactorRequired, TwoFactorVerification, TwoFactorSetup, TwoFactorRecoveryCodes, PreferenceOptions } from '@/types/domain'
 import type { HotelDocumentUploadInput } from '@/types/domain'
 import type { AutomaticSettlementCadence, AutomaticSettlementPreview, AutomaticSettlementSchedule, AutomaticSettlementScheduleInput, BookingSettings, PlatformSettingSection, PlatformSettingValue } from '@/types/domain'
 import type { BankOption } from '@/types/domain'
@@ -30,13 +30,30 @@ interface BackendRoom {
 }
 interface BackendPlace {
   id: string; name: string; city: string | null; category: string | null
+  categories?: Array<{ code: string; name: string }>
   address: string | null; description?: string | null; primaryImageUrl?: string | null
+  images?: PlaceImageItem[]
   tags?: string[]; latitude?: number | null; longitude?: number | null
   averageRating?: number; openingHours?: { display?: string; weekly?: PlaceWeeklyOpeningHours } | null
   reviewCount?: number; estimatedVisitDurationMinutes?: number | null
   status?: 'ACTIVE' | 'INACTIVE'
   aiReason?: string | null
   price?: { isFree: boolean; minPrice: number; maxPrice: number; currency: string; pricingUnit?: string; description?: string | null } | null
+  referencePrices?: PlaceReferencePrice[]
+}
+interface BackendPlaceReviewsPage {
+  data: Array<{
+    id: string
+    placeId: string
+    userId: string | null
+    authorName: string
+    isAnonymous: boolean
+    rating: number
+    content: string
+    occurredAt: string
+  }>
+  meta: { page: number; limit: number; total: number }
+  summary: PlaceReviewsSummary
 }
 const placeCategoryLabels: Record<string, string> = {
   ATTRACTION: 'Điểm tham quan',
@@ -262,21 +279,7 @@ async function publicCatalog() {
     ))
   }
   const allPlaceRecords = placePages.flatMap(page => page.data)
-  const destinations: Destination[] = allPlaceRecords.map(place => ({
-    id: place.id,
-    name: place.name,
-    city: place.city ?? '',
-    region: place.address ?? place.city ?? '',
-    category: place.category
-      ? placeCategoryLabels[place.category] ?? place.category
-      : 'Điểm tham quan',
-    description: place.description ?? '',
-    tags: place.tags ?? [],
-    price: place.price?.isFree ? 0 : place.price?.minPrice ?? 0,
-    ...(place.latitude != null ? { lat: place.latitude } : {}),
-    ...(place.longitude != null ? { lng: place.longitude } : {}),
-    ...(place.primaryImageUrl ? { image: apiAssetUrl(place.primaryImageUrl) } : {}),
-  }))
+  const destinations: Destination[] = allPlaceRecords.map(mapBackendPlace)
   const rooms: RoomType[] = allRoomRecords.map(room => ({
     id: room.id,
     hotelId: room.hotelId,
@@ -567,7 +570,42 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
     }
   },
   publicPlace: (placeId, signal) => request<BackendPlace>({ method: 'GET', url: '/places/' + placeId, signal }).then(mapBackendPlace),
-  placeReviews: (placeId, signal) => request<PlaceReviewsResponse>({ method: 'GET', url: '/ai/places/' + encodeURIComponent(placeId) + '/reviews', signal }),
+  similarPlaces: async (placeId, limit = 4, signal) => {
+    const response = await request<{ data: BackendPlace[] }>({
+      method: 'GET',
+      url: '/places/' + encodeURIComponent(placeId) + '/similar',
+      params: { limit },
+      signal,
+    })
+    return response.data.map(mapBackendPlace)
+  },
+  placeReviews: async (placeId, query, signal) => {
+    const response = await request<BackendPlaceReviewsPage>({
+      method: 'GET',
+      url: '/places/' + encodeURIComponent(placeId) + '/reviews',
+      params: {
+        page: query?.page ?? 1,
+        limit: query?.limit ?? 10,
+        ...(query?.rating ? { rating: query.rating } : {}),
+      },
+      signal,
+    })
+    return {
+      total: response.meta.total,
+      items: response.data.map(review => ({
+        id: review.id,
+        placeId: review.placeId,
+        userId: review.userId,
+        authorName: review.authorName,
+        isAnonymous: review.isAnonymous,
+        rating: review.rating,
+        text: review.content,
+        occurredAt: review.occurredAt,
+      })),
+      meta: response.meta,
+      summary: response.summary,
+    }
+  },
   publicPlaceOptions: async signal => {
     const options = await request<PlaceCatalogOptions>({ method: 'GET', url: '/places/options', signal })
     return { cities: options.cities, categories: options.categories, topics: options.topics ?? [] }
@@ -1032,7 +1070,12 @@ type PublicPlacesApi = {
   publicPlaces: (query: PublicPlaceQuery, signal?: AbortSignal) => Promise<PublicPlacePage<Destination>>
   exploreRecommendations: (input?: { query?: string; city?: string; preferences?: string[] }, signal?: AbortSignal) => Promise<{ items: TravelRecommendation[]; personalized: boolean }>
   publicPlace: (placeId: string, signal?: AbortSignal) => Promise<Destination>
-  placeReviews: (placeId: string, signal?: AbortSignal) => Promise<PlaceReviewsResponse>
+  similarPlaces: (placeId: string, limit?: number, signal?: AbortSignal) => Promise<Destination[]>
+  placeReviews: (
+    placeId: string,
+    query?: { page?: number; limit?: number; rating?: number },
+    signal?: AbortSignal,
+  ) => Promise<PlaceReviewsResponse>
   publicPlaceOptions: (signal?: AbortSignal) => Promise<PublicPlaceOptions>
   mapPlaces: (query: MapPlaceQuery, signal?: AbortSignal) => Promise<MapPlacePage>
 }
@@ -1061,17 +1104,29 @@ export function googleLinkUrl(returnTo: string | null = null): string {
 }
 
 function mapBackendPlace(place: BackendPlace): Destination {
+  const normalizedCategories = (place.categories ?? []).map(entry => ({
+    code: entry.code,
+    name: entry.name?.trim() || placeCategoryLabels[entry.code] || entry.code,
+  }))
+  const primaryCategory =
+    normalizedCategories[0]?.name
+    ?? (place.category ? placeCategoryLabels[place.category] ?? place.category : 'Điểm tham quan')
+  const mappedImages = place.images?.map(image => ({
+    ...image,
+    imageUrl: apiAssetUrl(image.imageUrl),
+  }))
+
   return {
     id: place.id,
     name: place.name,
     city: place.city ?? '',
     region: place.address ?? place.city ?? '',
-    category: place.category
-      ? placeCategoryLabels[place.category] ?? place.category
-      : 'Điểm tham quan',
+    category: primaryCategory,
+    ...(normalizedCategories.length ? { categories: normalizedCategories } : {}),
     description: place.description ?? '',
     tags: place.tags ?? [],
     price: place.price?.isFree ? 0 : place.price?.minPrice ?? 0,
+    ...(place.referencePrices ? { referencePrices: place.referencePrices } : {}),
     ...(place.averageRating !== undefined ? { rating: place.averageRating } : {}),
     ...(place.reviewCount !== undefined ? { reviewCount: place.reviewCount } : {}),
     ...(place.estimatedVisitDurationMinutes != null ? { estimatedVisitDurationMinutes: place.estimatedVisitDurationMinutes } : {}),
@@ -1080,6 +1135,7 @@ function mapBackendPlace(place: BackendPlace): Destination {
     ...(place.latitude != null ? { lat: place.latitude } : {}),
     ...(place.longitude != null ? { lng: place.longitude } : {}),
     ...(place.primaryImageUrl ? { image: apiAssetUrl(place.primaryImageUrl) } : {}),
+    ...(mappedImages ? { images: mappedImages } : {}),
     ...(place.aiReason ? { aiReason: place.aiReason } : {}),
   }
 }

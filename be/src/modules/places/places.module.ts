@@ -5,6 +5,7 @@ import { PlaceCategoriesController, TopicsController } from './controllers/place
 import { PlaceCategoryMappingEntity } from './entities/place-category-mapping.entity';
 import { PlaceCategoryEntity } from './entities/place-category.entity';
 import { PlaceImageEntity } from './entities/place-image.entity';
+import { PlaceReviewEntity } from './entities/place-review.entity';
 import { PlaceTopicEntity } from './entities/place-topic.entity';
 import { PlaceEntity } from './entities/place.entity';
 import { ReferencePriceEntity } from './entities/reference-price.entity';
@@ -25,6 +26,7 @@ import { TopicEntity } from '../users/entities/topic.entity';
       PlaceCategoryMappingEntity,
       PlaceTopicEntity,
       PlaceImageEntity,
+      PlaceReviewEntity,
       ReferencePriceEntity,
       TopicEntity,
     ]),

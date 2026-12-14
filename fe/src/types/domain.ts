@@ -100,9 +100,75 @@ export interface TravelPreferenceInput { categoryCodes: string[]; topicCodes: st
 export type PlaceWeekday = 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday'
 export interface PlaceOpeningPeriod { start: string; end: string }
 export type PlaceWeeklyOpeningHours = Partial<Record<PlaceWeekday, PlaceOpeningPeriod[]>>
-export interface PlaceReview { id: string; rating: number; text: string; occurredAt: string | null }
-export interface PlaceReviewsResponse { total: number; items: PlaceReview[] }
-export interface Destination { id: string; name: string; city: string; region: string; category: string; description: string; tags: string[]; price: number; openingHours?: string; openingHoursWeekly?: PlaceWeeklyOpeningHours | null; image?: string; rating?: number; reviewCount?: number; estimatedVisitDurationMinutes?: number; lat?: number; lng?: number; aiReason?: string | null }
+export interface PlaceReview {
+  id: string
+  placeId?: string
+  userId?: string | null
+  authorName?: string
+  isAnonymous?: boolean
+  rating: number
+  text: string
+  occurredAt: string | null
+}
+export interface PlaceReviewDistribution {
+  1: number
+  2: number
+  3: number
+  4: number
+  5: number
+}
+export interface PlaceReviewsSummary {
+  averageRating: number
+  totalCount: number
+  distribution: PlaceReviewDistribution
+}
+export interface PlaceReviewsResponse {
+  total: number
+  items: PlaceReview[]
+  meta?: { page: number; limit: number; total: number }
+  summary?: PlaceReviewsSummary
+}
+export interface PlaceImageItem {
+  imageUrl: string
+  isPrimary: boolean
+  altText: string | null
+  attributionText: string | null
+}
+export interface PlaceReferencePrice {
+  id: string
+  costType: string
+  isFree: boolean
+  minPrice: number
+  maxPrice: number
+  currency: string
+  pricingUnit: string
+  description: string | null
+  priceSource: string | null
+  validFrom: string | null
+  validUntil: string | null
+}
+export interface Destination {
+  id: string
+  name: string
+  city: string
+  region: string
+  category: string
+  categories?: PlaceCatalogOption[]
+  description: string
+  tags: string[]
+  price: number
+  referencePrices?: PlaceReferencePrice[]
+  openingHours?: string
+  openingHoursWeekly?: PlaceWeeklyOpeningHours | null
+  image?: string
+  images?: PlaceImageItem[]
+  rating?: number
+  reviewCount?: number
+  estimatedVisitDurationMinutes?: number
+  lat?: number
+  lng?: number
+  aiReason?: string | null
+}
 export interface MapPlacePoint { id: string; source: 'MAPBOX' | 'BACKEND'; name: string; categoryCode: string | null; categoryName: string | null; lat: number; lng: number; address?: string | null; city?: string | null; description?: string | null; rating?: number; reviewCount?: number; estimatedVisitDurationMinutes?: number | null; image?: string | null; openingHours?: string; price?: number }
 export interface MapPlaceQuery { bbox: [number, number, number, number]; zoom: number; categoryCodes: string[]; view?: 'marker' | 'card' }
 export interface MapPlacePage { data: MapPlacePoint[]; meta: { returned: number; limit: number; truncated: boolean; zoom: number; provider?: 'MAPBOX' | 'BACKEND_FALLBACK' } }

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { ImageStorage } from '../../media/image-storage.interface';
 import { normalizeLodgingImage, type UploadedLodgingImage } from '../../media/normalize-lodging-image';
 import { CreatePlaceRequest } from '../dtos/requests/create-place.request';
+import { ListPlaceReviewsRequest } from '../dtos/requests/list-place-reviews.request';
 import { ListPlacesRequest } from '../dtos/requests/list-places.request';
 import { MapPlacesRequest, MapPlacesView } from '../dtos/requests/map-places.request';
 import { UpdatePlaceRequest } from '../dtos/requests/update-place.request';
@@ -24,6 +25,8 @@ import type {
   MapPlaceResult,
   PlacePage,
   PlaceRepository,
+  PlaceReviewsPageData,
+  PlaceSummaryData,
 } from '../interfaces/place.repository.interface';
 
 export interface PlaceCatalogChangeEvent {
@@ -185,6 +188,23 @@ export class PlacesService {
     const place = await this.repository.findDetailsById(id);
     if (!place) throw new PlaceNotFoundException(id);
     return place;
+  }
+
+  async findSimilarPlaces(id: string, limit = 4): Promise<PlaceSummaryData[]> {
+    await this.findById(id);
+    return this.repository.findSimilarPlaces(id, limit);
+  }
+
+  async findPlaceReviews(
+    id: string,
+    query: ListPlaceReviewsRequest,
+  ): Promise<PlaceReviewsPageData> {
+    await this.findById(id);
+    return this.repository.findPlaceReviews(id, {
+      page: query.page,
+      limit: query.limit,
+      rating: query.rating,
+    });
   }
 
   findActiveDetailsByIds(ids: string[]): Promise<PlaceDetailsData[]> {

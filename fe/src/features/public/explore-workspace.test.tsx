@@ -227,10 +227,11 @@ describe('ExploreWorkspacePage', () => {
     expect(screen.getByRole('button', { name: 'Gợi ý AI' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Tìm ngữ nghĩa' })).toHaveAttribute('aria-pressed', 'false')
 
-    // Shows "Gợi ý bởi AI dành cho bạn" section with recommended POIs and reasons
+    // Shows "Gợi ý bởi AI dành cho bạn" section with recommended POIs (without AI reason banner)
     expect(screen.getByRole('heading', { name: 'Gợi ý bởi AI dành cho bạn' })).toBeInTheDocument()
-    expect(screen.getByText('1. Chùa Linh Ứng')).toBeInTheDocument()
-    expect(screen.getByText('Nổi bật tại Đà Nẵng · Đánh giá cao')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Chùa Linh Ứng' })).toBeInTheDocument()
+    expect(screen.queryByText('Nổi bật tại Đà Nẵng · Đánh giá cao')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Xem chi tiết' })).not.toBeInTheDocument()
 
     // Select a quick preference chip for AI recommendations
     await user.click(screen.getByRole('button', { name: 'Biển' }))

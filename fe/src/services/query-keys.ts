@@ -6,7 +6,14 @@ export const queryKeys = {
   publicPlaces: (query: PublicPlaceQuery) => ['public-places', query] as const,
   publicPlaceOptions: ['public-place-options'] as const,
   publicPlace: (placeId: string | undefined) => ['public-place', placeId] as const,
-  placeReviews: (placeId: string | undefined) => ['place-reviews', placeId] as const,
+  similarPlaces: (placeId: string | undefined, limit = 4) => ['similar-places', placeId, limit] as const,
+  placeReviews: (
+    placeId: string | undefined,
+    query?: { page?: number; limit?: number; rating?: number },
+  ) =>
+    query
+      ? (['place-reviews', placeId, query.page ?? 1, query.limit ?? 10, query.rating ?? 0] as const)
+      : (['place-reviews', placeId] as const),
   mapPois: (query: MapPlaceQuery | null) => ['map-pois', query] as const,
   exploreRecommendations: (
     userId: string,

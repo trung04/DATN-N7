@@ -36,6 +36,7 @@ vi.mock('@/hooks/data', () => ({
     error: null,
     refetch: vi.fn(),
   }),
+  useSimilarPlaces: () => ({ data: [], isLoading: false, error: null }),
   usePlaceReviews: () => ({ data: { total: 0, items: [] }, isLoading: false, error: null }),
   useMyPreference: () => ({ data: { preference: null }, isLoading: false, error: null }),
   usePreferenceOptions: () => ({ data: { categories: [], topics: [] }, isLoading: false, error: null }),

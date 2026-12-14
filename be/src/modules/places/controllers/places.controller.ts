@@ -29,13 +29,17 @@ import {
   ApiUpdateOperation,
 } from '../../../common/openapi/api-crud.decorator';
 import { CreatePlaceRequest } from '../dtos/requests/create-place.request';
+import { ListPlaceReviewsRequest } from '../dtos/requests/list-place-reviews.request';
 import { ListPlacesRequest } from '../dtos/requests/list-places.request';
+import { ListSimilarPlacesRequest } from '../dtos/requests/list-similar-places.request';
 import { MapPlacesRequest } from '../dtos/requests/map-places.request';
 import { UpdatePlaceRequest } from '../dtos/requests/update-place.request';
 import {
   PlaceListResponse,
   MapPlacesResponse,
   PlaceResponse,
+  PlaceReviewsPageResponse,
+  SimilarPlacesResponse,
 } from '../dtos/responses/place.response';
 import { PlaceMapper } from '../mappers/place.mapper';
 import { PlaceFormDataInterceptor, PlaceImageUploadInterceptor } from '../interceptors/place-form-data.interceptor';
@@ -100,6 +104,30 @@ export class PlacesController {
         zoom: query.zoom,
       },
     };
+  }
+
+  @Get(':placeId/similar')
+  @Public()
+  @ApiOperation({ summary: 'List similar active places for a place' })
+  async findSimilar(
+    @Param('placeId', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Query() query: ListSimilarPlacesRequest,
+  ): Promise<SimilarPlacesResponse> {
+    const items = await this.placesService.findSimilarPlaces(id, query.limit);
+    return {
+      data: items.map((item) => PlaceMapper.toSummary(item)),
+    };
+  }
+
+  @Get(':placeId/reviews')
+  @Public()
+  @ApiOperation({ summary: 'List visible community reviews for a place' })
+  async findReviews(
+    @Param('placeId', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Query() query: ListPlaceReviewsRequest,
+  ): Promise<PlaceReviewsPageResponse> {
+    const result = await this.placesService.findPlaceReviews(id, query);
+    return PlaceMapper.toReviewsPageResponse(result, query.page, query.limit);
   }
 
   @Get(':placeId')

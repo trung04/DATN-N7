@@ -83,9 +83,19 @@ export interface PlacePriceData {
   description: string | null;
 }
 
+export interface PlaceReferencePriceData extends PlacePriceData {
+  id: string;
+  costType: string;
+  priceSource: string | null;
+  validFrom: string | null;
+  validUntil: string | null;
+}
+
 export interface PlaceSummaryData {
   place: PlaceEntity;
   category: string | null;
+  categories?: PlaceCategoryData[];
+  tags?: string[];
   primaryImageUrl: string | null;
   price: PlacePriceData | null;
 }
@@ -94,6 +104,42 @@ export interface PlaceDetailsData extends PlaceSummaryData {
   categories: PlaceCategoryData[];
   tags: string[];
   images: PlaceImageData[];
+  referencePrices?: PlaceReferencePriceData[];
+}
+
+export interface FindPlaceReviewsOptions {
+  page: number;
+  limit: number;
+  rating?: number;
+}
+
+export interface PlaceReviewItemData {
+  id: string;
+  placeId: string;
+  userId: string | null;
+  authorName: string;
+  isAnonymous: boolean;
+  rating: number;
+  content: string;
+  occurredAt: Date;
+}
+
+export interface PlaceReviewDistributionData {
+  1: number;
+  2: number;
+  3: number;
+  4: number;
+  5: number;
+}
+
+export interface PlaceReviewsPageData {
+  items: PlaceReviewItemData[];
+  total: number;
+  summary: {
+    averageRating: number;
+    totalCount: number;
+    distribution: PlaceReviewDistributionData;
+  };
 }
 
 export interface PlaceCatalogOptions {
@@ -162,6 +208,11 @@ export interface PlaceRepository {
     externalProviderId: string,
   ): Promise<PlaceEntity | null>;
   findPage(options: FindPlacesOptions): Promise<PlacePage>;
+  findSimilarPlaces(placeId: string, limit: number): Promise<PlaceSummaryData[]>;
+  findPlaceReviews(
+    placeId: string,
+    options: FindPlaceReviewsOptions,
+  ): Promise<PlaceReviewsPageData>;
   findMapPoints(options: FindMapPlacesOptions): Promise<MapPlacePointData[]>;
   findCatalogOptions(): Promise<PlaceCatalogOptions>;
   findPreferenceOptions(): Promise<PlaceCatalogOptions>;

@@ -1,12 +1,21 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, Clock3, Heart, LocateFixed, MapPin, Sparkles } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import {
+  ArrowRight,
+  Check,
+  Clock3,
+  Heart,
+  LocateFixed,
+  MapPin,
+  Sparkles,
+  Star,
+} from 'lucide-react'
+import { PlaceTaxonomyRows } from '@/features/public/components/place-taxonomy-rows'
 import { useFavorites } from '@/hooks/data'
+import { hasValidCoordinates } from '@/lib/coordinates'
 import { summarizeOpeningHours } from '@/lib/opening-hours'
 import { travelImage } from '@/lib/travel-images'
-import { hasValidCoordinates } from '@/lib/coordinates'
 import { currency, errorMessage } from '@/lib/utils'
 import { isMock, repo } from '@/services'
 import { api } from '@/services/api/client'
@@ -25,30 +34,6 @@ interface Props {
   onTogglePlannerSelect?: (item: ExplorePoiItem) => void
 }
 
-function RatingDots({ rating, reviewCount }: { rating?: number | null; reviewCount?: number }) {
-  if (typeof rating !== 'number' || !Number.isFinite(rating) || rating <= 0) return null
-  const filled = Math.round(Math.min(5, Math.max(0, rating)))
-  return (
-    <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-600">
-      <span className="font-semibold text-slate-900">{rating.toFixed(1)}</span>
-      <span className="flex items-center gap-0.5" aria-label={`Đánh giá ${rating.toFixed(1)} trên 5`}>
-        {Array.from({ length: 5 }, (_, idx) => (
-          <span
-            key={idx}
-            className={
-              'h-2.5 w-2.5 rounded-full ' +
-              (idx < filled ? 'bg-[#1E3A5F]' : 'border border-[#1E3A5F]/40 bg-white')
-            }
-          />
-        ))}
-      </span>
-      {typeof reviewCount === 'number' && reviewCount > 0 && (
-        <span className="text-slate-500">({reviewCount.toLocaleString('vi-VN')})</span>
-      )}
-    </div>
-  )
-}
-
 export function ExplorePoiCard({
   index,
   item,
@@ -62,6 +47,7 @@ export function ExplorePoiCard({
 }: Props) {
   const user = useSession(s => s.user)
   const navigate = useNavigate()
+  const location = useLocation()
   const queryClient = useQueryClient()
   const { data: favorites } = useFavorites()
   const [favError, setFavError] = useState('')
@@ -83,14 +69,25 @@ export function ExplorePoiCard({
   const detailPath = item.type === 'hotel' ? `/hotels/${item.id}` : `/explore/${item.id}`
   const hasCoords = hasValidCoordinates(item.lat ?? undefined, item.lng ?? undefined)
   const canPlan = item.type !== 'hotel'
-  const categoryLabel = formatPoiCategory(item.category, item.type)
+  const categoryList = item.categories?.length
+    ? item.categories
+    : [formatPoiCategory(item.category, item.type)]
   const cleanDescription = item.description?.trim() ?? ''
   const openingSummary = summarizeOpeningHours(item.openingHours)
   const isGrid = layout === 'grid'
+  const hasRating =
+    typeof item.rating === 'number' && Number.isFinite(item.rating) && item.rating > 0
+  const formattedIndex = String(index + 1).padStart(2, '0')
+
+  const openDetail = () => {
+    navigate(detailPath)
+  }
 
   const toggleFavorite = async () => {
     if (!user || user.role !== 'tourist') {
-      navigate('/dang-nhap?returnTo=' + encodeURIComponent(window.location.pathname + window.location.search))
+      navigate(
+        '/dang-nhap?returnTo=' + encodeURIComponent(location.pathname + location.search),
+      )
       return
     }
     setFavError('')
@@ -105,22 +102,32 @@ export function ExplorePoiCard({
 
   return (
     <article
+      role="link"
+      tabIndex={0}
+      aria-label={`Xem chi tiết ${item.name}`}
       data-poi-id={item.id}
+      onClick={openDetail}
+      onKeyDown={event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          openDetail()
+        }
+      }}
       onMouseEnter={() => onHover?.(item.id)}
       onMouseLeave={() => onHover?.(null)}
       className={
-        'group flex flex-col overflow-hidden rounded-2xl border bg-white transition-all ' +
-        (isGrid ? 'h-full p-3 ' : 'p-3.5 ') +
+        'group flex cursor-pointer flex-col overflow-hidden rounded-2xl border bg-white transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A5F] ' +
+        (isGrid ? 'h-full p-3.5 ' : 'p-3.5 ') +
         (active
-          ? 'border-[#1E3A5F] ring-2 ring-[#1E3A5F]/20 shadow-md'
-          : 'border-slate-200 hover:border-slate-300 hover:shadow-sm')
+          ? 'border-[#1E3A5F] shadow-md ring-2 ring-[#1E3A5F]/20'
+          : 'border-slate-200 hover:border-slate-300 hover:shadow-md')
       }
     >
       <div
         className={
           isGrid
             ? 'flex h-full flex-col gap-3'
-            : 'grid gap-4 sm:grid-cols-[190px_minmax(0,1fr)]'
+            : 'grid gap-4 sm:grid-cols-[200px_minmax(0,1fr)]'
         }
       >
         <div
@@ -128,7 +135,7 @@ export function ExplorePoiCard({
             'relative w-full min-w-0 max-w-full overflow-hidden rounded-xl bg-slate-100 ' +
             (isGrid
               ? 'aspect-[16/10] shrink-0'
-              : 'aspect-[4/3] sm:aspect-auto sm:h-full sm:min-h-[152px]')
+              : 'aspect-[4/3] sm:aspect-auto sm:h-full sm:min-h-[164px]')
           }
         >
           {imageSrc ? (
@@ -148,6 +155,14 @@ export function ExplorePoiCard({
               <MapPin size={28} />
             </div>
           )}
+
+          {item.city && (
+            <span className="absolute bottom-2.5 left-2.5 z-10 inline-flex max-w-[calc(100%-1.25rem)] items-center gap-1.5 rounded-full bg-[#1E3A5F]/95 px-2.5 py-1 text-xs font-bold text-white shadow-md backdrop-blur-xs">
+              <MapPin size={12} className="shrink-0" />
+              <span className="truncate">{item.city}</span>
+            </span>
+          )}
+
           <button
             type="button"
             aria-label={saved ? `Bỏ yêu thích ${item.name}` : `Lưu yêu thích ${item.name}`}
@@ -155,7 +170,7 @@ export function ExplorePoiCard({
               event.stopPropagation()
               void toggleFavorite()
             }}
-            className="absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-slate-700 shadow-sm transition hover:scale-105 hover:text-rose-600"
+            className="absolute right-2.5 top-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-slate-700 shadow-sm transition hover:scale-105 hover:text-rose-600"
           >
             <Heart
               size={16}
@@ -163,17 +178,14 @@ export function ExplorePoiCard({
               fill={saved ? 'currentColor' : 'none'}
             />
           </button>
-          <span className="absolute left-2.5 top-2.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-[#1E3A5F] px-1.5 text-xs font-bold text-white shadow-sm">
-            {index + 1}
-          </span>
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-col justify-between">
-          <div>
-            <div className="flex items-start justify-between gap-2">
-              <h3 className="line-clamp-2 text-base font-bold leading-snug text-slate-900">
-                {index + 1}. {item.name}
-              </h3>
+        <div className="flex min-w-0 flex-1 flex-col justify-between gap-3">
+          <div className="space-y-2 min-w-0">
+            <div className="flex items-baseline justify-between gap-2 pb-0.5">
+              <span className="text-2xl font-extrabold leading-none tracking-tight text-[#1E3A5F] tabular-nums">
+                {formattedIndex}
+              </span>
               {item.price !== null && (
                 <span className="shrink-0 text-xs font-semibold text-[#1E3A5F]">
                   {item.price > 0 ? currency(item.price) : 'Miễn phí'}
@@ -181,25 +193,41 @@ export function ExplorePoiCard({
               )}
             </div>
 
-            <RatingDots rating={item.rating} reviewCount={item.reviewCount} />
+            <h3 className="line-clamp-2 text-base font-bold leading-snug text-slate-900 group-hover:text-[#1E3A5F] group-hover:underline">
+              {item.name}
+            </h3>
 
-            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
-              <span className="font-medium text-[#1E3A5F]">{categoryLabel}</span>
-              <span>·</span>
-              <span className="inline-flex min-w-0 items-center gap-1 truncate">
-                <MapPin size={12} className="shrink-0" />
-                <span className="truncate">
-                  {item.address && item.address !== item.city
-                    ? `${item.address}, ${item.city}`
-                    : item.city}
-                </span>
-              </span>
-            </p>
+            {(hasRating || item.address) && (
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slate-500">
+                {hasRating && (
+                  <span className="inline-flex items-center gap-1 font-semibold text-slate-900">
+                    <Star size={12} className="text-amber-500" fill="currentColor" />
+                    <span className="tabular-nums">{item.rating!.toFixed(1)}</span>
+                    {typeof item.reviewCount === 'number' && item.reviewCount > 0 && (
+                      <span className="font-normal text-slate-500">
+                        ({item.reviewCount.toLocaleString('vi-VN')})
+                      </span>
+                    )}
+                  </span>
+                )}
+                {hasRating && item.address && <span>·</span>}
+                {item.address && (
+                  <span className="min-w-0 truncate">{item.address}</span>
+                )}
+              </div>
+            )}
+
+            <PlaceTaxonomyRows
+              categories={categoryList}
+              topics={item.tags ?? []}
+              maxCategories={isGrid ? 2 : 3}
+              maxTopics={isGrid ? 3 : 4}
+            />
 
             {cleanDescription && (
               <p
                 className={
-                  'mt-2 text-xs leading-5 text-slate-600 ' +
+                  'text-xs leading-5 text-slate-600 ' +
                   (isGrid ? 'line-clamp-2' : 'line-clamp-3')
                 }
               >
@@ -208,39 +236,29 @@ export function ExplorePoiCard({
             )}
 
             {item.reason?.trim() && (
-              <p className="mt-2 inline-flex max-w-full items-start gap-1.5 rounded-lg bg-[#EAF0F6] px-2.5 py-1.5 text-[11px] font-medium leading-4 text-[#1E3A5F]">
+              <p className="inline-flex max-w-full items-start gap-1.5 rounded-lg bg-[#EAF0F6] px-2.5 py-1.5 text-[11px] font-medium leading-4 text-[#1E3A5F]">
                 <Sparkles size={12} className="mt-0.5 shrink-0" />
                 <span className="line-clamp-2">{item.reason}</span>
               </p>
             )}
 
-            {(openingSummary || (item.tags && item.tags.length > 0)) && (
-              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
-                {openingSummary && (
-                  <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-[#EAF0F6] px-2 py-0.5 font-medium text-[#1E3A5F]">
-                    <Clock3 size={11} className="shrink-0" />
-                    <span className="truncate">{openingSummary}</span>
-                  </span>
-                )}
-                {(item.tags ?? []).slice(0, isGrid ? 2 : 3).map(tag => (
-                  <span
-                    key={tag}
-                    className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600"
-                  >
-                    {tag}
-                  </span>
-                ))}
+            {openingSummary && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-[#EAF0F6] px-2 py-0.5 font-medium text-[#1E3A5F]">
+                  <Clock3 size={11} className="shrink-0" />
+                  <span className="truncate">{openingSummary}</span>
+                </span>
               </div>
             )}
 
             {favError && (
-              <p role="alert" className="mt-1.5 text-xs text-red-600">
+              <p role="alert" className="text-xs text-red-600">
                 {favError}
               </p>
             )}
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               {showPlannerSelect && canPlan && onTogglePlannerSelect && (
                 <button
@@ -283,15 +301,12 @@ export function ExplorePoiCard({
               )}
             </div>
 
-            <Button
-              asChild
-              size="sm"
-              variant="secondary"
-              className="rounded-full border-slate-300 px-3.5 text-xs font-semibold"
-              onClick={event => event.stopPropagation()}
-            >
-              <Link to={detailPath}>Xem chi tiết</Link>
-            </Button>
+            {item.city && (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1E3A5F] opacity-75 transition group-hover:opacity-100">
+                <span>{item.city}</span>
+                <ArrowRight size={13} />
+              </span>
+            )}
           </div>
         </div>
       </div>

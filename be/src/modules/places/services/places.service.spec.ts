@@ -12,6 +12,7 @@ import {
 } from '../exceptions/place.exceptions';
 import { InvalidPlaceImageException, PlaceImageNotFoundException } from '../exceptions/place-image.exceptions';
 import type { PlaceRepository } from '../interfaces/place.repository.interface';
+import { ListPlaceReviewsRequest } from '../dtos/requests/list-place-reviews.request';
 import { ListPlacesRequest } from '../dtos/requests/list-places.request';
 import { MapPlacesRequest } from '../dtos/requests/map-places.request';
 import { PlacesService } from './places.service';
@@ -67,8 +68,11 @@ describe('PlacesService', () => {
       resolveAiPlaceIds: jest.fn(),
       findByExternalProviderId: jest.fn(),
       findPage: jest.fn(),
+      findSimilarPlaces: jest.fn(),
+      findPlaceReviews: jest.fn(),
       findMapPoints: jest.fn(),
       findCatalogOptions: jest.fn(),
+      findPreferenceOptions: jest.fn(),
       create: createPlace,
       save: savePlace,
       delete: jest.fn(),
@@ -314,5 +318,70 @@ describe('PlacesService', () => {
 
     expect(result.items).toHaveLength(40);
     expect(result).toMatchObject({ limit: 40, truncated: true });
+  });
+
+  it('loads similar places after verifying the target place exists', async () => {
+    const target = place();
+    const similar = place({ id: '22222222-2222-4222-8222-222222222222', name: 'West Lake' });
+    repository.findById.mockResolvedValue(target);
+    repository.findSimilarPlaces.mockResolvedValue([
+      {
+        place: similar,
+        category: 'ATTRACTION',
+        categories: [{ code: 'ATTRACTION', name: 'Điểm tham quan' }],
+        tags: ['Văn hóa', 'Thiên nhiên'],
+        primaryImageUrl: null,
+        price: null,
+      },
+    ]);
+
+    const items = await service.findSimilarPlaces(target.id, 4);
+
+    expect(repository.findById).toHaveBeenCalledWith(target.id);
+    expect(repository.findSimilarPlaces).toHaveBeenCalledWith(target.id, 4);
+    expect(items).toHaveLength(1);
+    expect(items[0].tags).toEqual(['Văn hóa', 'Thiên nhiên']);
+  });
+
+  it('loads paginated place reviews with star filter', async () => {
+    const target = place();
+    repository.findById.mockResolvedValue(target);
+    repository.findPlaceReviews.mockResolvedValue({
+      items: [
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          placeId: target.id,
+          userId: null,
+          authorName: 'Anonymous',
+          isAnonymous: true,
+          rating: 5,
+          content: 'Cảnh đẹp và yên bình.',
+          occurredAt: new Date('2026-10-01T00:00:00.000Z'),
+        },
+      ],
+      total: 1,
+      summary: {
+        averageRating: 5,
+        totalCount: 1,
+        distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 1 },
+      },
+    });
+
+    const query = Object.assign(new ListPlaceReviewsRequest(), {
+      page: 1,
+      limit: 10,
+      rating: 5,
+    });
+    const result = await service.findPlaceReviews(target.id, query);
+
+    expect(repository.findPlaceReviews).toHaveBeenCalledWith(target.id, {
+      page: 1,
+      limit: 10,
+      rating: 5,
+    });
+    expect(result.items[0]).toMatchObject({
+      authorName: 'Anonymous',
+      isAnonymous: true,
+    });
   });
 });

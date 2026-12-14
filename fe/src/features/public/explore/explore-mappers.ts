@@ -16,13 +16,17 @@ export const QUICK_RECOMMENDATION_PREFS = [
 ]
 
 export function destinationToPoi(item: Destination): ExplorePoiItem {
+  const categoryNames = item.categories?.length
+    ? item.categories.map(entry => entry.name).filter(Boolean)
+    : [formatPoiCategory(item.category, 'destination')]
   return {
     id: item.id,
     type: 'destination',
     name: item.name,
     city: item.city,
     address: item.region,
-    category: formatPoiCategory(item.category, 'destination'),
+    category: categoryNames[0] ?? formatPoiCategory(item.category, 'destination'),
+    categories: categoryNames,
     lat: item.lat ?? null,
     lng: item.lng ?? null,
     rating: item.rating ?? null,
@@ -38,13 +42,15 @@ export function destinationToPoi(item: Destination): ExplorePoiItem {
 }
 
 export function recommendationToPoi(item: TravelRecommendation): ExplorePoiItem {
+  const primaryCategory = formatPoiCategory(item.category, item.type)
   return {
     id: item.id,
     type: item.type,
     name: item.name,
     city: item.city,
     address: item.address ?? null,
-    category: formatPoiCategory(item.category, item.type),
+    category: primaryCategory,
+    categories: primaryCategory ? [primaryCategory] : [],
     lat: item.lat ?? null,
     lng: item.lng ?? null,
     rating: item.rating ?? null,
@@ -55,7 +61,6 @@ export function recommendationToPoi(item: TravelRecommendation): ExplorePoiItem 
     estimatedVisitDurationMinutes: item.estimatedVisitDurationMinutes ?? null,
     price: item.price,
     description: item.description,
-    reason: item.reason,
     tags: item.tags,
     rawRecommendation: item,
   }
