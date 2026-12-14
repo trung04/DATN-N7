@@ -8,13 +8,16 @@ import {
 } from '../exceptions/place.exceptions';
 import type {
   CreatePlaceData,
+  FindPlaceReviewsOptions,
   FindPlacesOptions,
   FindMapPlacesOptions,
   PlaceDetailsData,
   PlaceCatalogOptions,
   PlaceCatalogWriteData,
   PlacePage,
+  PlaceReferencePriceData,
   PlaceRepository,
+  PlaceReviewsPageData,
   PlaceSummaryData,
   MapPlacePointData,
   PlacePriceData,
@@ -30,7 +33,7 @@ interface PlaceCatalogRow {
     altText: string | null;
     attributionText: string | null;
   }>;
-  price: { minPrice: number; maxPrice: number; currency: string; pricingUnit: string; description: string | null } | null;
+  referencePrices: PlaceReferencePriceData[];
 }
 
 @Injectable()
@@ -203,6 +206,195 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
     return {
       items: places.map((place) => this.toSummary(place, catalog.get(place.id))),
       total,
+    };
+  }
+
+  async findSimilarPlaces(
+    placeId: string,
+    limit: number,
+  ): Promise<PlaceSummaryData[]> {
+    const rows = (await this.repository.query(
+      `
+        WITH target AS (
+          SELECT id, city
+          FROM places
+          WHERE id = $1 AND deleted_at IS NULL
+        ),
+        target_topics AS (
+          SELECT topic_id
+          FROM place_topics
+          WHERE place_id = $1 AND deleted_at IS NULL
+        ),
+        target_categories AS (
+          SELECT place_category_id
+          FROM place_category_mappings
+          WHERE place_id = $1 AND deleted_at IS NULL
+        )
+        SELECT p.id
+        FROM places p
+        CROSS JOIN target t
+        WHERE p.deleted_at IS NULL
+          AND p.status = 'ACTIVE'
+          AND p.id <> t.id
+        ORDER BY
+          (
+            COALESCE((
+              SELECT count(*)::int * 3
+              FROM place_topics pt
+              INNER JOIN target_topics tt ON tt.topic_id = pt.topic_id
+              WHERE pt.place_id = p.id AND pt.deleted_at IS NULL
+            ), 0)
+            + COALESCE((
+              SELECT count(*)::int * 2
+              FROM place_category_mappings pcm
+              INNER JOIN target_categories tc ON tc.place_category_id = pcm.place_category_id
+              WHERE pcm.place_id = p.id AND pcm.deleted_at IS NULL
+            ), 0)
+            + CASE
+                WHEN t.city IS NOT NULL AND p.city IS NOT NULL AND p.city = t.city THEN 2
+                ELSE 0
+              END
+          ) DESC,
+          p.average_rating DESC NULLS LAST,
+          p.review_count DESC,
+          p.id ASC
+        LIMIT $2
+      `,
+      [placeId, limit],
+    )) as Array<{ id: string }>;
+
+    const ids = rows.map((row) => row.id);
+    if (!ids.length) return [];
+
+    const places = await this.repository
+      .createQueryBuilder('place')
+      .where('place.id IN (:...ids)', { ids })
+      .getMany();
+    const byId = new Map(places.map((place) => [place.id, place]));
+    const ordered = ids
+      .map((id) => byId.get(id))
+      .filter((place): place is PlaceEntity => Boolean(place));
+    const catalog = await this.catalogRows(ordered.map((place) => place.id));
+    return ordered.map((place) => this.toSummary(place, catalog.get(place.id)));
+  }
+
+  async findPlaceReviews(
+    placeId: string,
+    options: FindPlaceReviewsOptions,
+  ): Promise<PlaceReviewsPageData> {
+    const offset = (options.page - 1) * options.limit;
+    const hasRating = options.rating !== undefined;
+    const filterParams: unknown[] = hasRating
+      ? [placeId, options.rating, options.limit, offset]
+      : [placeId, options.limit, offset];
+    const ratingClause = hasRating ? 'AND ROUND(pr.rating) = $2' : '';
+    const limitParam = hasRating ? '$3' : '$2';
+    const offsetParam = hasRating ? '$4' : '$3';
+
+    const [summaryRows, countRows, itemRows] = (await Promise.all([
+      this.repository.query(
+        `
+          SELECT
+            COUNT(*)::int AS "totalCount",
+            COALESCE(ROUND(AVG(pr.rating)::numeric, 2), 0)::float8 AS "averageRating",
+            COUNT(*) FILTER (WHERE ROUND(pr.rating) = 1)::int AS "star1",
+            COUNT(*) FILTER (WHERE ROUND(pr.rating) = 2)::int AS "star2",
+            COUNT(*) FILTER (WHERE ROUND(pr.rating) = 3)::int AS "star3",
+            COUNT(*) FILTER (WHERE ROUND(pr.rating) = 4)::int AS "star4",
+            COUNT(*) FILTER (WHERE ROUND(pr.rating) = 5)::int AS "star5"
+          FROM places_review pr
+          WHERE pr.place_id = $1
+            AND pr.deleted_at IS NULL
+            AND pr.status = 'VISIBLE'
+        `,
+        [placeId],
+      ),
+      this.repository.query(
+        `
+          SELECT COUNT(*)::int AS total
+          FROM places_review pr
+          WHERE pr.place_id = $1
+            AND pr.deleted_at IS NULL
+            AND pr.status = 'VISIBLE'
+            ${ratingClause}
+        `,
+        hasRating ? [placeId, options.rating] : [placeId],
+      ),
+      this.repository.query(
+        `
+          SELECT
+            pr.id,
+            pr.place_id AS "placeId",
+            pr.user_id AS "userId",
+            COALESCE(NULLIF(btrim(u.display_name), ''), NULLIF(btrim(u.username), '')) AS "resolvedAuthorName",
+            pr.rating::float8 AS rating,
+            pr.content,
+            pr.occurred_at AS "occurredAt"
+          FROM places_review pr
+          LEFT JOIN users u
+            ON u.id = pr.user_id
+           AND u.deleted_at IS NULL
+          WHERE pr.place_id = $1
+            AND pr.deleted_at IS NULL
+            AND pr.status = 'VISIBLE'
+            ${ratingClause}
+          ORDER BY pr.occurred_at DESC, pr.id DESC
+          LIMIT ${limitParam} OFFSET ${offsetParam}
+        `,
+        filterParams,
+      ),
+    ])) as [
+      Array<{
+        totalCount: number;
+        averageRating: number;
+        star1: number;
+        star2: number;
+        star3: number;
+        star4: number;
+        star5: number;
+      }>,
+      Array<{ total: number }>,
+      Array<{
+        id: string;
+        placeId: string;
+        userId: string | null;
+        resolvedAuthorName: string | null;
+        rating: number;
+        content: string;
+        occurredAt: Date | string;
+      }>,
+    ];
+
+    const summaryRow = summaryRows[0];
+    return {
+      items: itemRows.map((row) => {
+        const isAnonymous = !row.userId || !row.resolvedAuthorName;
+        return {
+          id: row.id,
+          placeId: row.placeId,
+          userId: row.userId,
+          authorName: isAnonymous ? 'Anonymous' : row.resolvedAuthorName!,
+          isAnonymous,
+          rating: Number(row.rating),
+          content: row.content,
+          occurredAt:
+            row.occurredAt instanceof Date
+              ? row.occurredAt
+              : new Date(row.occurredAt),
+        };
+      }),
+      total: countRows[0]?.total ?? 0,
+      summary: {
+        averageRating: Number(summaryRow?.averageRating ?? 0),
+        totalCount: summaryRow?.totalCount ?? 0,
+        distribution: {
+          1: summaryRow?.star1 ?? 0,
+          2: summaryRow?.star2 ?? 0,
+          3: summaryRow?.star3 ?? 0,
+          4: summaryRow?.star4 ?? 0,
+          5: summaryRow?.star5 ?? 0,
+        },
+      },
     };
   }
 
@@ -621,25 +813,31 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
               AND pi.deleted_at IS NULL
               AND i.deleted_at IS NULL
           ), '[]'::jsonb) AS images,
-          (
-            SELECT jsonb_build_object(
-              'minPrice', rp.min_price,
-              'maxPrice', rp.max_price,
-              'currency', rp.currency,
-              'pricingUnit', rp.pricing_unit,
-              'description', rp.description
+          COALESCE((
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'id', rp.id,
+                'costType', rp.cost_type,
+                'minPrice', rp.min_price::float8,
+                'maxPrice', rp.max_price::float8,
+                'currency', btrim(rp.currency),
+                'pricingUnit', rp.pricing_unit,
+                'description', rp.description,
+                'priceSource', rp.price_source,
+                'validFrom', to_char(rp.valid_from, 'YYYY-MM-DD'),
+                'validUntil', to_char(rp.valid_until, 'YYYY-MM-DD')
+              )
+              ORDER BY
+                CASE WHEN rp.cost_type = 'ADMISSION' THEN 0 ELSE 1 END,
+                rp.valid_from DESC NULLS LAST,
+                rp.id
             )
             FROM reference_prices rp
             WHERE rp.place_id = p.id
               AND rp.deleted_at IS NULL
               AND (rp.valid_from IS NULL OR rp.valid_from <= CURRENT_DATE)
               AND (rp.valid_until IS NULL OR rp.valid_until >= CURRENT_DATE)
-            ORDER BY
-              CASE WHEN rp.cost_type = 'ADMISSION' THEN 0 ELSE 1 END,
-              rp.valid_from DESC NULLS LAST,
-              rp.id
-            LIMIT 1
-          ) AS price
+          ), '[]'::jsonb) AS "referencePrices"
         FROM places p
         WHERE p.id = ANY($1::uuid[])
       `,
@@ -652,11 +850,22 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
     place: PlaceEntity,
     catalog?: PlaceCatalogRow,
   ): PlaceSummaryData {
+    const primaryPrice = catalog?.referencePrices?.[0] ?? null;
     return {
       place,
       category: catalog?.categories[0]?.code ?? null,
+      categories: catalog?.categories ?? [],
+      tags: catalog?.tags ?? [],
       primaryImageUrl: catalog?.images[0]?.imageUrl ?? null,
-      price: catalog?.price ?? null,
+      price: primaryPrice
+        ? {
+            minPrice: primaryPrice.minPrice,
+            maxPrice: primaryPrice.maxPrice,
+            currency: primaryPrice.currency,
+            pricingUnit: primaryPrice.pricingUnit,
+            description: primaryPrice.description,
+          }
+        : null,
     };
   }
 
@@ -669,6 +878,7 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
       categories: catalog?.categories ?? [],
       tags: catalog?.tags ?? [],
       images: catalog?.images ?? [],
+      referencePrices: catalog?.referencePrices ?? [],
     };
   }
 }

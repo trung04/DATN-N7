@@ -69,14 +69,55 @@ export function usePublicPlace(placeId: string | undefined) {
     enabled: Boolean(placeId),
   })
 }
-export function usePlaceReviews(placeId: string | undefined) {
+export function useSimilarPlaces(placeId: string | undefined, limit = 4) {
   return useQuery({
-    queryKey: queryKeys.placeReviews(placeId),
+    queryKey: queryKeys.similarPlaces(placeId, limit),
     queryFn: async ({ signal }) => {
-      if (!placeId || isMock) return { total: 0, items: [] }
-      return api.placeReviews(placeId, signal)
+      if (!placeId) return []
+      if (!isMock) return api.similarPlaces(placeId, limit, signal)
+      const catalog = await repo.publicData()
+      const current = catalog.destinations.find(place => place.id === placeId)
+      if (!current) return []
+      return catalog.destinations
+        .filter(place => place.id !== placeId)
+        .sort((left, right) => {
+          const leftScore =
+            left.tags.filter(tag => current.tags.includes(tag)).length * 3 +
+            (left.city === current.city ? 2 : 0)
+          const rightScore =
+            right.tags.filter(tag => current.tags.includes(tag)).length * 3 +
+            (right.city === current.city ? 2 : 0)
+          return rightScore - leftScore
+        })
+        .slice(0, limit)
+    },
+    enabled: Boolean(placeId),
+    staleTime: 5 * 60 * 1000,
+  })
+}
+export function usePlaceReviews(
+  placeId: string | undefined,
+  options?: { page?: number; limit?: number; rating?: number },
+) {
+  return useQuery({
+    queryKey: queryKeys.placeReviews(placeId, options),
+    queryFn: async ({ signal }) => {
+      if (!placeId || isMock) {
+        return {
+          total: 0,
+          items: [],
+          meta: { page: options?.page ?? 1, limit: options?.limit ?? 10, total: 0 },
+          summary: {
+            averageRating: 0,
+            totalCount: 0,
+            distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+          },
+        }
+      }
+      return api.placeReviews(placeId, options, signal)
     },
     enabled: Boolean(placeId) && !isMock,
+    placeholderData: previous => previous,
     staleTime: 5 * 60 * 1000,
   })
 }

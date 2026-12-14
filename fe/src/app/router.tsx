@@ -59,7 +59,9 @@ const PartnerSettlements = lazy(() => import('@/features/partner/settlements').t
 
 function Guard({ role }: { role: Role }) {
   const user = useSession(s => s.user)
+  const authReady = useSession(s => s.authReady)
   const location = useLocation()
+  if (!authReady) return <LoadingState />
   if (!user) {
     const loginPath = role === 'admin' ? '/admin/dang-nhap' : role === 'partner' ? '/chu-khach-san/dang-nhap' : '/dang-nhap'
     return <Navigate replace to={loginPath + '?returnTo=' + encodeURIComponent(location.pathname + location.search)} />

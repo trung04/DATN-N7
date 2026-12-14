@@ -40,6 +40,7 @@ export interface ExplorePoiItem {
   city: string
   address?: string | null
   category?: string | null
+  categories?: string[]
   lat?: number | null
   lng?: number | null
   rating?: number | null

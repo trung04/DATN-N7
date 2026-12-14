@@ -1,12 +1,16 @@
 import {
   PlaceListResponse,
   PlacePriceResponse,
+  PlaceReferencePriceResponse,
   PlaceResponse,
+  PlaceReviewsPageResponse,
   PlaceSummaryResponse,
 } from '../dtos/responses/place.response';
 import type {
   PlaceDetailsData,
   PlacePriceData,
+  PlaceReferencePriceData,
+  PlaceReviewsPageData,
   PlaceSummaryData,
 } from '../interfaces/place.repository.interface';
 
@@ -18,6 +22,8 @@ export class PlaceMapper {
       name: place.name,
       city: place.city,
       category: item.category,
+      categories: item.categories ?? [],
+      tags: item.tags ?? [],
       address: place.address,
       latitude: place.latitude,
       longitude: place.longitude,
@@ -37,8 +43,6 @@ export class PlaceMapper {
       countryCode: place.countryCode,
       provinceCode: place.provinceCode,
       timezone: place.timezone,
-      categories: item.categories,
-      tags: item.tags,
       amenities: place.amenities,
       images: item.images.map((image, index) => ({
         imageUrl: image.imageUrl,
@@ -46,6 +50,9 @@ export class PlaceMapper {
         altText: image.altText,
         attributionText: image.attributionText,
       })),
+      referencePrices: (item.referencePrices ?? []).map((price) =>
+        this.toReferencePrice(price),
+      ),
       openingHours: place.openingHours,
       bestVisitTimes: place.bestVisitTimes,
       suitableFor: place.suitableFor,
@@ -77,6 +84,31 @@ export class PlaceMapper {
     };
   }
 
+  static toReviewsPageResponse(
+    result: PlaceReviewsPageData,
+    page: number,
+    limit: number,
+  ): PlaceReviewsPageResponse {
+    return {
+      data: result.items.map((item) => ({
+        id: item.id,
+        placeId: item.placeId,
+        userId: item.userId,
+        authorName: item.authorName,
+        isAnonymous: item.isAnonymous,
+        rating: item.rating,
+        content: item.content,
+        occurredAt: item.occurredAt.toISOString(),
+      })),
+      meta: {
+        page,
+        limit,
+        total: result.total,
+      },
+      summary: result.summary,
+    };
+  }
+
   private static toPrice(
     price: PlacePriceData | null,
   ): PlacePriceResponse | null {
@@ -88,6 +120,24 @@ export class PlaceMapper {
       currency: price.currency,
       pricingUnit: price.pricingUnit,
       description: price.description,
+    };
+  }
+
+  private static toReferencePrice(
+    price: PlaceReferencePriceData,
+  ): PlaceReferencePriceResponse {
+    return {
+      id: price.id,
+      costType: price.costType,
+      isFree: price.minPrice === 0 && price.maxPrice === 0,
+      minPrice: price.minPrice,
+      maxPrice: price.maxPrice,
+      currency: price.currency,
+      pricingUnit: price.pricingUnit,
+      description: price.description,
+      priceSource: price.priceSource,
+      validFrom: price.validFrom,
+      validUntil: price.validUntil,
     };
   }
 }

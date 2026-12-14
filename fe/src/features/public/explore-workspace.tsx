@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { List, Map as MapIcon, MessageSquareText, Search, Sparkles, X } from 'lucide-react'
 import { AppErrorBoundary } from '@/app/error-boundary'
@@ -7,11 +7,9 @@ import { Pagination } from '@/components/pagination'
 import { workspacePaneClass } from '@/components/shared/workspace-layout'
 import { WorkspaceGrid, WorkspaceMobileTabs } from '@/components/shared/workspace-shell'
 import { Button } from '@/components/ui/button'
-import { TravelAssistantChatPanel } from '@/features/ai-assistant/chat-panel'
 import { ExplorePoiCard } from '@/features/ai-assistant/explore-poi-card'
-import { PoiResultsMap } from '@/features/ai-assistant/poi-results-map'
 import type { ExplorePoiItem } from '@/features/ai-assistant/types'
-import { useExploreRecommendations, usePublicPlaceOptions, usePublicPlaces } from '@/hooks/data'
+import { useExploreRecommendations, useFavorites, usePublicPlaceOptions, usePublicPlaces } from '@/hooks/data'
 import { readPage, readPageSize } from '@/lib/pagination'
 import { usePagination } from '@/lib/use-pagination'
 import { errorMessage, uid } from '@/lib/utils'
@@ -21,6 +19,13 @@ import { useSession } from '@/stores/session'
 import { destinationToPoi, recommendationToPoi } from './explore/explore-mappers'
 import { ExploreRecommendationsPanel } from './explore/explore-recommendations-panel'
 import { ExploreSearchHeader } from './explore/explore-search-header'
+
+const LazyTravelAssistantChatPanel = lazy(() =>
+  import('@/features/ai-assistant/chat-panel').then(m => ({ default: m.TravelAssistantChatPanel })),
+)
+const LazyPoiResultsMap = lazy(() =>
+  import('@/features/ai-assistant/poi-results-map').then(m => ({ default: m.PoiResultsMap })),
+)
 
 const EXPLORE_CHAT_CHIPS = {
   recommendation: [
@@ -120,6 +125,11 @@ export function ExploreWorkspacePage() {
     true,
   )
   const options = usePublicPlaceOptions()
+  const { data: favorites } = useFavorites()
+  const favoriteKeys = useMemo(
+    () => new Set((favorites ?? []).map(item => `${item.targetType}:${item.targetId}`)),
+    [favorites],
+  )
   const { page, size, setPage, setSize } = usePagination(places.data?.meta.total, defaultPageSize)
 
   const [mobileTab, setMobileTab] = useState<'chat' | 'list' | 'map'>('list')
@@ -278,6 +288,8 @@ export function ExploreWorkspacePage() {
   }
 
   const effectiveMapExpanded = mapOpen && mapExpanded
+  const shouldMountChat = !effectiveMapExpanded && (chatOpen || mobileTab === 'chat')
+  const shouldMountMap = mapOpen || mobileTab === 'map'
   const cardGridClass =
     mapOpen || chatOpen
       ? 'grid gap-4 sm:grid-cols-2'
@@ -309,71 +321,79 @@ export function ExploreWorkspacePage() {
       />
 
       <WorkspaceGrid desktopGridClass={desktopGridClass}>
-        {!effectiveMapExpanded && (
+        {shouldMountChat && (
           <div
             className={workspacePaneClass({
               mobileActive: mobileTab === 'chat',
               desktopOpen: chatOpen,
             })}
           >
-            <TravelAssistantChatPanel
-              title="Trợ lý Khám phá AI"
-              subtitle={
-                discoveryMode === 'search'
-                  ? 'Tìm kiếm ngữ nghĩa & diễn giải địa điểm'
-                  : 'Gợi ý cá nhân hóa & giải thích lý do phù hợp'
-              }
-              placeholder={
-                discoveryMode === 'search'
-                  ? 'Ví dụ: Tìm quán cà phê yên tĩnh view biển ở Đà Nẵng...'
-                  : 'Ví dụ: Gợi ý chỗ đi chơi buổi tối cho cặp đôi ở Hội An...'
-              }
-              quickChips={[...EXPLORE_CHAT_CHIPS[discoveryMode]]}
-              messages={chatMessages}
-              busy={chatBusy}
-              activeResultTurnId={showingAiResults ? activeTurnId : null}
-              headerAddon={
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-slate-500">Chế độ:</span>
-                  <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
-                    {(
-                      [
-                        ['recommendation', 'Gợi ý AI', Sparkles],
-                        ['search', 'Tìm ngữ nghĩa', Search],
-                      ] as const
-                    ).map(([modeKey, label, Icon]) => (
-                      <button
-                        key={modeKey}
-                        type="button"
-                        aria-pressed={discoveryMode === modeKey}
-                        onClick={() => setDiscoveryMode(modeKey)}
-                        className={
-                          'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ' +
-                          (discoveryMode === modeKey
-                            ? 'bg-[#1E3A5F] text-white'
-                            : 'text-slate-600 hover:bg-slate-100')
-                        }
-                      >
-                        <Icon size={12} />
-                        <span>{label}</span>
-                      </button>
-                    ))}
-                  </div>
+            <Suspense
+              fallback={
+                <div className="flex h-full min-h-[460px] items-center justify-center rounded-2xl border border-slate-200 bg-white lg:min-h-0">
+                  <LoadingState />
                 </div>
               }
-              onSend={sendExploreChat}
-              onReset={() => {
-                chatReqSeqRef.current += 1
-                setChatBusy(false)
-                resetConversation()
-              }}
-              onClose={() => setChatOpen(false)}
-              onOpenResultTurn={turnId => {
-                setActiveTurnId(turnId)
-                setViewMode('ai')
-                setMobileTab('list')
-              }}
-            />
+            >
+              <LazyTravelAssistantChatPanel
+                title="Trợ lý Khám phá AI"
+                subtitle={
+                  discoveryMode === 'search'
+                    ? 'Tìm kiếm ngữ nghĩa & diễn giải địa điểm'
+                    : 'Gợi ý cá nhân hóa & giải thích lý do phù hợp'
+                }
+                placeholder={
+                  discoveryMode === 'search'
+                    ? 'Ví dụ: Tìm quán cà phê yên tĩnh view biển ở Đà Nẵng...'
+                    : 'Ví dụ: Gợi ý chỗ đi chơi buổi tối cho cặp đôi ở Hội An...'
+                }
+                quickChips={[...EXPLORE_CHAT_CHIPS[discoveryMode]]}
+                messages={chatMessages}
+                busy={chatBusy}
+                activeResultTurnId={showingAiResults ? activeTurnId : null}
+                headerAddon={
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-slate-500">Chế độ:</span>
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+                      {(
+                        [
+                          ['recommendation', 'Gợi ý AI', Sparkles],
+                          ['search', 'Tìm ngữ nghĩa', Search],
+                        ] as const
+                      ).map(([modeKey, label, Icon]) => (
+                        <button
+                          key={modeKey}
+                          type="button"
+                          aria-pressed={discoveryMode === modeKey}
+                          onClick={() => setDiscoveryMode(modeKey)}
+                          className={
+                            'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ' +
+                            (discoveryMode === modeKey
+                              ? 'bg-[#1E3A5F] text-white'
+                              : 'text-slate-600 hover:bg-slate-100')
+                          }
+                        >
+                          <Icon size={12} />
+                          <span>{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                }
+                onSend={sendExploreChat}
+                onReset={() => {
+                  chatReqSeqRef.current += 1
+                  setChatBusy(false)
+                  resetConversation()
+                }}
+                onClose={() => setChatOpen(false)}
+                onOpenResultTurn={turnId => {
+                  setActiveTurnId(turnId)
+                  setViewMode('ai')
+                  setMobileTab('list')
+                }}
+              />
+            </Suspense>
           </div>
         )}
 
@@ -435,6 +455,7 @@ export function ExploreWorkspacePage() {
                 slideSize={slideSize}
                 cardGridClass={cardGridClass}
                 activePoiId={activePoiId}
+                favoriteKeys={favoriteKeys}
                 onRefresh={() => {
                   setRecSlide(0)
                   const currentIds = (recommendations.data?.items ?? []).map(item => item.id)
@@ -484,6 +505,8 @@ export function ExploreWorkspacePage() {
                         item={poi}
                         layout="grid"
                         active={activePoiId === poi.id}
+                        saved={favoriteKeys.has(`${poi.type === 'hotel' ? 'HOTEL' : 'PLACE'}:${poi.id}`)}
+                        eagerImage={!showRecommendationsBody && index < 4}
                         onHover={setHoveredPoiId}
                         onSelect={item => {
                           focusPoi(item.id)
@@ -520,6 +543,8 @@ export function ExploreWorkspacePage() {
                             item={poi}
                             layout="grid"
                             active={activePoiId === poi.id}
+                            saved={favoriteKeys.has(`${poi.type === 'hotel' ? 'HOTEL' : 'PLACE'}:${poi.id}`)}
+                            eagerImage={!showRecommendationsBody && index < 4}
                             onHover={setHoveredPoiId}
                             onSelect={item => {
                               focusPoi(item.id)
@@ -549,32 +574,42 @@ export function ExploreWorkspacePage() {
           </section>
         )}
 
-        <div
-          className={workspacePaneClass({
-            mobileActive: mobileTab === 'map',
-            desktopOpen: mapOpen,
-          })}
-        >
-          <AppErrorBoundary compact title="Không thể hiển thị bản đồ khám phá">
-            <PoiResultsMap
-              items={visibleMapPois}
-              activeId={activePoiId}
-              hoveredId={hoveredPoiId}
-              onlyShowActiveMarker
-              pinIndexOffset={(page - 1) * size}
-              expanded={effectiveMapExpanded}
-              onToggleExpand={() => setMapExpanded(current => !current)}
-              onClose={() => {
-                setMapOpen(false)
-                setMapExpanded(false)
-              }}
-              onSelectPoi={poiId => {
-                focusPoi(poiId, true)
-                if (mapExpanded) setMapExpanded(false)
-              }}
-            />
-          </AppErrorBoundary>
-        </div>
+        {shouldMountMap && (
+          <div
+            className={workspacePaneClass({
+              mobileActive: mobileTab === 'map',
+              desktopOpen: mapOpen,
+            })}
+          >
+            <AppErrorBoundary compact title="Không thể hiển thị bản đồ khám phá">
+              <Suspense
+                fallback={
+                  <div className="flex h-full min-h-[460px] items-center justify-center rounded-2xl border border-slate-200 bg-slate-100 lg:min-h-0">
+                    <LoadingState />
+                  </div>
+                }
+              >
+                <LazyPoiResultsMap
+                  items={visibleMapPois}
+                  activeId={activePoiId}
+                  hoveredId={hoveredPoiId}
+                  onlyShowActiveMarker
+                  pinIndexOffset={(page - 1) * size}
+                  expanded={effectiveMapExpanded}
+                  onToggleExpand={() => setMapExpanded(current => !current)}
+                  onClose={() => {
+                    setMapOpen(false)
+                    setMapExpanded(false)
+                  }}
+                  onSelectPoi={poiId => {
+                    focusPoi(poiId, true)
+                    if (mapExpanded) setMapExpanded(false)
+                  }}
+                />
+              </Suspense>
+            </AppErrorBoundary>
+          </div>
+        )}
       </WorkspaceGrid>
 
       {!chatOpen && !effectiveMapExpanded && (

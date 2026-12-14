@@ -61,6 +61,8 @@ describe('Places API (e2e)', () => {
     findPage: jest.fn(),
     findById: jest.fn(),
     findDetailsById: jest.fn(),
+    findSimilarPlaces: jest.fn(),
+    findPlaceReviews: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
   };
@@ -145,6 +147,71 @@ describe('Places API (e2e)', () => {
       .expect('Content-Type', /application\/problem\+json/)
       .expect(({ body }) => {
         expect(body.code).toBe('PLACE_NOT_FOUND');
+      });
+  });
+
+  it('lists similar places with categories and topic tags', async () => {
+    service.findSimilarPlaces.mockResolvedValue([
+      {
+        place: entity,
+        category: 'ATTRACTION',
+        categories: [{ code: 'ATTRACTION', name: 'Điểm tham quan' }],
+        tags: ['Văn hóa', 'Khám phá'],
+        primaryImageUrl: '/images/hoan-kiem-lake.jpg',
+        price: null,
+      },
+    ]);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/places/${id}/similar?limit=4`)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.data).toHaveLength(1);
+        expect(body.data[0]).toMatchObject({
+          id,
+          categories: [{ code: 'ATTRACTION', name: 'Điểm tham quan' }],
+          tags: ['Văn hóa', 'Khám phá'],
+        });
+      });
+  });
+
+  it('lists place reviews with anonymous fallback and rating distribution', async () => {
+    service.findPlaceReviews.mockResolvedValue({
+      items: [
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          placeId: id,
+          userId: null,
+          authorName: 'Anonymous',
+          isAnonymous: true,
+          rating: 5,
+          content: 'Địa điểm rất sạch và thoáng.',
+          occurredAt: new Date('2026-10-05T10:00:00.000Z'),
+        },
+      ],
+      total: 1,
+      summary: {
+        averageRating: 5,
+        totalCount: 1,
+        distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 1 },
+      },
+    });
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/places/${id}/reviews?page=1&limit=10&rating=5`)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.meta).toEqual({ page: 1, limit: 10, total: 1 });
+        expect(body.summary).toMatchObject({
+          averageRating: 5,
+          totalCount: 1,
+          distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 1 },
+        });
+        expect(body.data[0]).toMatchObject({
+          authorName: 'Anonymous',
+          isAnonymous: true,
+          rating: 5,
+        });
       });
   });
 

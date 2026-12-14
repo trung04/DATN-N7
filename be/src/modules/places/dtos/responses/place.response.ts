@@ -44,6 +44,14 @@ export class PlacePriceResponse {
   description: string | null;
 }
 
+export class PlaceReferencePriceResponse extends PlacePriceResponse {
+  id: string;
+  costType: string;
+  priceSource: string | null;
+  validFrom: string | null;
+  validUntil: string | null;
+}
+
 export class PlaceContactResponse {
   phone: string | null;
   website: string | null;
@@ -63,6 +71,8 @@ export class PlaceSummaryResponse {
   name: string;
   city: string | null;
   category: string | null;
+  categories: PlaceCategoryResponse[];
+  tags: string[];
   address: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -79,16 +89,54 @@ export class PlaceResponse extends PlaceSummaryResponse {
   countryCode: string | null;
   provinceCode: string | null;
   timezone: string | null;
-  categories: PlaceCategoryResponse[];
-  tags: string[];
   amenities: string[];
   images: PlaceImageResponse[];
+  referencePrices: PlaceReferencePriceResponse[];
   openingHours: PlaceOpeningHoursResponse | null;
   bestVisitTimes: string[];
   suitableFor: string[];
   contact: PlaceContactResponse;
   source: PlaceSourceResponse;
   catalogVersion: number;
+}
+
+export class SimilarPlacesResponse {
+  data: PlaceSummaryResponse[];
+}
+
+export class PlaceReviewItemResponse {
+  id: string;
+  placeId: string;
+  userId: string | null;
+  authorName: string;
+  isAnonymous: boolean;
+  rating: number;
+  content: string;
+  occurredAt: string;
+}
+
+export class PlaceReviewDistributionResponse {
+  1: number;
+  2: number;
+  3: number;
+  4: number;
+  5: number;
+}
+
+export class PlaceReviewSummaryResponse {
+  averageRating: number;
+  totalCount: number;
+  distribution: PlaceReviewDistributionResponse;
+}
+
+export class PlaceReviewsPageResponse {
+  data: PlaceReviewItemResponse[];
+  meta: {
+    page: number;
+    limit: number;
+    total: number;
+  };
+  summary: PlaceReviewSummaryResponse;
 }
 
 export class PlaceListResponse {
