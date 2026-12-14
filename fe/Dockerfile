@@ -28,13 +28,17 @@ ENV VITE_MAPBOX_ACCESS_TOKEN=$VITE_MAPBOX_ACCESS_TOKEN
 
 COPY . .
 
-RUN npm run build
+RUN npm run build && node scripts/precompress-dist.mjs
 
 
-# Production runtime
-FROM nginx:stable-alpine AS production
+# Production runtime (Alpine nginx + Brotli filter/static modules)
+FROM alpine:3.21 AS production
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+RUN apk add --no-cache nginx nginx-mod-http-brotli \
+    && ln -sf /dev/stdout /var/log/nginx/access.log \
+    && ln -sf /dev/stderr /var/log/nginx/error.log
+
+COPY nginx.conf /etc/nginx/http.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 
 EXPOSE 80
