@@ -260,7 +260,7 @@ export function CancellationPoliciesPage({ admin = false }: { admin?: boolean })
     <Feedback message={notice} />
     {policies.isPending ? <LoadingState /> : policies.isError
       ? <ErrorState message={errorMessage(policies.error)} retry={() => { void policies.refetch() }} />
-      : <div className="management-results grid gap-3">
+      : <div className="management-results grid auto-rows-max gap-3">
         {activePolicy ? policyCard(activePolicy) : <Card className="rounded-2xl p-5">
           <EmptyState
             title={inactive.length ? 'Chưa có chính sách đang áp dụng' : 'Khách sạn chưa có chính sách hủy'}
