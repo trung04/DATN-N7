@@ -1,9 +1,11 @@
 import {
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { PlatformSettingsService } from '../../platform-settings/platform-settings.service';
 import type {
   ItineraryRoutingGeometry,
   ItineraryRoutingLeg,
@@ -51,10 +53,15 @@ function downsampleCoordinates(
 export class MapboxDirectionsClient {
   private readonly logger = new Logger(MapboxDirectionsClient.name);
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() private readonly settings?: PlatformSettingsService,
+  ) {}
 
   private getAccessToken(): string {
     const token =
+      this.settings?.publicMapToken()?.trim() ||
+      this.config.get<string>('MAPBOX_PUBLIC_TOKEN')?.trim() ||
       this.config.get<string>('MAPBOX_ACCESS_TOKEN')?.trim() ||
       this.config.get<string>('VITE_MAPBOX_ACCESS_TOKEN')?.trim() ||
       '';
