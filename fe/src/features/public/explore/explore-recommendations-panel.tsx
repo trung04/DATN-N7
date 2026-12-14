@@ -21,6 +21,7 @@ export interface ExploreRecommendationsPanelProps {
   slideSize: number
   cardGridClass: string
   activePoiId: string | null
+  favoriteKeys?: ReadonlySet<string>
   onRefresh: () => void
   onToggleBody: () => void
   onTogglePref: (pref: string) => void
@@ -44,6 +45,7 @@ export function ExploreRecommendationsPanel({
   slideSize,
   cardGridClass,
   activePoiId,
+  favoriteKeys,
   onRefresh,
   onToggleBody,
   onTogglePref,
@@ -136,6 +138,8 @@ export function ExploreRecommendationsPanel({
                     item={poi}
                     layout="grid"
                     active={activePoiId === poi.id}
+                    saved={favoriteKeys?.has(`${poi.type === 'hotel' ? 'HOTEL' : 'PLACE'}:${poi.id}`) ?? false}
+                    eagerImage={currentSlide === 0 && index < 4}
                     onHover={onHoverPoi}
                     onSelect={onSelectPoi}
                   />

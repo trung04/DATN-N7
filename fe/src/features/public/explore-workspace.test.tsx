@@ -224,7 +224,7 @@ describe('ExploreWorkspacePage', () => {
 
     expect(screen.getByRole('button', { name: 'Mở Trợ lý Khám phá AI' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Mở Trợ lý Khám phá AI' }))
-    expect(screen.getByRole('button', { name: 'Gợi ý AI' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByRole('button', { name: 'Gợi ý AI' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Tìm ngữ nghĩa' })).toHaveAttribute('aria-pressed', 'false')
 
     // Shows "Gợi ý bởi AI dành cho bạn" section with recommended POIs (without AI reason banner)
@@ -262,7 +262,7 @@ describe('ExploreWorkspacePage', () => {
     expect(screen.getByText('Phù hợp tìm kiếm quán cà phê và không gian biển yên tĩnh')).toBeInTheDocument()
 
     // Map only shows active marker when user clicks "Trên bản đồ"
-    expect(screen.getByTestId('poi-results-map')).toHaveAttribute('data-marker-count', '0')
+    expect(await screen.findByTestId('poi-results-map')).toHaveAttribute('data-marker-count', '0')
     await user.click(screen.getAllByRole('button', { name: 'Trên bản đồ' })[0]!)
     expect(screen.getByTestId('poi-results-map')).toHaveAttribute('data-marker-count', '1')
   })
@@ -285,17 +285,19 @@ describe('ExploreWorkspacePage', () => {
     expect(screen.getByText(/Nên đi vào sáng sớm\./)).toBeInTheDocument()
   })
 
-  it('shows floating bottom-right Map button when map panel is closed', async () => {
+  it('defers mounting the map until the user opens the floating bottom-right Map button', async () => {
     useExploreChatStore.setState({ mapOpen: false })
     const user = userEvent.setup()
     renderExplore()
 
     expect(screen.queryByRole('button', { name: 'Mở Trợ lý AI' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('poi-results-map')).not.toBeInTheDocument()
     const mapFab = screen.getByRole('button', { name: 'Mở Bản đồ' })
     expect(mapFab).toBeInTheDocument()
 
     await user.click(mapFab)
     expect(useExploreChatStore.getState().mapOpen).toBe(true)
     expect(screen.queryByRole('button', { name: 'Mở Bản đồ' })).not.toBeInTheDocument()
+    expect(await screen.findByTestId('poi-results-map')).toBeInTheDocument()
   })
 })

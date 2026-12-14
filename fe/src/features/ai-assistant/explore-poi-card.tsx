@@ -12,13 +12,13 @@ import {
   Star,
 } from 'lucide-react'
 import { PlaceTaxonomyRows } from '@/features/public/components/place-taxonomy-rows'
-import { useFavorites } from '@/hooks/data'
 import { hasValidCoordinates } from '@/lib/coordinates'
 import { summarizeOpeningHours } from '@/lib/opening-hours'
 import { travelImage } from '@/lib/travel-images'
 import { currency, errorMessage } from '@/lib/utils'
 import { isMock, repo } from '@/services'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
 import { formatPoiCategory, type ExplorePoiItem } from './types'
 
@@ -27,6 +27,8 @@ interface Props {
   item: ExplorePoiItem
   layout?: 'grid' | 'row'
   active?: boolean
+  saved?: boolean
+  eagerImage?: boolean
   selectedForPlanner?: boolean
   showPlannerSelect?: boolean
   onSelect?: (item: ExplorePoiItem) => void
@@ -39,6 +41,8 @@ export function ExplorePoiCard({
   item,
   layout = 'row',
   active = false,
+  saved = false,
+  eagerImage = false,
   selectedForPlanner = false,
   showPlannerSelect = false,
   onSelect,
@@ -49,16 +53,11 @@ export function ExplorePoiCard({
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
-  const { data: favorites } = useFavorites()
   const [favError, setFavError] = useState('')
   const [primaryImageFailed, setPrimaryImageFailed] = useState(false)
   const [fallbackImageFailed, setFallbackImageFailed] = useState(false)
 
   const targetType = item.type === 'hotel' ? 'HOTEL' : 'PLACE'
-  const saved =
-    favorites?.some(
-      favorite => favorite.targetId === item.id && favorite.targetType === targetType,
-    ) ?? false
   const fallbackSrc = travelImage(item.city, item.type)
   const imageSrc =
     !primaryImageFailed && item.image
@@ -94,7 +93,7 @@ export function ExplorePoiCard({
     try {
       if (isMock) await repo.toggleFavorite(user.id, item.id)
       else await api.toggleMyFavorite(targetType, item.id)
-      await queryClient.invalidateQueries({ queryKey: ['favorites', user.id] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.favorites(user.id) })
     } catch (error) {
       setFavError(errorMessage(error))
     }
@@ -142,7 +141,9 @@ export function ExplorePoiCard({
             <img
               src={imageSrc}
               alt={item.name}
-              loading="lazy"
+              loading={eagerImage ? 'eager' : 'lazy'}
+              fetchPriority={eagerImage ? 'high' : undefined}
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={() => {
                 if (!primaryImageFailed && item.image) setPrimaryImageFailed(true)
