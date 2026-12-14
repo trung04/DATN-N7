@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -85,6 +86,7 @@ export class PlacesController {
 
   @Get('options')
   @Public()
+  @Header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
   async findCatalogOptions() {
     return this.placesService.findCatalogOptions();
   }
