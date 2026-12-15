@@ -24,6 +24,13 @@ class RecommendationService:
         self.config = config or RankingConfig.from_env()
         self.content = PlaceVectorRepository(qdrant, embedding, collection, vector_name)
         self.model = f"{embedding.model_name}:{embedding.dimensions}:{DOCUMENT_VERSION}"
+        from app.core.config import env
+        if env('AI_VECTOR_STORAGE', 'postgres') == 'qdrant':
+            from app.database.postgres import PostgresStore
+            from app.database.qdrant_vectors import QdrantVectors
+            if not isinstance(store, PostgresStore):
+                raise ValueError('Qdrant-only vector storage requires a production PostgreSQL store')
+            store.vector_storage = QdrantVectors(self.content, self.model)
         signature = self.model + ELIGIBILITY_VERSION + RANKING_VERSION + json.dumps(self.config.__dict__, sort_keys=True)
         self.version = "content-rating-v1-" + hashlib.sha256(signature.encode()).hexdigest()[:10]
         self.lock = threading.RLock()
@@ -44,6 +51,10 @@ class RecommendationService:
                 digest = hashlib.sha256((self.model + text).encode()).hexdigest()
                 with self.store.connection() as db:
                     old = db.execute("SELECT vector,content_hash,model FROM places WHERE id=?", (place_id,)).fetchone()
+                if getattr(self.store, 'vector_storage', None) and old:
+                    loaded = self.store.vector_storage.hydrate([{'id':place_id,'vector':None,
+                        'content_hash':old[1],'model':old[2],'indexed':1}])[0]
+                    old = (loaded['vector'],old[1],old[2])
                 reused = bool(old and old[1] == digest and old[2] == self.model and old[0])
                 if reused:
                     vector = json.loads(old[0])

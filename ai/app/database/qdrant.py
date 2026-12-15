@@ -1,5 +1,6 @@
 from app.core.config import env
 from qdrant_client import QdrantClient
+from urllib.parse import urlsplit
 
 
 class QdrantService:
@@ -10,8 +11,16 @@ class QdrantService:
         if not self.collection_name:
             raise ValueError("Chưa cấu hình QDRANT_COLLECTION trong .env")
 
+        url = env('QDRANT_URL', 'http://localhost:6333').strip()
+        key = env('QDRANT_API_KEY', '').strip() or None
+        parsed = urlsplit(url)
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError('QDRANT_URL must be an HTTP(S) endpoint without credentials')
+        if key and parsed.scheme != 'https':
+            raise ValueError('Qdrant API key requires an HTTPS endpoint')
         self.client = QdrantClient(
-            url = env("QDRANT_URL","http://localhost:6333"),
+            url = url,
+            api_key = key,
             timeout = 30
         )
 

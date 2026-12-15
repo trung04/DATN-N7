@@ -60,6 +60,20 @@ class Connection:
 class PostgresStore(PlaceRepository, UserRepository, InteractionRepository, RecommendationRepository, EvaluationRepository):
     dialect = 'postgres'
     schema = 'ai_service'
+    vector_storage = None
+
+    def places(self):
+        rows = super().places()
+        return self.vector_storage.hydrate(rows) if self.vector_storage else rows
+
+    def get_place_vectors(self, model):
+        return self.vector_storage.get_vectors(model) if self.vector_storage else super().get_place_vectors(model)
+
+    def save_place_vectors(self, model, vectors):
+        if self.vector_storage:
+            self.vector_storage.save_vectors(model, vectors)
+        else:
+            super().save_place_vectors(model, vectors)
     def __init__(self, dsn):
         self._dsn = dsn
         with self.connection() as db:
@@ -100,7 +114,8 @@ class PostgresStore(PlaceRepository, UserRepository, InteractionRepository, Reco
         return row['total'],row['pending']
 
     def place(self, place_id):
-        return super().place(self.canonical_place_id(place_id))
+        row = super().place(self.canonical_place_id(place_id))
+        return self.vector_storage.hydrate([row])[0] if self.vector_storage else row
 
     def interactions(self, user_id):
         events = super().interactions(user_id)
@@ -126,7 +141,7 @@ class PostgresStore(PlaceRepository, UserRepository, InteractionRepository, Reco
             db.execute("""INSERT INTO place_embeddings(id,vector,content_hash,model,indexed)
                 VALUES(?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET vector=excluded.vector,
                 content_hash=excluded.content_hash,model=excluded.model,indexed=0""",
-                (place_id, json.dumps(vector), digest, model))
+                (place_id, None if self.vector_storage else json.dumps(vector), digest, model))
     def indexing_place(self,item):
         return json.loads(self.place(item.place_id)['data'])
     def mark_place_indexed(self, place_id):

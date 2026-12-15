@@ -9,6 +9,9 @@ describe('TripAnswers', () => {
     const onChange = vi.fn()
 
     render(<TripAnswers busy={false} onChange={onChange} />)
+    expect(screen.queryByRole('button', { name: 'Ô tô' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Đi bộ' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Xe đạp' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Đà Nẵng' }))
     await user.click(screen.getByRole('button', { name: '2 ngày' }))

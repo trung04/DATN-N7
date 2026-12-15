@@ -161,9 +161,9 @@ describe('ItineraryTray minimalist redesign', () => {
     await user.click(within(rail).getByRole('button', { name: 'Ngày 12' }))
     expect(props.onChangeDay).toHaveBeenCalledWith('2026-12-12')
 
-    // Symbol-only transport and route actions on vertical rail
-    await user.click(within(rail).getByRole('button', { name: 'Đi bộ' }))
-    expect(props.onChangeRoutingProfile).toHaveBeenCalledWith('walking')
+    // Route actions remain available without a transport selector.
+    expect(within(rail).queryByRole('group', { name: 'Phương tiện di chuyển' })).not.toBeInTheDocument()
+    expect(props.onChangeRoutingProfile).not.toHaveBeenCalled()
 
     await user.click(within(rail).getByRole('button', { name: 'Tính đường đi' }))
     expect(props.onCalculateRoute).toHaveBeenCalledTimes(1)

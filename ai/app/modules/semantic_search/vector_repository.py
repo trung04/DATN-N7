@@ -47,6 +47,10 @@ class PlaceVectorRepository:
                   "opening_hours","weekly_opening_hours","duration_minutes","best_visit_times",
                   "suitable_for","price","contact","source","image_url","image_urls","image_count")}
         payload['category_keys']=[x.casefold() for x in place.get('categories',[])]
+        import hashlib
+        from app.modules.recommendation.place_document import place_document
+        text = place_document(place, getattr(self.embedding, 'max_text_length', 8000))
+        payload['content_hash'] = hashlib.sha256((model + text).encode()).hexdigest()
         payload['budget_key']=place['budget'].casefold() if place.get('budget') else None
         payload.update({
                 "place_id": place["place_id"], "city": place["city"].casefold(),

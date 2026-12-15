@@ -1,5 +1,9 @@
 > Native Gemini tool proposals: [NATIVE_TOOL_CALLING.md](NATIVE_TOOL_CALLING.md). Enable GEMINI_TOOL_CALLING=true.
 
+> Qdrant Cloud configuration and migration prerequisites: [QDRANT_CLOUD.md](QDRANT_CLOUD.md).
+
+> Shared web/AI database and Qdrant-only vector storage: [SHARED_DATABASE.md](SHARED_DATABASE.md). The cutover is not yet active; see the documented PostGIS, legacy-schema and Qdrant-ID prerequisites before changing production connections or deleting vectors.
+
 > **Database hiện tại: PostgreSQL AI-only** (`AI_DATABASE_MODE=standalone`). Migration độc lập và hướng dẫn: [migrations/standalone/README.md](migrations/standalone/README.md), SQL: [001_ai_only.sql](migrations/standalone/001_ai_only.sql). AI không đọc bảng web; SQLite chỉ dùng fixture test. Các mục tích hợp database/backend dùng chung phía dưới là lịch sử của chế độ `backend`, không phải cấu hình hiện tại.
 
 > Timeout vận hành: backend `AI_TIMEOUT_MS=110000`, frontend/proxy 120 giây. BGE cache tối đa 128 embedding text trong RAM mỗi model/process, TTL 5 phút, không lưu raw query hoặc kết quả lịch và không cache lỗi. Bước diễn đạt kết quả Gemini tối đa 8 giây, thất bại giữ kết quả tool đã xác nhận. Log `Chat timing` ghi tổng thời gian, các lần gọi LLM, chọn ứng viên và định tuyến, không ghi nội dung hội thoại/khóa. Đây là giới hạn chờ, không phải cam kết mọi lịch dưới 110 giây; truy xuất toàn catalog vẫn là phần cần tối ưu tiếp.
