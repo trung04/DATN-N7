@@ -31,7 +31,7 @@ import { StopEditor } from './tray/stop-editor'
 import { TrayControlRail } from './tray/tray-control-rail'
 import { TrayHeader } from './tray/tray-header'
 import { EditorHeader, IconButton, TimeRange } from './tray/tray-primitives'
-import { formatShortDate, formatTime24h, type DeleteTarget } from './tray/tray-utils'
+import { formatTime24h, type DeleteTarget } from './tray/tray-utils'
 
 export type { DeleteTarget }
 
@@ -218,10 +218,6 @@ export function ItineraryTray({
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
                     <span>Ngày {activeDayNumber}</span>
-                    <span className="text-slate-300">·</span>
-                    <span className="font-medium text-slate-500">
-                      {formatShortDate(activeDay)}
-                    </span>
                   </div>
                   {visibleStops.length >= 2 && activeDayRoutingLine && (
                     <span
