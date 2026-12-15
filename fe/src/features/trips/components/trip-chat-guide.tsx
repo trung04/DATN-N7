@@ -8,7 +8,7 @@ export function TripChatEmptyGuide() {
           <strong>Điểm đến:</strong> thành phố muốn đi (vd: Đà Nẵng, Huế, Đà Lạt)
         </li>
         <li>
-          <strong>Thời gian:</strong> số ngày (1–14 ngày) và ngày khởi hành
+          <strong>Thời gian:</strong> số ngày (1–14 ngày), không cần ngày khởi hành
         </li>
         <li>
           <strong>Số người &amp; sở thích:</strong> đi mấy người, ưu tiên biển, ẩm thực hay văn hóa

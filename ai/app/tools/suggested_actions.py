@@ -63,12 +63,12 @@ class SuggestedActions:
                 else:add('Tối ưu lại lịch','reoptimize_itinerary','select',options=[('Toàn bộ chuyến đi',{})]+days)
         else:
             pending=conv.get('pending_fields') or [key for key in ('city','days') if not conv.get('draft',{}).get(key)]
+            pending=[field for field in pending if field!='transport']
             key=pending[0] if pending else 'continue'
             presets={
                 'city':[('Đà Nẵng',{'city':'Đà Nẵng'}),('Hội An',{'city':'Hội An'})],
                 'days':[(f'{n} ngày',{'days':n}) for n in (1,2,3)],
                 'party_size':[(f'{n} người',{'party_size':n}) for n in (1,2,4)],
-                'transport':[('Ô tô',{'transport':'driving'}),('Đi bộ',{'transport':'walking'}),('Xe đạp',{'transport':'cycling'})],
                 'preferences':[(f'Thích {p}',{'preferences':[p]}) for p in ('biển','ẩm thực','tâm linh')],
                 'duration_focus':[('Tự phân bổ thời gian',{'duration_focus':[]})]+[(f'Ưu tiên {p}',{'duration_focus':[p]}) for p in (conv.get('draft',{}).get('preferences') or [])[:3]],
             }

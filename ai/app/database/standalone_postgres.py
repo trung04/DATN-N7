@@ -52,7 +52,7 @@ class StandalonePostgresStore(PostgresStore):
         with self.connection() as db:
             db.execute('INSERT INTO place_catalog(id,data) VALUES(?,?::jsonb) ON CONFLICT(id) DO UPDATE SET data=excluded.data',(place_id,json.dumps(data,ensure_ascii=False)))
             db.execute("""INSERT INTO place_embeddings(id,vector,content_hash,model,indexed) VALUES(?,?,?,?,0)
-              ON CONFLICT(id) DO UPDATE SET vector=excluded.vector,content_hash=excluded.content_hash,model=excluded.model,indexed=0""",(place_id,json.dumps(vector),digest,model))
+              ON CONFLICT(id) DO UPDATE SET vector=excluded.vector,content_hash=excluded.content_hash,model=excluded.model,indexed=0""",(place_id,None if self.vector_storage else json.dumps(vector),digest,model))
 
     def invalidate_place_index(self,canonical):
         with self.connection() as db:

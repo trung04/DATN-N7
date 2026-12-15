@@ -12,13 +12,14 @@ interface Props {
 }
 
 export function ActionSuggestions({
-  actions,
+  actions: suppliedActions,
   busy,
   disabledReason,
   onAction,
   onOther,
   onFreeText,
 }: Props) {
+  const actions = suppliedActions.filter(action => !/^(Ô tô|Đi bộ|Xe đạp)$/.test(action.label))
   const [active, setActive] = useState<SuggestedChatAction | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [start, setStart] = useState('08:00')
@@ -93,8 +94,6 @@ export function ActionSuggestions({
         ? 'Bạn muốn dành nhiều thời gian hơn cho trải nghiệm nào?'
         : actions.every(action => /^Thích /.test(action.label))
           ? 'Bạn thích trải nghiệm nào cho chuyến đi?'
-          : actions.every(action => /^(Ô tô|Đi bộ|Xe đạp)$/.test(action.label))
-            ? 'Bạn di chuyển tại điểm đến bằng gì?'
             : actions.every(action => /^\d+ ngày$/.test(action.label))
               ? 'Bạn muốn đi trong mấy ngày?'
               : actions.every(action => /^\d+ người$/.test(action.label))

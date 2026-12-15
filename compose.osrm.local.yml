@@ -1,0 +1,19 @@
+# Apply after the normal AI compose stack and private runtime override.
+services:
+  osrm:
+    image: ${OSRM_IMAGE:-ghcr.io/project-osrm/osrm-backend:latest}
+    restart: unless-stopped
+    command: [osrm-routed, --algorithm, mld, --max-table-size, "100", --threads, "2", /data/central-vietnam-car.osrm]
+    ports:
+      - "127.0.0.1:${OSRM_PORT:-5000}:5000"
+    volumes:
+      - ./ai/data/osrm:/data:ro
+    cpus: 2
+    mem_limit: 1g
+    networks: [internal]
+  ai:
+    environment:
+      TRIP_ROUTING_PROVIDER: osrm
+      TRIP_OSRM_URL: http://osrm:5000
+      TRIP_OSRM_DRIVING_URL: http://osrm:5000
+      TRIP_ROUTE_CACHE_TTL_SECONDS: "2592000"

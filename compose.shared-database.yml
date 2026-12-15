@@ -1,0 +1,21 @@
+# Apply only after the target database contains the compatible web schema + PostGIS.
+# Keep the local database volume intact for rollback.
+services:
+  backend:
+    environment:
+      DATABASE_HOST: ${SHARED_DATABASE_HOST:?Set SHARED_DATABASE_HOST}
+      DATABASE_PORT: ${SHARED_DATABASE_PORT:-5433}
+      DATABASE_NAME: ${SHARED_DATABASE_NAME:-tourism_ai}
+      DATABASE_USER: ${SHARED_DATABASE_USER:-tourism_ai}
+      DATABASE_PASSWORD: ${SHARED_DATABASE_PASSWORD:?Set SHARED_DATABASE_PASSWORD}
+  ai:
+    environment:
+      AI_DATABASE_URL: ${SHARED_AI_DATABASE_URL:?Set SHARED_AI_DATABASE_URL}
+      AI_DATABASE_MODE: standalone
+      AI_VECTOR_STORAGE: qdrant
+  indexing-publisher:
+    environment:
+      INDEXING_DATABASE_URL: ${SHARED_AI_DATABASE_URL:?Set SHARED_AI_DATABASE_URL}
+  indexing-worker:
+    environment:
+      INDEXING_DATABASE_URL: ${SHARED_AI_DATABASE_URL:?Set SHARED_AI_DATABASE_URL}

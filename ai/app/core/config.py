@@ -26,6 +26,8 @@ class Settings:
 
     @classmethod
     def from_env(cls):
+        if env('AI_VECTOR_STORAGE','postgres') not in ('postgres','qdrant'):
+            raise ValueError('AI_VECTOR_STORAGE must be postgres or qdrant')
         if env('AI_DATABASE_MODE','backend') not in ('backend','standalone'):
             raise ValueError('AI_DATABASE_MODE must be backend or standalone')
         if env('TRIP_ROUTING_PROVIDER','configured') not in ('configured','osrm','ors','mapbox'):

@@ -49,7 +49,8 @@ services:
     environment:
       AI_DATABASE_URL: postgresql://${AI_POSTGRES_USER:-tourism_ai}:${AI_POSTGRES_PASSWORD:?Set AI_POSTGRES_PASSWORD in ai/.env}@ai-postgres:5432/${AI_POSTGRES_DB:-tourism_ai}
       AI_DATABASE_MODE: ${AI_DATABASE_MODE:-standalone}
-      QDRANT_URL: http://qdrant:6333
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
       RECOMMENDATION_API_KEY: ${RECOMMENDATION_API_KEY:?Set RECOMMENDATION_API_KEY in ai/.env}
       GEMINI_TOOL_CALLING: ${GEMINI_TOOL_CALLING:-true}
       TRIP_ROUTING_PROVIDER: ${TRIP_ROUTING_PROVIDER:-osrm}

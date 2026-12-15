@@ -23,7 +23,8 @@ class MinimalPlannerChatTests(unittest.TestCase):
         self.seed(*(fixtures.place(str(i),name='Điểm '+str(i)) for i in range(6)))
         body={'user_id':'u','preview_only':True,'intent':'trip_planning',
               'message':'Lập lịch Đà Nẵng 2 ngày'}
-        with patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=self.matrix):
+        with patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=self.matrix), \
+             patch('app.modules.trip_planner.route_matrix.RouteMatrix.build',side_effect=self.matrix):
             response=self.client.post('/api/v1/chat',json=body)
             self.assertEqual(response.status_code,200,response.text)
             first=response.json()
@@ -56,7 +57,8 @@ class MinimalPlannerChatTests(unittest.TestCase):
         body=ChatRequest(user_id='u',preview_only=True,message='Lập lịch Đà Nẵng 2 ngày')
         understanding=Understanding(intent='trip_planning',fields={'city':'Đà Nẵng','days':2},
             clarification_required=True,ask_fields=['start_date','preferences'],answer='Bạn muốn đi ngày nào?')
-        with patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=self.matrix):
+        with patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=self.matrix), \
+             patch('app.modules.trip_planner.route_matrix.RouteMatrix.build',side_effect=self.matrix):
             result=DraftPlanningWorkflow(self.app.state.recommendation).chat(body,understanding)
         self.assertEqual(result['status'],'preview_created',result)
 

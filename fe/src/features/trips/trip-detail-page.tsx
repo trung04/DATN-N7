@@ -78,6 +78,9 @@ export function TripDetailPage() {
   const setChatOpen = useTripDraftStore(s => s.setChatOpen)
   const setRoutingSummary = useTripDraftStore(s => s.setRoutingSummary)
   const setRoutingProfile = useTripDraftStore(s => s.setRoutingProfile)
+  useEffect(() => {
+    if (routingProfile !== 'driving') setRoutingProfile('driving')
+  }, [routingProfile, setRoutingProfile])
   const setRouteDisplayScope = useTripDraftStore(s => s.setRouteDisplayScope)
   const updateTripMeta = useTripDraftStore(s => s.updateTripMeta)
   const upsertStop = useTripDraftStore(s => s.upsertStop)
@@ -181,7 +184,7 @@ export function TripDetailPage() {
 
   const days = useMemo(
     () =>
-      trip
+      trip?.startDate && trip.endDate
         ? Array.from(
             { length: Math.max(1, nights(trip.startDate, trip.endDate) + 1) },
             (_, index) => addDay(trip.startDate, index),

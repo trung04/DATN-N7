@@ -1,11 +1,8 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  Bike,
-  Car,
   ChevronDown,
   ChevronUp,
-  Footprints,
   Layers,
   Loader2,
   Navigation,
@@ -16,12 +13,6 @@ import { stopOverlapsDay } from '../trip-schedule'
 import { formatShortDate } from './tray-utils'
 
 const DAYS_PER_PAGE = 5
-
-const PROFILE_OPTIONS: Array<{ value: RoutingProfile; label: string; Icon: typeof Car }> = [
-  { value: 'driving', label: 'Ô tô', Icon: Car },
-  { value: 'walking', label: 'Đi bộ', Icon: Footprints },
-  { value: 'cycling', label: 'Xe đạp', Icon: Bike },
-]
 
 function RailTooltip({
   tooltip,
@@ -48,13 +39,11 @@ export function TrayControlRail({
   days,
   activeDay,
   stops,
-  routingProfile = 'driving',
   routeDisplayScope = 'active_day',
   calculatingRoute = false,
   canCalculateRoute = false,
   routeNeedsUpdate = false,
   onChangeDay,
-  onChangeRoutingProfile,
   onChangeRouteDisplayScope,
   onCalculateRoute,
 }: {
@@ -100,8 +89,7 @@ export function TrayControlRail({
       ? 'Đang hiện tuyến: Ngày đang chọn (bấm để xem toàn bộ lịch trình)'
       : 'Đang hiện tuyến: Toàn bộ lịch trình (bấm để xem ngày đang chọn)'
 
-  const activeProfileLabel =
-    PROFILE_OPTIONS.find(option => option.value === routingProfile)?.label ?? 'Ô tô'
+  const activeProfileLabel = 'Ô tô'
 
   return (
     <nav
@@ -189,41 +177,9 @@ export function TrayControlRail({
         )}
       </div>
 
-      {/* Fixed bottom minimalism controls: transport + route actions */}
+      {/* Fixed route actions; routing uses the driving profile. */}
       {onCalculateRoute && (
         <div className="flex flex-col items-center gap-2 pt-2">
-          <div className="h-px w-6 bg-slate-200" />
-
-          {/* Transport mode icons */}
-          <div
-            role="group"
-            aria-label="Phương tiện di chuyển"
-            className="flex flex-col items-center gap-1"
-          >
-            {PROFILE_OPTIONS.map(({ value, label, Icon }) => {
-              const active = routingProfile === value
-              return (
-                <RailTooltip key={value} tooltip={`Phương tiện: ${label}`}>
-                  <button
-                    type="button"
-                    aria-label={label}
-                    aria-pressed={active}
-                    disabled={calculatingRoute}
-                    onClick={() => onChangeRoutingProfile?.(value)}
-                    className={
-                      'flex h-8 w-8 items-center justify-center rounded-lg transition disabled:opacity-40 ' +
-                      (active
-                        ? 'bg-[#1E3A5F] text-white shadow-xs'
-                        : 'text-slate-500 hover:bg-slate-200/70 hover:text-[#1E3A5F]')
-                    }
-                  >
-                    <Icon size={15} />
-                  </button>
-                </RailTooltip>
-              )
-            })}
-          </div>
-
           <div className="h-px w-6 bg-slate-200" />
 
           {/* Route actions */}

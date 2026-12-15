@@ -6,7 +6,6 @@ const groups = [
   { key: 'city', question: 'Bạn muốn đi đâu?', label: 'Điểm đến', options: ['Đà Nẵng', 'Hội An', 'Huế'] },
   { key: 'days', question: 'Bạn muốn đi trong mấy ngày?', label: 'Số ngày đi', options: ['1 ngày', '2 ngày', '3 ngày'] },
   { key: 'party', question: 'Chuyến đi có bao nhiêu người?', label: 'Số người', options: ['1 người', '2 người', '4 người'] },
-  { key: 'transport', question: 'Bạn di chuyển tại điểm đến bằng gì?', label: 'Phương tiện', options: ['Ô tô', 'Đi bộ', 'Xe đạp'] },
   { key: 'window', question: 'Mỗi ngày bạn đi chơi từ mấy giờ?', label: 'Khung giờ', options: ['08:00–18:00', '08:00–22:00', '09:00–20:00'] },
   {
     key: 'interests',
