@@ -184,7 +184,7 @@ export function TripDetailPage() {
 
   const days = useMemo(
     () =>
-      trip
+      trip?.startDate && trip.endDate
         ? Array.from(
             { length: Math.max(1, nights(trip.startDate, trip.endDate) + 1) },
             (_, index) => addDay(trip.startDate, index),

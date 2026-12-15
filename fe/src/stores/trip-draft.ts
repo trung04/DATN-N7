@@ -210,10 +210,6 @@ export const useTripDraftStore = create<TripDraftState>()(
       },
 
       initBlankAiDraft: ownerKey => {
-        const formatOffset = (offsetDays: number) => {
-          const date = new Date(Date.now() + 7 * 60 * 60 * 1000 + offsetDays * 86_400_000)
-          return date.toISOString().slice(0, 10)
-        }
         set({
           ownerKey,
           draftKey: 'new',
@@ -223,8 +219,8 @@ export const useTripDraftStore = create<TripDraftState>()(
             userId: ownerKey,
             name: 'Lịch trình AI mới',
             city: '',
-            startDate: formatOffset(1),
-            endDate: formatOffset(2),
+            startDate: '',
+            endDate: '',
             adults: 2,
             children: 0,
             budget: 5_000_000,

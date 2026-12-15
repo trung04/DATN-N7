@@ -133,7 +133,9 @@ export function TrayHeader({
             <span className="break-words">{trip.name}</span>
           </h1>
           <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
-            {trip.city?.trim() || 'Chưa chọn điểm đến'} · {day(trip.startDate)}–{day(trip.endDate)}
+            {trip.city?.trim() || 'Chưa chọn điểm đến'}
+            {!(isNewDraft && trip.source === 'demo-planner') && trip.startDate && trip.endDate
+              ? ` · ${day(trip.startDate)}–${day(trip.endDate)}` : ''}
           </p>
         </div>
 
