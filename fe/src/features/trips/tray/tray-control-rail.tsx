@@ -10,7 +10,6 @@ import {
 } from 'lucide-react'
 import type { MapRouteDisplayScope, RoutingProfile, Stopover } from '@/types/domain'
 import { stopOverlapsDay } from '../trip-schedule'
-import { formatShortDate } from './tray-utils'
 
 const DAYS_PER_PAGE = 5
 
@@ -119,7 +118,7 @@ export function TrayControlRail({
             return (
               <RailTooltip
                 key={date}
-                tooltip={`Ngày ${dayNumber} · ${formatShortDate(date)} · ${stopCount} điểm dừng`}
+                tooltip={`Ngày ${dayNumber} · ${stopCount} điểm dừng`}
               >
                 <button
                   type="button"
