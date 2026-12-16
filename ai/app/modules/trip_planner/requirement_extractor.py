@@ -83,7 +83,8 @@ class RequirementExtractor:
         text=folded(message)
         warnings=[]
         fields={}
-        cities={json.loads(r["data"])["city"] for r in self.store.places()}|{"Đà Nẵng","Hội An","Huế","Nha Trang","Hà Nội","Đà Lạt","Phú Quốc","Hồ Chí Minh"}
+        cities=set(self.store.catalog_cities() if hasattr(self.store,'catalog_cities') else
+                   (json.loads(r["data"])["city"] for r in self.store.places()))|{"Đà Nẵng","Hội An","Huế","Nha Trang","Hà Nội","Đà Lạt","Phú Quốc","Hồ Chí Minh"}
         found=[city for city in cities if re.search(r"\b"+re.escape(folded(city))+r"\b",text)]
         if len(found)==1:
             fields["city"]=found[0]
@@ -301,7 +302,8 @@ class RequirementExtractor:
             for key in ('day_windows','day_stop_limits'):
                 if key in draft:draft[key]={k:v for k,v in draft[key].items() if int(k)<=fields['days']}
         unresolved=[]
-        places=[json.loads(r['data']) for r in self.store.places()]
+        needs_names=any(fields.get(k) for k in ('required_place_names','excluded_place_names','optional_place_names'))
+        places=(self.store.catalog_names() if needs_names else [{'city':c} for c in self.store.catalog_cities()]) if hasattr(self.store,'catalog_names') else [json.loads(r['data']) for r in self.store.places()]
         if fields.get('city'):
             matches=sorted({p['city'] for p in places if folded(p['city'])==folded(fields['city'])})
             if len(matches)==1:fields['city']=draft['city']=matches[0]

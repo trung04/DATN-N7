@@ -48,8 +48,8 @@ class PlaceVectorRepository:
                   "suitable_for","price","contact","source","image_url","image_urls","image_count")}
         payload['category_keys']=[x.casefold() for x in place.get('categories',[])]
         import hashlib
-        from app.modules.recommendation.place_document import place_document
-        text = place_document(place, getattr(self.embedding, 'max_text_length', 8000))
+        from app.modules.recommendation.embedding_document import embedding_document
+        text = embedding_document(place, getattr(self.embedding, 'max_text_length', 8000))
         payload['content_hash'] = hashlib.sha256((model + text).encode()).hexdigest()
         payload['budget_key']=place['budget'].casefold() if place.get('budget') else None
         payload.update({
@@ -61,6 +61,9 @@ class PlaceVectorRepository:
             id=self.point_id(place["place_id"]), vector={self.vector_name: vector}, payload=payload)])
 
     def candidates(self, vector, request, model, limit):
+        return [str(p.payload['place_id']) for p in self.candidate_hits(vector,request,model,limit) if p.payload and 'place_id' in p.payload]
+
+    def candidate_hits(self, vector, request, model, limit):
         conditions = [models.FieldCondition(key="model", match=models.MatchValue(value=model))]
         conditions.append(models.FieldCondition(key="active",match=models.MatchValue(value=True)))
         if request.city:
@@ -73,10 +76,13 @@ class PlaceVectorRepository:
             conditions.append(models.FieldCondition(key='category_keys',match=models.MatchValue(value=request.category.casefold())))
         if request.budget:
             conditions.append(models.FieldCondition(key='budget_key',match=models.MatchValue(value=request.budget.casefold())))
+        if getattr(request,'min_rating',None) is not None:
+            conditions.append(models.FieldCondition(key='rating',range=models.Range(gte=request.min_rating)))
         if request.radius_km is not None:
             conditions.append(models.FieldCondition(key='location',geo_radius=models.GeoRadius(
                 center=models.GeoPoint(lat=request.latitude,lon=request.longitude),radius=request.radius_km*1000)))
         excluded=[models.FieldCondition(key='place_id',match=models.MatchAny(any=request.exclude_place_ids))] if request.exclude_place_ids else None
         response = self.qdrant.query_points(collection_name=self.collection, query=vector.tolist(),
-            using=self.vector_name, query_filter=models.Filter(must=conditions,must_not=excluded), limit=limit, with_payload=True)
-        return [str(p.payload["place_id"]) for p in response.points if p.payload and "place_id" in p.payload]
+            using=self.vector_name, query_filter=models.Filter(must=conditions,must_not=excluded), limit=limit,
+            with_payload=['place_id','model','content_hash','active'],with_vectors=False)
+        return response.points

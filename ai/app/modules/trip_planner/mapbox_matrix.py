@@ -30,6 +30,7 @@ class MapboxMatrix:
 
     def table(self,coordinates,sources,destinations,profile,deadline):
         global _next_call
+        if env('MAPBOX_ENABLED','true').lower()=='false':raise self.unavailable()
         token=env('MAPBOX_ACCESS_TOKEN') or env('VITE_MAPBOX_ACCESS_TOKEN')
         if not token:raise self.unavailable()
         coords=';'.join(f'{lon},{lat}' for lon,lat in coordinates)
@@ -62,6 +63,7 @@ class MapboxMatrix:
                 _next_call=max(_next_call,time.monotonic()+2**attempt)
 
     def build(self,locations,transport):
+        if env('MAPBOX_ENABLED','true').lower()=='false':raise self.unavailable()
         if transport not in ('driving','walking','cycling'):raise ValueError('Unsupported Mapbox transport')
         if not 1<=len(locations)<=82:raise ValueError('Matrix supports 1–82 locations')
         coordinates=[]

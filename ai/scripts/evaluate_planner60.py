@@ -81,7 +81,8 @@ class ControlledInputs:
             'minutes':[[None if full['minutes'][index[a]][index[b]] is None else full['minutes'][index[a]][index[b]]*factor for b in nodes] for a in nodes],
             'kilometers':[[full['kilometers'][index[a]][index[b]] for b in nodes] for a in nodes]},anchor
     def engine(self):
-        engine=PlanningEngine(None)
+        # Routing is supplied by this harness; do not construct a live DB adapter.
+        engine=PlanningEngine(None,routing=object())
         engine.candidates=self.candidates;engine.prepare=self.matrix
         return engine
 
@@ -434,9 +435,13 @@ def aggregate(results):
 
 def main():
     if hasattr(sys.stdout,'reconfigure'):sys.stdout.reconfigure(encoding='utf-8')
-    parser=argparse.ArgumentParser();parser.add_argument('--repeats',type=int,default=3);args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--repeats',type=int,default=3)
+    parser.add_argument('--dataset');parser.add_argument('--output');args=parser.parse_args()
+    global DATA
+    if args.dataset:DATA=Path(args.dataset).resolve()
     if not 1<=args.repeats<=5:parser.error('repeats must be 1–5')
-    out=ROOT/'outputs'/('planner60-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'));out.mkdir(parents=True)
+    out=Path(args.output).resolve() if args.output else ROOT/'outputs'/('planner60-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
+    out.mkdir(parents=True,exist_ok=True)
     cases=rows('algorithm_cases.jsonl');bank={p['place_id']:p for p in rows('place_bank.jsonl')};matrices=read('route_fixtures.json');fixtures=read('state_fixtures.json');roles=read('place_roles.json')
     node_ids=matrices['urban']['node_ids'][:-2]
     scores={pid:{'score':round(.92-.025*i,4),'focus_score':.95 if pid in (roles['beach'],roles['beach_alt']) else .35+.02*i} for i,pid in enumerate(node_ids)}

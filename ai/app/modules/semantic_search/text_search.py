@@ -132,6 +132,9 @@ class PlaceSearchService:
         self.catalog = recommendation
 
     def search(self, body):
+        if getattr(self.catalog,'remote_retrieval',False) and body.method in ('bge','hybrid','bm25'):
+            from .cloud_search import search_cloud
+            return search_cloud(self.catalog,body)
         rows = self.catalog.store.places()
         catalog = [json.loads(row["data"]) for row in rows]
         filters, inferred, warnings, unsupported = interpret(body, catalog)

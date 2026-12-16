@@ -62,7 +62,8 @@ export function readPlaceSearch(
     total < 0 ||
     result.limit !== input.limit ||
     result.offset !== input.offset ||
-    result.retrieval !== 'local_exact_bge_bm25_rrf'
+    (result.retrieval !== 'local_exact_bge_bm25_rrf' &&
+      result.retrieval !== 'qdrant_bge_bm25_rrf')
   )
     invalid();
 

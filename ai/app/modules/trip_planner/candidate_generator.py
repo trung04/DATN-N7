@@ -17,7 +17,10 @@ class CandidateGenerator:
     def __init__(self,rec):
         self.rec=rec
     def generate(self, req, required=None, excluded=None, query=None):
-        rows = {r["id"]:json.loads(r["data"]) for r in self.rec.store.places()}
+        remote=getattr(self.rec,'remote_retrieval',False)
+        initial_ids=set(req.required_place_ids if required is None else required)|set(req.selected_place_ids)|set(req.optional_place_ids)
+        source=(self.rec.store.places_by_ids(initial_ids) if remote else self.rec.store.places())
+        rows = {r["id"]:json.loads(r["data"]) for r in source}
         excluded = set(req.excluded_place_ids) | set(excluded or [])
         if req.free_only:
             excluded.update(pid for pid,p in rows.items() if not (p.get('price') or {}).get('is_free',False))
@@ -48,11 +51,18 @@ class CandidateGenerator:
             recommended = recommend(self.rec,RecommendationRequest(user_id=req.user_id,city=req.city,
                 place_type=kind,preferences=req.preferences,query=query,limit=80,
                 exclude_place_ids=list(excluded),mode='personalized_mmr',refresh_variety=False))
+            if remote:
+                ids={p['place_id'] for p in search['results']}|{p['place_id'] for p in recommended['recommendations']}
+                rows.update({r['id']:json.loads(r['data']) for r in self.rec.store.places_by_ids(ids)})
             rec_scores = {p["place_id"]:p["score"] for p in recommended["recommendations"]}
             semantic_scores.update({p['place_id']:p.get('content_score',0) for p in recommended['recommendations']})
             for rank, result in enumerate(search["results"],1):
                 pid = result["place_id"]
                 p = rows[pid]
+                if remote:
+                    content=folded(' '.join(str(p.get(k) or '') for k in ('name','description','tags','categories','travel_styles')))
+                    if any(re.search(r'\b'+re.escape(folded(term))+r'\b',content) for term in req.excluded_preferences):continue
+                    if req.free_only and not (p.get('price') or {}).get('is_free',False):continue
                 if p["latitude"] is None or p["longitude"] is None or ((service_only(p) or transport_provider(p)) and pid not in required):
                     continue
                 scores[pid] = rank_candidate(rank,rec_scores.get(pid,0),p["rating"])
@@ -63,7 +73,8 @@ class CandidateGenerator:
         # Rank interests before route minimization; soft dislikes never filter a venue.
         if req.preference_weights or req.avoided_preferences:
             from app.core.vectors import normalize
-            stored_vectors={row['id']:row.get('vector') for row in self.rec.store.places()}
+            vector_rows=(self.rec.store.places_by_ids(scores,vectors=True) if remote else self.rec.store.places())
+            stored_vectors={row['id']:row.get('vector') for row in vector_rows}
             terms=list(req.preference_weights)
             vectors=self.rec.content.embedding.embed_batch(terms) if terms else []
             profiles=[(normalize(v),req.preference_weights[t]) for t,v in zip(terms,vectors)]

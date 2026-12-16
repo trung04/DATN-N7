@@ -183,7 +183,9 @@ def validate_stored_trip(rec,stored,trip_id):
     result=json.loads(stored["result"])
     errors,unknown,seen=[],[],set()
     assumptions=[]
-    places={r["id"]:json.loads(r["data"]) for r in rec.store.places()}
+    ids=[a['place_id'] for d in result['days'] for a in d['activities']]
+    rows=rec.store.places_by_ids(ids) if hasattr(rec.store,'places_by_ids') else rec.store.places()
+    places={r["id"]:json.loads(r["data"]) for r in rows}
     for day in result["days"]:
         used_meals=set()
         window=req.day_windows.get(day["day"],req.daily_window)

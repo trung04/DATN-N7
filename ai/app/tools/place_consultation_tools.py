@@ -60,7 +60,7 @@ def execute(rec,user_id,name,args):
         from app.database.repositories.trip_draft_repository import TripDraftRepository
         plan=TripDraftRepository(rec.store).get(parsed.draft_id,user_id)
     city=parsed.city or (plan['request']['city'] if plan else None)
-    catalog=[json.loads(row['data']) for row in rec.store.places()]
+    catalog=rec.store.catalog_names() if hasattr(rec.store,'catalog_names') else [json.loads(row['data']) for row in rec.store.places()]
     catalog=[p for p in catalog if p.get('active',True) and (not city or folded(p.get('city',''))==folded(city))]
     wanted=[parsed.place_name or f'điểm thứ {parsed.position}'] if name=='get_place_details' else parsed.place_names
     resolved=[]

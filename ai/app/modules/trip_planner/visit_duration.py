@@ -12,7 +12,9 @@ def prepare_durations(req,candidates,rec=None):
     if req.duration_focus and rec is not None:
         query=normalize(rec.content.embedding.embed_text('. '.join(req.duration_focus)))
         if query is not None:
-            vectors={r['id']:r.get('vector') for r in rec.store.places()}
+            rows=(rec.store.places_by_ids([c['place']['place_id'] for c in candidates],vectors=True)
+                  if getattr(rec,'remote_retrieval',False) else rec.store.places())
+            vectors={r['id']:r.get('vector') for r in rows}
             import json
             raw=[]
             for c in candidates:

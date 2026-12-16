@@ -2,6 +2,12 @@
 
 > Qdrant Cloud configuration and migration prerequisites: [QDRANT_CLOUD.md](QDRANT_CLOUD.md).
 
+> Cloud Top-N retrieval (standalone PostgreSQL + Qdrant vector storage): [QDRANT_TOPN.md](QDRANT_TOPN.md). Dense search runs in Qdrant; Recommendation/MMR fetch vectors only for candidate/history IDs. Live latency remeasurement is pending the AI database host coming online.
+
+> Local AI PostgreSQL standby and safe startup fallback: [LOCAL_AI_STANDBY.md](LOCAL_AI_STANDBY.md). Recovered catalog: 7,599 places. Remote conversation/history synchronization remains pending remote availability.
+
+> Current multi-city evaluation: [EVALUATION_CATALOG_V3.md](EVALUATION_CATALOG_V3.md). New 120-query/120-profile retrieval runs, 120 real-Gemini scenarios, 60 controlled planner problems and current guardrail regression; actual limitations and failures are retained.
+
 > Shared web/AI database and Qdrant-only vector storage: [SHARED_DATABASE.md](SHARED_DATABASE.md). The cutover is not yet active; see the documented PostGIS, legacy-schema and Qdrant-ID prerequisites before changing production connections or deleting vectors.
 
 > **Database hiện tại: PostgreSQL AI-only** (`AI_DATABASE_MODE=standalone`). Migration độc lập và hướng dẫn: [migrations/standalone/README.md](migrations/standalone/README.md), SQL: [001_ai_only.sql](migrations/standalone/001_ai_only.sql). AI không đọc bảng web; SQLite chỉ dùng fixture test. Các mục tích hợp database/backend dùng chung phía dưới là lịch sử của chế độ `backend`, không phải cấu hình hiện tại.
@@ -934,3 +940,12 @@ Kiểm thử và tối ưu hội thoại **V1**: [bộ ca, nguyên nhân FAIL, k
 ## Chatbot lập lịch V2 — thử nghiệm song song
 
 Trang /planner-v2, API POST /api/v2/planner/chat: intent theo mục tiêu nghiệp vụ, tư vấn/đề xuất tách thực thi, xác nhận có version, yêu cầu và snapshot lịch riêng. Không thay thế endpoint V1. Xem [thiết kế, cách thử, số đo và giới hạn](evaluation/planner-v2/README.md).
+# Cập nhật bàn giao dev-v3 — 16/12/2026
+
+- Truy xuất ứng viên Qdrant Cloud theo Top-N: [QDRANT_TOPN.md](QDRANT_TOPN.md).
+- PostgreSQL AI dự phòng trên máy cục bộ: [LOCAL_AI_STANDBY.md](LOCAL_AI_STANDBY.md). Cấu hình URL và mật khẩu qua `.env` riêng; không đưa khóa thật vào Git.
+- Chuẩn hóa dữ liệu và embedding riêng mô tả: [CLEANED_CATALOG_IMPORT.md](CLEANED_CATALOG_IMPORT.md).
+- Bộ đánh giá mới và quy tắc nhãn: [EVALUATION_CATALOG_V3.md](EVALUATION_CATALOG_V3.md), [SEARCH_BENCHMARK_AUDIT.md](SEARCH_BENCHMARK_AUDIT.md).
+- Đánh giá riêng Đà Nẵng: `scripts/evaluate_danang_clear.py` và `scripts/evaluate_recommendation_danang.py`. Các script đọc snapshot/vector trong `outputs/` được cung cấp riêng; dữ liệu, vector cache và báo cáo sinh ra không đi kèm commit. Đây là benchmark offline, không phải số đo latency endpoint Cloud.
+- Có thể tắt Mapbox bằng `MAPBOX_ENABLED=false` cho AI và build frontend với `VITE_MAPBOX_ENABLED=false`; cấu hình routing theo môi trường triển khai.
+

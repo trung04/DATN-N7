@@ -13,6 +13,7 @@ services:
       AI_DATABASE_URL: ${SHARED_AI_DATABASE_URL:?Set SHARED_AI_DATABASE_URL}
       AI_DATABASE_MODE: standalone
       AI_VECTOR_STORAGE: qdrant
+      AI_EMBEDDING_TEXT: ${AI_EMBEDDING_TEXT:-facts}
   indexing-publisher:
     environment:
       INDEXING_DATABASE_URL: ${SHARED_AI_DATABASE_URL:?Set SHARED_AI_DATABASE_URL}

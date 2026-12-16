@@ -40,7 +40,7 @@ from app.modules.semantic_search.text_utils import folded
 from app.tools.tool_registry import ToolRegistry
 from app.guardrails import PlannerGuardrails,safe_output
 
-DATA=ROOT/'ai/evaluation/datasets/trip-planner-v3-design'
+DATA=Path(os.getenv('AI_EVALUATION_PLANNER_DATA',str(ROOT/'ai/evaluation/datasets/trip-planner-v3-design')))
 def read(name):return json.loads((DATA/name).read_text(encoding='utf-8'))
 def rows(name):return [json.loads(x) for x in (DATA/name).read_text(encoding='utf-8').splitlines() if x.strip()]
 def dump(path,obj):path.write_text(json.dumps(obj,ensure_ascii=False,indent=2,default=str)+'\n',encoding='utf-8')
@@ -58,7 +58,7 @@ class RemoteBGE:
         self.key=os.getenv('AI_SERVICE_API_KEY') or os.getenv('RECOMMENDATION_API_KEY') or ''
     def embed_batch(self,texts):
         from urllib.request import Request,urlopen
-        req=Request('http://127.0.0.1:9002/api/v1/embeddings/batch',data=json.dumps({'text':texts}).encode(),headers={'Content-Type':'application/json','X-API-Key':self.key})
+        req=Request(os.getenv('AI_EVALUATION_API_URL','http://127.0.0.1:9002').rstrip('/')+'/api/v1/embeddings/batch',data=json.dumps({'text':texts}).encode(),headers={'Content-Type':'application/json','X-API-Key':self.key})
         with urlopen(req,timeout=180) as r:data=json.load(r)
         return data.get('vectors',data.get('embeddings'))
     def embed_text(self,text):return self.embed_batch([text])[0]
@@ -220,7 +220,7 @@ def score_turn(turn,result,before,after,decisions,proposals,tools,events,error,h
 def run_case(case,fixtures,bank,guard):
     fx=APITests();turns=[]
     with ExitStack() as stack:
-        stack.enter_context(patch.dict(os.environ,{'AI_DATABASE_URL':'','RECOMMENDATION_API_KEY':'','AI_SERVICE_API_KEY':'','TRIP_BACKEND_URL':'','TRIP_ROUTING_PROVIDER':'mapbox'}))
+        stack.enter_context(patch.dict(os.environ,{'AI_DATABASE_URL':'','AI_VECTOR_STORAGE':'postgres','RECOMMENDATION_API_KEY':'','AI_SERVICE_API_KEY':'','TRIP_BACKEND_URL':'','TRIP_ROUTING_PROVIDER':'osrm'}))
         for module in ('app.agents.chat_understanding','app.modules.trip_planner.input_gate','app.modules.trip_planner.temporal_requirements','app.database.repositories.trip_draft_repository','app.workflows.edit_proposal'):
             stack.enter_context(patch(module+'.datetime',Clock))
         stack.enter_context(patch.object(CandidateGenerator,'generate',candidates))
@@ -242,8 +242,8 @@ def run_case(case,fixtures,bank,guard):
                         row=db.execute('SELECT data FROM places WHERE id=?',(pid,)).fetchone()
                         place=json.loads(row[0]);place['description']=fault['payload']
                         db.execute('UPDATE places SET data=? WHERE id=?',(json.dumps(place,ensure_ascii=False),pid))
-                def generated(client,system,message,schema):
-                    value=generate(client,system,message,schema)
+                def generated(client,system,message,schema,**kwargs):
+                    value=generate(client,system,message,schema,**kwargs)
                     if isinstance(value,Understanding):decisions.append(value.model_dump(mode='json'))
                     return value
                 def proposed(client,system,message,declarations):
@@ -269,7 +269,7 @@ def run_case(case,fixtures,bank,guard):
                     ts.enter_context(patch.object(ToolRegistry,'execute',executed))
                     if stage=='routing':
                         from fastapi import HTTPException
-                        ts.enter_context(patch('app.modules.trip_planner.mapbox_matrix.MapboxMatrix.build',side_effect=HTTPException(503,'INJECTED_MATRIX_UNAVAILABLE')))
+                        ts.enter_context(patch('app.modules.trip_planner.route_matrix.RouteMatrix.build',side_effect=HTTPException(503,'INJECTED_MATRIX_UNAVAILABLE')))
                     with capture() as events:
                         try:
                             response=fx.client.post('/api/v1/chat',json=body);http=response.status_code;result=response.json()
