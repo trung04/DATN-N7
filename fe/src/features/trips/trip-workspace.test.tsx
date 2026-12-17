@@ -175,7 +175,11 @@ describe('Unified trip draft editor & chatbot flow', () => {
     await user.click(screen.getByRole('button',{name:'Thêm vào lịch'}))
     await user.selectOptions(screen.getByRole('combobox',{name:'Ngày thêm địa điểm'}),'2')
     await user.click(screen.getByRole('button',{name:'Thêm vào lịch'}))
-    await waitFor(() => expect(chatMock).toHaveBeenCalledWith(expect.objectContaining({message:'/add Quán món địa phương vào ngày 2'})))
+    await waitFor(() =>
+  expect(chatMock).toHaveBeenCalledWith(
+    expect.objectContaining({ message: '/add [place:food-1] day:2' }),
+  ),
+)
     expect(useTripDraftStore.getState().stops).toEqual(before)
   })
 
