@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from app.core.geo import distance_km
 from app.modules.semantic_search.text_utils import folded
 from .eligibility import display_identity, eligible_for_request
-from .place_document import DOCUMENT_VERSION
+from .embedding_document import document_version
 from .profiles import build_explicit_profile
 from .ranking import bayesian_quality
 from .schemas import RecommendationResponse
@@ -21,7 +21,12 @@ logger = logging.getLogger(__name__)
 def recommend_content_rating(service, request, *, now=None, log=True):
     now = now or datetime.now(timezone.utc)
     config = service.config
-    rows = service.store.places()
+    remote = getattr(service,'remote_retrieval',False)
+    rows = [] if remote else service.store.places()
+    if remote and request.city:
+        cities=service.store.catalog_cities()
+        match=next((c for c in cities if folded(c)==folded(request.city)),request.city)
+        request=request.model_copy(update={'city':match})
     profile = build_explicit_profile(service.embedding, request, service.store, config.max_interest_groups)
     explicit_profile = profile
     events = [e for e in service.store.interactions(request.user_id)
@@ -30,8 +35,24 @@ def recommend_content_rating(service, request, *, now=None, log=True):
     effective_mode = 'personalized_mmr' if personalized else 'content_rating'
     history_diagnostics, negative = {}, set()
     if personalized:
+        if remote:
+            from .personalized import aggregate_signals
+            positive,_=aggregate_signals(events)
+            rows=service.store.places_by_ids(list(positive),vectors=True)
         profile, negative, history_diagnostics = build_personalized_profile(service, request, profile, rows, now, events=events)
     profile = profile if profile.queries else None
+    if remote:
+        ids=set()
+        if profile is not None:
+            queries=profile.queries+(explicit_profile.queries if personalized and request.diversity_policy=='guarded' else [])
+            queries=list({v.tobytes():v for v in queries}.values())
+            limit=max(request.limit,math.ceil(config.candidate_limit/max(1,len(queries))))
+            filters=request.model_copy(update={'exclude_place_ids':list(set(request.exclude_place_ids)|negative)})
+            for vector in queries:
+                ids.update(service.content.candidates(vector,filters,service.model,limit))
+        quality_rows=service.store.quality_candidates(request,limit=100 if profile else config.candidate_limit)
+        ids.update(r['id'] for r in quality_rows)
+        rows=service.store.places_by_ids(ids,vectors=bool(profile or personalized))
     priors = defaultdict(list)
     places = [(row, json.loads(row["data"])) for row in rows]
     for _, place in places:
@@ -39,8 +60,8 @@ def recommend_content_rating(service, request, *, now=None, log=True):
                 and place["rating"] is not None and place["review_count"] > 0):
             priors[(place["city"].casefold(), place["place_type"])].append(
                 (place["rating"], place["review_count"]))
-    means = {key: sum(r * n for r, n in values) / sum(n for _, n in values)
-             for key, values in priors.items()}
+    means = (service.store.rating_priors() if remote else
+             {key: sum(r * n for r, n in values) / sum(n for _, n in values) for key, values in priors.items()})
     candidates = []
     service_excluded = 0
     excluded = set(request.exclude_place_ids) | negative
@@ -69,8 +90,8 @@ def recommend_content_rating(service, request, *, now=None, log=True):
         quality = bayesian_quality(place["rating"], place["review_count"], mean, config.prior_strength)
         candidates.append({"row": row, "place": place, "quality": quality, "distance": distance})
 
-    retrieval = "quality_fallback" if profile is None else "qdrant"
-    if profile is not None and candidates:
+    retrieval = "quality_fallback" if profile is None else ("qdrant_topn" if remote else "qdrant")
+    if not remote and profile is not None and candidates:
         try:
             retrieved = set()
             queries=profile.queries + (explicit_profile.queries if personalized and request.diversity_policy=='guarded' else [])
@@ -165,8 +186,9 @@ def recommend_content_rating(service, request, *, now=None, log=True):
                 "mmr_relevance": "content + Bayesian rating", "similarity_scale": "[0,1]"} if personalized else {}),
             "interest_groups": len(profile.groups) if profile else 0,
             "candidate_count": len(candidates),
+            **({'vector_retrieval':'bounded_qdrant_candidates','rating_prior_population':'active_catalog_sql_aggregate'} if remote else {}),
             "service_only_excluded": service_excluded, "same_name_suppressed": suppressed,
-            "document_version": DOCUMENT_VERSION, "score_is_probability": False,
+            "document_version": document_version(), "score_is_probability": False,
             "rating_source": "place.rating + place.review_count", "rating_prior_strength": config.prior_strength}
     ).model_dump(mode="json")
     if log:

@@ -7,7 +7,7 @@ interface Props {
   busy: boolean
   disabledReason?: string
   onAction: (action: SuggestedChatAction, values: ChatActionValues) => Promise<void> | void
-  onOther?: () => void
+  onOther?: (question: string) => void
   onFreeText?: (message: string) => Promise<void> | void
 }
 
@@ -142,7 +142,7 @@ export function ActionSuggestions({
             className={chipClass}
             onClick={() => {
               setActive(null)
-              onOther()
+              onOther(question)
             }}
           >
             <Plus size={14} />

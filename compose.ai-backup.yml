@@ -1,0 +1,26 @@
+# Optional local standby. Does not start or modify the web database.
+services:
+  ai-backup-db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tourism_ai
+      POSTGRES_USER: tourism_ai
+      POSTGRES_PASSWORD: ${AI_BACKUP_DB_PASSWORD:?Set private AI_BACKUP_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${AI_BACKUP_DB_PORT:-5434}:5432"
+    volumes:
+      - ai_backup_pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U tourism_ai -d tourism_ai"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  ai:
+    environment:
+      AI_DATABASE_URL: ${AI_DATABASE_URL:?Remote AI database required}
+      AI_DATABASE_FALLBACK_URL: ${AI_DATABASE_FALLBACK_URL:?Set local standby URL}
+      AI_DATABASE_CONNECT_TIMEOUT: "3"
+volumes:
+  ai_backup_pgdata:

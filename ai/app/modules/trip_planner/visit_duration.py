@@ -12,7 +12,9 @@ def prepare_durations(req,candidates,rec=None):
     if req.duration_focus and rec is not None:
         query=normalize(rec.content.embedding.embed_text('. '.join(req.duration_focus)))
         if query is not None:
-            vectors={r['id']:r.get('vector') for r in rec.store.places()}
+            rows=(rec.store.places_by_ids([c['place']['place_id'] for c in candidates],vectors=True)
+                  if getattr(rec,'remote_retrieval',False) else rec.store.places())
+            vectors={r['id']:r.get('vector') for r in rows}
             import json
             raw=[]
             for c in candidates:
@@ -34,19 +36,44 @@ def prepare_durations(req,candidates,rec=None):
         base=reference if reference and reference!=60 else int(5*round((45+45*weight)/5))
         cap=max(base,120 if place['place_type']=='Restaurant' else 180)
         if reference and reference>180:cap=reference
-        c['visit_minutes']=req.duration_overrides.get(pid,base)
+        c['visit_minutes']=max(req.duration_overrides.get(pid,base),req.min_visit_minutes or 0)
+        # These floors are scheduling estimates, not verified opening/dwell facts.
+        # Catalog-specific durations and explicit user durations are never shortened.
+        floor=base if reference and reference!=60 else (45 if place['place_type']=='Restaurant' else 30)
+        c['visit_floor']=req.duration_overrides.get(pid,max(floor,req.min_visit_minutes or 0))
         c['visit_cap']=req.duration_overrides.get(pid,cap)
         c['duration_weight']=.1+weight*weight
         c['duration_source']='explicit' if pid in req.duration_overrides else 'focus_estimate' if req.duration_focus else 'similarity_estimate'
     return candidates
 
 
+def fit_durations(route,day,req,candidates,matrix,anchor,schedule):
+    """Recover feasibility by shortening only adaptive estimates, in 5-minute steps.
+
+    Lowest priority estimates surrender time first; explicit and catalog-specific
+    dwell times, meal slots, opening hours and all routing limits remain binding.
+    This is pure scheduling: no database writes, embedding or routing API calls.
+    """
+    from copy import deepcopy
+    current=schedule(route,day,req,candidates,matrix,anchor)
+    if current or req.visit_duration_mode!='adaptive' or not req.rebalance_visit_durations:return current,candidates
+    local=deepcopy(candidates)
+    while True:
+        choices=[i for i in route if local[i].get('visit_minutes',0)>local[i].get('visit_floor',local[i].get('visit_minutes',0))]
+        if not choices:return None,local
+        i=min(choices,key=lambda j:(local[j].get('duration_weight',1),-local[j]['visit_minutes'],j))
+        local[i]['visit_minutes']=max(local[i]['visit_floor'],local[i]['visit_minutes']-5)
+        local[i]['duration_source']='reallocated_estimate'
+        current=schedule(route,day,req,local,matrix,anchor)
+        if current:return current,local
+
+
 def distribute_spare_time(route,day,req,candidates,matrix,anchor,schedule):
     """Weighted fair allocation in 5-minute units; check EVERY changed schedule."""
-    current=schedule(route,day,req,candidates,matrix,anchor)
+    current,fitted=fit_durations(route,day,req,candidates,matrix,anchor,schedule)
     if not current or req.visit_duration_mode!='adaptive':return current
     from copy import deepcopy
-    local=deepcopy(candidates)
+    local=deepcopy(fitted)
     for i,activity in zip(route,current['activities']):local[i]['visit_minutes']=activity['duration_minutes']
     added={i:0 for i in route};blocked=set()
     while True:

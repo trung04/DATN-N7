@@ -281,7 +281,7 @@ export class TravelAiService {
       intent: 'recommendation',
       chatMode: mode,
       conversationId: input.conversationId,
-      context: { preferences },
+      context: { preferences, ...(input.city ? { city: input.city } : {}) },
       anonymous: actor.isGuest,
     });
     const common = {

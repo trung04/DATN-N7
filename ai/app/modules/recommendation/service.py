@@ -11,7 +11,7 @@ from app.core.vectors import normalize
 from app.modules.semantic_search.vector_repository import PlaceVectorRepository
 from .content_rating import recommend_content_rating
 from .eligibility import ELIGIBILITY_VERSION
-from .place_document import DOCUMENT_VERSION, place_document
+from .embedding_document import document_version, embedding_document
 from .schemas import PlaceData
 
 logger = logging.getLogger(__name__)
@@ -23,7 +23,8 @@ class RecommendationService:
         self.store, self.embedding = store, embedding
         self.config = config or RankingConfig.from_env()
         self.content = PlaceVectorRepository(qdrant, embedding, collection, vector_name)
-        self.model = f"{embedding.model_name}:{embedding.dimensions}:{DOCUMENT_VERSION}"
+        self.model = f"{embedding.model_name}:{embedding.dimensions}:{document_version()}"
+        self.remote_retrieval = False
         from app.core.config import env
         if env('AI_VECTOR_STORAGE', 'postgres') == 'qdrant':
             from app.database.postgres import PostgresStore
@@ -31,12 +32,13 @@ class RecommendationService:
             if not isinstance(store, PostgresStore):
                 raise ValueError('Qdrant-only vector storage requires a production PostgreSQL store')
             store.vector_storage = QdrantVectors(self.content, self.model)
+            self.remote_retrieval = hasattr(store,'places_by_ids')
         signature = self.model + ELIGIBILITY_VERSION + RANKING_VERSION + json.dumps(self.config.__dict__, sort_keys=True)
         self.version = "content-rating-v1-" + hashlib.sha256(signature.encode()).hexdigest()[:10]
         self.lock = threading.RLock()
 
     def _text(self, place):
-        return place_document(place, getattr(self.embedding, "max_text_length", 8000))
+        return embedding_document(place, getattr(self.embedding, "max_text_length", 8000))
 
     def upsert_places(self, places, *, return_embeddings=False, timings=None):
         results = []
@@ -131,7 +133,7 @@ class RecommendationService:
             pending=sum(not r['indexed'] or r['model']!=self.model or not r['content_hash'] for r in rows)
         total = self.config.content_weight + self.config.quality_weight
         return {"collection": self.content.collection, "vector_name": self.content.vector_name,
-                "document_version": DOCUMENT_VERSION, "reviews_in_place_vector": False,
+                "document_version": document_version(), "reviews_in_place_vector": False,
                 "places": count, "pending_index": pending,
                 "embedding_model": self.model, "model_version": self.version, "mode": "content_rating",
                 "supported_modes": ["content_rating", "personalized_mmr"],

@@ -1,22 +1,40 @@
 """Vector persistence in Qdrant; PostgreSQL retains only indexing metadata."""
 import hashlib
 import json
+import threading
+import time
 from qdrant_client import models
 
 
 class QdrantVectors:
     def __init__(self, repository, model):
         self.repository, self.model = repository, model
+        self._cache = {}
+        self._lock = threading.RLock()
 
     def hydrate(self, rows):
+        with self._lock:
+            return self._hydrate(rows)
+
+    def _hydrate(self, rows):
         rows = [dict(row) for row in rows]
         eligible = {r['id']: r for r in rows if r.get('model') == self.model and r.get('content_hash') and r.get('indexed')}
         for row in rows:
             row['vector'] = None
-        ids, repo = list(eligible), self.repository
-        for start in range(0, len(ids), 128):
-            found = repo.qdrant.retrieve(repo.collection, ids=[repo.point_id(pid) for pid in ids[start:start + 128]],
-                with_payload=True, with_vectors=[repo.vector_name])
+        now=time.monotonic()
+        self._cache={k:v for k,v in self._cache.items() if now-v[0]<300}
+        if len(self._cache)>12000:
+            self._cache=dict(sorted(self._cache.items(),key=lambda item:item[1][0],reverse=True)[:12000])
+        ids=[]
+        for pid,row in eligible.items():
+            key=(pid,row['content_hash'],self.model)
+            cached=self._cache.get(key)
+            if cached:row['vector']=cached[1]
+            else:ids.append(pid)
+        repo = self.repository
+        for start in range(0, len(ids), 512):
+            found = repo.qdrant.retrieve(repo.collection, ids=[repo.point_id(pid) for pid in ids[start:start + 512]],
+                with_payload=['place_id','model','active','content_hash'], with_vectors=[repo.vector_name])
             for point in found:
                 payload = point.payload or {}
                 row = eligible.get(payload.get('place_id'))
@@ -27,6 +45,7 @@ class QdrantVectors:
                 vector = (point.vector or {}).get(repo.vector_name) if isinstance(point.vector, dict) else None
                 if vector is not None:
                     row['vector'] = json.dumps(vector)
+                    self._cache[(row['id'],row['content_hash'],self.model)]=(time.monotonic(),row['vector'])
         return rows
 
     def _auxiliary(self, model):

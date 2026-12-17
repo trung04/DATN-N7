@@ -5,7 +5,7 @@ from app.modules.trip_planner.requirement_extractor import RequirementExtractor
 from app.modules.trip_planner.itinerary_optimizer import PlanningEngine
 from app.database.repositories.trip_draft_repository import TripDraftRepository
 from app.memory.conversation_store import ConversationStore
-from app.core.exceptions import Conflict
+from app.core.exceptions import Conflict,EditInfeasible
 from app.modules.semantic_search.text_utils import folded
 from app.modules.trip_planner.input_gate import (check_inputs,validated_followup,
     OPTIONAL_CHAT_FIELDS, acknowledge_supplied_fields, planning_defaults_note)
@@ -415,7 +415,7 @@ class DraftPlanningWorkflow:
             from app.modules.trip_planner.edit_references import find_targets
             matches=find_targets(remove,old['result']['days'],day)
             if len(matches)!=1:
-                if remove:conv['pending_edit']={k:fields[k] for k in ('modification_day','remove_text','replacement_query') if fields.get(k) is not None}
+                if remove:conv['pending_edit']={k:fields[k] for k in ('modification_day','remove_text','replacement_query','replacement_count') if fields.get(k) is not None}
                 if conv.get('pending_edit'):conv['pending_edit']['_anchor']={'draft_id':draft_id,'version':old['version']}
                 choices=[d for d in old['result']['days'] if day is None or d['day']==day]
                 names='; '.join('Ngày '+str(d['day'])+': '+', '.join(a['name'] for a in d['activities'][:8]) for d in choices[:3])
@@ -438,8 +438,27 @@ class DraftPlanningWorkflow:
                 else:
                     from app.tools.tool_registry import ToolRegistry
                     edit=DayEdit(user_id=body.user_id,expected_version=old['version'],remove_place_ids=[pid],
+                                 replacement_count=fields.get('replacement_count'),
                                  add_place_ids=[named[0]['place_id']] if named else [],replacement_query=None if named else replacement)
-                    changed=ToolRegistry(self.rec,body.user_id).execute('modify_itinerary',{'draft_id':draft_id,'day':day,'edit':edit.model_dump(mode='json')})
+                    registry=ToolRegistry(self.rec,body.user_id)
+                    try:
+                        changed=registry.execute('modify_itinerary',{'draft_id':draft_id,'day':day,'edit':edit.model_dump(mode='json')})
+                    except EditInfeasible:
+                        from app.workflows.addition_proposal import window_locked
+                        from app.modules.trip_planner.schemas import TimeWindow,minutes
+                        if window_locked(body.message):raise
+                        old_request=TripRequest.model_validate(old['request'])
+                        window=old_request.day_windows.get(day,old_request.daily_window)
+                        changed=None
+                        for extra in (60,120):
+                            end=min(22*60,minutes(window.end)+extra)
+                            if end<=minutes(window.end):continue
+                            retry=edit.model_copy(update={'window':TimeWindow(start=window.start,end=f'{end//60:02d}:{end%60:02d}')})
+                            try:
+                                changed=registry.execute('modify_itinerary',{'draft_id':draft_id,'day':day,'edit':retry.model_dump(mode='json')})
+                                break
+                            except EditInfeasible:continue
+                        if changed is None:raise
                     response.update(status='preview_updated',message='Đã tính lại ngày '+str(day)+'. Đây là bản xem trước; bấm Lưu khi bạn đồng ý.',trip=changed['result'])
         elif extracted['missing_fields'] or extracted.get('unresolved_place_names'):
             labels={'city':'thành phố','start_date':'ngày khởi hành','days':'số ngày'}

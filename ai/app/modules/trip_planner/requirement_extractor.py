@@ -5,7 +5,7 @@ from typing import Literal
 from datetime import date
 from pydantic import Field,field_validator
 from app.modules.semantic_search.text_utils import folded, negative_before
-from app.modules.recommendation.schemas import Contract, Text
+from app.modules.recommendation.schemas import Contract, Text, Identifier
 from .schemas import TripRequest,TimeWindow,Coordinate
 
 
@@ -51,6 +51,7 @@ class RequirementFields(Contract):
     daily_window: TimeWindow | None = None
     max_daily_activity_minutes: int | None = Field(None,ge=30,le=1440)
     activity_budget_mode: Literal['auto','explicit'] | None = None
+    travel_pace: Literal['relaxed','balanced','explore','custom'] | None = Field(None,description='Explicit trip pace: relaxed (thu tha), balanced (can bang), explore (kham pha toi da), custom (explicit activity time). Backend maps pace to activity minutes, never infer daily_window from pace. Preserve explicit time caps; custom requires a number or existing activity cap.')
     breaks: list[TimeWindow] | None = Field(None,max_length=5)
     meal_windows: dict[Literal['lunch','dinner'],TimeWindow] | None = Field(None,description='Change meal windows only if explicitly requested; default lunch 11:30-13:30, dinner 18:00-20:00. Preserve unchanged meal windows.')
     meal_start_times: dict[Literal['lunch','dinner'],str] | None = Field(None,description='Explicit exact meal start times in HH:MM; lunch at 14h becomes lunch:14:00. Never infer different meal times to fit a route.')
@@ -62,12 +63,23 @@ class RequirementFields(Contract):
     transport: Literal["driving","walking","cycling"] | None = None
     modification_day: int | None = Field(None,ge=1,le=14)
     remove_text: str | None = Field(None,max_length=300)
-    add_text: str | None = Field(None,max_length=300,description='Named venue explicitly requested to ADD to an existing itinerary, not required_place_names used to create a trip. Keep the venue even when the user has not specified a day yet.')
+    add_text: str | None = Field(None,max_length=300,description='Venue name or desired venue/experience theme explicitly requested to ADD to an existing itinerary. Themes in a proposal are resolved to real candidates before confirmation. Not required_place_names for creating a trip. Preserve the request when the day is unspecified.')
+    addition_kind: Literal['experience','venue'] | None = Field(None,description='experience adds a general interest/theme to an existing trip; venue adds a specific named place. Experience may require rebuilding the plan within confirmed hours. Never use experience for a named-place insertion.')
+    addition_place_id: Identifier | None = None
+    addition_place_name: Text | None = Field(None,description='Exact user-specified named venue to add. Never use for a theme/category. Backend resolves this against catalog and will not substitute a different venue.')
+    addition_place_type: Literal['Attraction','Restaurant'] | None = Field(None,description='Type of the new addition only: Restaurant for dining/food experiences, Attraction for sightseeing. Not a change to existing trip include_types.')
+    auto_apply_addition: bool | None = Field(None,description='True for a request to add an experience/place now: compute, validate and apply without asking again. False for explicit consultation/proposal only, not yet applying. Applies only to additions, never replacement/deletion.')
+    preserve_existing_places: bool | None = Field(None,description='True only when the user explicitly requires keeping every current stop while adding an experience. Then do not rebuild by replacing stops.')
     replacement_query: str | None = Field(None,max_length=2000,description='Only a replacement explicitly requested now; null for pure deletion or addition. Never carry a replacement from an earlier turn.')
+    replacement_count: int | None = Field(None,ge=1,le=10,description='Exact requested number of new stops replacing the old stop; null permits a feasible 1-3 stops.')
 
     @field_validator('remove_text','add_text','replacement_query',mode='before')
     @classmethod
     def empty_edit_is_unspecified(cls,value):
+        if isinstance(value,str):
+            # Some native function responses double-escape Unicode inside args.
+            # Decode BMP text only; do not run a general escape decoder on user text.
+            value=re.sub(r'\\u([0-9a-fA-F]{4})',lambda m:chr(int(m[1],16)) if not 0xD800<=int(m[1],16)<=0xDFFF else m[0],value)
         return None if isinstance(value,str) and not value.strip() else value
 
 
@@ -83,8 +95,16 @@ class RequirementExtractor:
         text=folded(message)
         warnings=[]
         fields={}
-        cities={json.loads(r["data"])["city"] for r in self.store.places()}|{"Đà Nẵng","Hội An","Huế","Nha Trang","Hà Nội","Đà Lạt","Phú Quốc","Hồ Chí Minh"}
-        found=[city for city in cities if re.search(r"\b"+re.escape(folded(city))+r"\b",text)]
+        cities=set(self.store.catalog_cities() if hasattr(self.store,'catalog_cities') else
+                   (json.loads(r["data"])["city"] for r in self.store.places()))|{"Đà Nẵng","Hội An","Huế","Nha Trang","Hà Nội","Đà Lạt","Phú Quốc","Hồ Chí Minh"}
+        # A resolved edit target is a venue name, not destination evidence.
+        # Names can contain several cities (e.g. regional restaurant brands).
+        city_text=text
+        for key in ('remove_text','addition_place_name'):
+            name=(fields_override or {}).get(key)
+            if isinstance(name,str) and name.strip():
+                city_text=city_text.replace(folded(name),' ')
+        found=[city for city in cities if re.search(r"\b"+re.escape(folded(city))+r"\b",city_text)]
         if len(found)==1:
             fields["city"]=found[0]
         elif len(found)>1:
@@ -124,7 +144,7 @@ class RequirementExtractor:
         if match:=re.search(r'\bthem\s+(.+?)(?:\s+vao\s+ngay\b.*|$)',text):fields['add_text']=match[1].strip(' .,!?')
         if match:=re.search(r"\bthay(?:\s+bang)?\s+(.+)$",text):
             fields["replacement_query"]=match[1].strip()
-        if match:=re.search(r'\b(?:doi|thay)\s+(.+?)\s+(?:sang|bang)\s+(.+)$',text):
+        if match:=re.search(r'\b(?:doi|thay)\s+(.+?)\s+(?:sang|bang|thanh)\s+(.+)$',text):
             fields['remove_text']=match[1].strip()
             fields['replacement_query']=match[2].strip()
         if fields_override is not None:
@@ -179,6 +199,9 @@ class RequirementExtractor:
             fields['max_daily_activity_minutes']=int(match[1])*60
         if (match:=re.search(r'(?:tham quan|hoat dong)\s*(?:khoang|toi da)?\s*(\d{1,2})\s*(?:tieng|gio)',text)):
             fields['max_daily_activity_minutes']=int(match[1])*60
+        if not strict_fields_override:
+            pace_match=re.search(r'\b(?:nhip do(?: du lich)?|di|chuyen di)\s+(thu tha|can bang|kham pha toi da|tuy chinh)\b',text)
+            if pace_match:fields['travel_pace']={'thu tha':'relaxed','can bang':'balanced','kham pha toi da':'explore','tuy chinh':'custom'}[pace_match[1]]
         from .time_parser import parse_daily_window,parse_clock_ranges,MISSING_WINDOW_CONSTRAINT
         # Exact clocks need user evidence; a vague period or "later" is not one.
         # folded() removes punctuation, including the colon in HH:MM. Inspect
@@ -247,6 +270,8 @@ class RequirementExtractor:
         if 'duration_focus' in fields and 'visit_duration_mode' not in fields:
             fields['visit_duration_mode']='adaptive'
         if 'max_daily_activity_minutes' in fields and 'activity_budget_mode' not in fields:fields['activity_budget_mode']='explicit'
+        from .travel_pace import apply_pace
+        apply_pace(fields,context)
         allowed=set(TripRequest.model_fields)-{"user_id"}
         draft={k:v for k,v in (context or {}).items() if k in allowed}
         resolved=fields.get('resolved_constraints',[])
@@ -262,6 +287,8 @@ class RequirementExtractor:
         if 'stops_per_day' in cleared:draft['fill_day']=True
         if 'breaks' in cleared:draft.pop('meal_break_is_rest',None)
         draft.update({k:v for k,v in fields.items() if k in allowed})
+        if fields.get('travel_pace') is not None or fields.get('max_daily_activity_minutes') is not None:
+            draft.pop('day_activity_limits',None)
         if explicit_ranges and fields.get('daily_window') and not meal_only and not rest_only:
             # Recover conversations already carrying this exact parser-generated
             # blocker. Never clear unrelated user constraints or infer missing clocks.
@@ -298,10 +325,11 @@ class RequirementExtractor:
             for key in ('required_place_ids','optional_place_ids','excluded_place_ids','selected_place_ids','start_location','end_location','opening_overrides','duration_overrides','visit_windows'):
                 draft.pop(key,None)
         if fields.get('days'):
-            for key in ('day_windows','day_stop_limits'):
+            for key in ('day_windows','day_stop_limits','day_activity_limits'):
                 if key in draft:draft[key]={k:v for k,v in draft[key].items() if int(k)<=fields['days']}
         unresolved=[]
-        places=[json.loads(r['data']) for r in self.store.places()]
+        needs_names=any(fields.get(k) for k in ('required_place_names','excluded_place_names','optional_place_names'))
+        places=(self.store.catalog_names() if needs_names else [{'city':c} for c in self.store.catalog_cities()]) if hasattr(self.store,'catalog_names') else [json.loads(r['data']) for r in self.store.places()]
         if fields.get('city'):
             matches=sorted({p['city'] for p in places if folded(p['city'])==folded(fields['city'])})
             if len(matches)==1:fields['city']=draft['city']=matches[0]

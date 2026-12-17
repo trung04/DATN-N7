@@ -164,6 +164,7 @@ export function TripsPage() {
         onConfirm={async () => {
           try {
             await repo.deleteTrip(user?.id ?? '', deleteId ?? '')
+            if (useTripDraftStore.getState().draftKey === deleteId) clearDraft()
             setDeleteId(null)
             setMessage('Đã xóa chuyến đi.')
             await queryClient.invalidateQueries({ queryKey: queryKeys.myItineraries(user?.id) })

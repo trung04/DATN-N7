@@ -22,6 +22,10 @@ def assert_plan_valid(store,request,result,allow_partial=False):
         raise PlanningInfeasible('Plan does not match confirmed trip requirements')
     if result['timezone']!='Asia/Ho_Chi_Minh' or len(result['days'])!=request.days or result['routing']['transport']!=request.transport:
         raise PlanningInfeasible('Plan date count, timezone or transport mismatch')
+    selected=None
+    if hasattr(store,'places_by_ids'):
+        ids=[a['place_id'] for d in result['days'] for a in d['activities']]
+        selected={r['id']:json.loads(r['data']) for r in store.places_by_ids(ids)}
     for index,day in enumerate(result['days'],1):
         expected=request.start_date+timedelta(days=index-1)
         if day['day']!=index or day['date']!=expected.isoformat():raise PlanningInfeasible('Invalid itinerary day/date sequence')
@@ -37,7 +41,10 @@ def assert_plan_valid(store,request,result,allow_partial=False):
                 if not math.isfinite(value) or value<0:raise PlanningInfeasible('Invalid travel/wait values')
             actual_minutes+=duration+activity['travel_time_from_previous']
             if request.max_leg_minutes is not None and activity['travel_time_from_previous']>request.max_leg_minutes:raise PlanningInfeasible('Travel cap exceeded')
-            place=json.loads(store.place(activity['place_id'])['data'])
+            if selected is not None:
+                if activity['place_id'] not in selected:raise PlanningInfeasible('Place no longer exists')
+                place=selected[activity['place_id']]
+            else:place=json.loads(store.place(activity['place_id'])['data'])
             if folded(place['city'])!=folded(request.city):raise PlanningInfeasible('Place belongs to another city')
             if not all(math.isfinite(activity[k]) for k in ('latitude','longitude')):raise PlanningInfeasible('Invalid coordinates')
         window=request.day_windows.get(index,request.daily_window)

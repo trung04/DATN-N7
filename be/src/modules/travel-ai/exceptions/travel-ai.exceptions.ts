@@ -1,6 +1,11 @@
 import { DomainException } from '../../../common/exceptions/domain.exception';
 
 const failures = {
+  gemini: [
+    'AI_GEMINI_UNAVAILABLE',
+    'Gemini đang tạm thời không phản hồi. Bạn thử lại sau một chút nhé; lịch hiện tại vẫn được giữ nguyên.',
+    'service_unavailable',
+  ],
   routing: [
     'AI_ROUTING_UNAVAILABLE',
     'Chưa lấy được thời gian di chuyển để xếp lịch. Yêu cầu chuyến đi đã được giữ lại; bạn thử tạo lịch lại sau nhé.',

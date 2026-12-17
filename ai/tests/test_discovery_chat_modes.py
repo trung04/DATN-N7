@@ -8,6 +8,14 @@ from tests import test_itinerary_edit_acceptance as edits
 
 
 class DiscoveryChatTests(unittest.TestCase):
+    def test_search_inherits_city_context_without_inventing_preferences(self):
+        self.seed(fixtures.place('a',name='Quán món địa phương',place_type='Restaurant'))
+        call={'name':'search_places','args':{'query':'món địa phương','place_type':'Restaurant'}}
+        with patch('app.llm.client.GeminiClient.propose_tool',return_value=call),patch('app.llm.client.GeminiClient.generate',side_effect=ConnectionError('prose unavailable')),patch('app.tools.tool_registry.semantic_search',return_value={'results':[],'total':0}) as search:
+            data=self.client.post('/api/v1/chat',json={'user_id':'u','message':'/search Món địa phương','chat_mode':'search','context':{'city':'Đà Nẵng'},'use_llm':True,'preview_only':True}).json()
+        self.assertEqual(data['status'],'answered',data)
+        self.assertEqual(search.call_args.args[1].filters.city,'Đà Nẵng')
+
     setUp=fixtures.APITests.setUp
     tearDown=fixtures.APITests.tearDown
     seed=fixtures.APITests.seed

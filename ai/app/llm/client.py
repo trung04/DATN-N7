@@ -13,6 +13,13 @@ logger=logging.getLogger(__name__)
 TRANSIENT_STATUSES={429,500,502,503,504}
 
 
+class GeminiUnavailable(HTTPException):
+    failure_code='LLM_UNAVAILABLE'
+
+    def __init__(self,message):
+        super().__init__(503,message)
+
+
 def failure_message(status):
     if status in (401,403):return 'Gemini từ chối xác thực hoặc quyền truy cập. Kiểm tra GEMINI_API_KEY và quyền của project.'
     if status==404:return 'GEMINI_MODEL không tồn tại hoặc không khả dụng cho project hiện tại. Kiểm tra lại model.'
@@ -87,7 +94,7 @@ class GeminiClient:
                 logger.warning('Gemini temporary HTTP failure: status=%s attempt=%s',status,attempt+1)
             except (URLError,TimeoutError,OSError) as exc:
                 status=None;invalid_output=False
-                logger.warning('Gemini connection failure: attempt=%s',attempt+1)
+                logger.warning('Gemini connection failure: type=%s reason_type=%s attempt=%s',type(exc).__name__,type(getattr(exc,'reason',None)).__name__,attempt+1)
             except (ValueError,UnicodeError) as exc:
                 status=None;invalid_output=True
                 logger.warning('Gemini structured output invalid: attempt=%s',attempt+1)
@@ -97,7 +104,7 @@ class GeminiClient:
                 time.sleep(delay)
         message=('Gemini chưa trả dữ liệu đúng định dạng sau khi thử lại. Hãy diễn đạt ngắn gọn hơn và gửi lại.'
                  if invalid_output else failure_message(status))
-        raise HTTPException(503,message) from None
+        raise GeminiUnavailable(message) from None
 
     def extract(self,message,context,schema):
         from datetime import datetime

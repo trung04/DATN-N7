@@ -4,6 +4,8 @@ Monorepo gồm `be/` (NestJS), `fe/` (React + TypeScript) và `ai/` (FastAPI: se
 
 ## Khởi chạy
 
+Backend trên máy local dùng database web server: xem [WEB_DATABASE_SERVER.md](WEB_DATABASE_SERVER.md) và áp dụng `compose.web-server.yml` cuối cùng. Việc này độc lập với database AI.
+
 Cần Docker Desktop. Từ thư mục gốc:
 
 ```powershell

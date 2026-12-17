@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Destination, TravelRecommendation } from '@/types/domain'
 import { useExploreChatStore } from '@/stores/explore-chat'
 import { useSession } from '@/stores/session'
+import { useTripDraftStore } from '@/stores/trip-draft'
 
 const catalogPlaces: Destination[] = [
   {
@@ -56,19 +57,23 @@ for (const [index, name] of ['Cầu Rồng', 'Bảo tàng Chăm', 'Bán đảo S
   recommendedItems.push({ ...firstRecommendation, id: `poi-${index + 2}`, name, reason: '' })
 }
 
-const { usePublicPlacesSpy, useExploreRecSpy } = vi.hoisted(() => ({
+const { usePublicPlacesSpy, useExploreRecSpy, exploreChatMock } = vi.hoisted(() => ({
   usePublicPlacesSpy: vi.fn(),
   useExploreRecSpy: vi.fn(),
+  exploreChatMock: vi.fn(),
 }))
 
 vi.mock('@/services', () => ({
   isMock: false,
   repo: {
     toggleFavorite: vi.fn(),
+    exploreChat: exploreChatMock,
   },
 }))
 
 vi.mock('@/hooks/data', () => ({
+  useMyItineraries: () => ({data:{trips:[],stops:[],activities:[]},isLoading:false,error:null}),
+  usePublicPlace: () => ({data:null,isFetching:false,error:null}),
   usePublicPlaces: (query: unknown) => {
     usePublicPlacesSpy(query)
     const searchMode = (query as { searchMode?: string })?.searchMode ?? 'keyword'
@@ -176,6 +181,8 @@ describe('ExploreWorkspacePage', () => {
   beforeEach(() => {
     usePublicPlacesSpy.mockReset()
     useExploreRecSpy.mockReset()
+    exploreChatMock.mockReset()
+    useTripDraftStore.getState().clearDraft()
     sessionStorage.clear()
     useSession.setState({ user: null, draft: null, plannerSeedPois: [], authReady: true })
     useExploreChatStore.setState({
@@ -195,6 +202,26 @@ describe('ExploreWorkspacePage', () => {
   })
 
   afterEach(cleanup)
+
+  it('has no chat panel even when the previous session had it open', () => {
+    useExploreChatStore.setState({chatOpen:true})
+    renderExplore()
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', {name: /AI/})).not.toBeInTheDocument()
+    expect(exploreChatMock).not.toHaveBeenCalled()
+  })
+
+  it('keeps an empty AI result visible instead of displaying catalog results as matches', () => {
+    useExploreChatStore.setState({
+      viewMode: 'ai',
+      activeTurnId: 'empty-result',
+      turns: [{ id: 'empty-result', query: 'Nhu cầu chưa có dữ liệu', message: 'Không có địa điểm đáp ứng.', pois: [], degraded: false }],
+    })
+    renderExplore()
+    expect(screen.getByText('Chưa tìm thấy địa điểm phù hợp')).toBeInTheDocument()
+    expect(screen.getByText('Không có địa điểm đáp ứng.')).toBeInTheDocument()
+    expect(screen.getByText('Kết quả từ Trợ lý Khám phá AI (0 địa điểm)')).toBeInTheDocument()
+  })
 
   it('pages recommendations by four and toggles them while searching', async () => {
     const user = userEvent.setup()
@@ -218,14 +245,9 @@ describe('ExploreWorkspacePage', () => {
     expect(cards()).toHaveLength(4)
   })
 
-  it('opens floating Explore discovery chat and switches cleanly between keyword and semantic AI search', async () => {
+  it('switches between keyword and semantic AI search without a chat panel', async () => {
     const user = userEvent.setup()
     renderExplore()
-
-    expect(screen.getByRole('button', { name: 'Mở Trợ lý Khám phá AI' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Mở Trợ lý Khám phá AI' }))
-    expect(await screen.findByRole('button', { name: 'Gợi ý AI' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Tìm ngữ nghĩa' })).toHaveAttribute('aria-pressed', 'false')
 
     // Shows "Gợi ý bởi AI dành cho bạn" section with recommended POIs (without AI reason banner)
     expect(screen.getByRole('heading', { name: 'Gợi ý bởi AI dành cho bạn' })).toBeInTheDocument()

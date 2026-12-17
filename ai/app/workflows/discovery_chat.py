@@ -64,7 +64,9 @@ class DiscoveryChat:
 
     def _run(self,body,conv):
         mode=body.chat_mode
-        context=conv.setdefault('discovery_contexts',{}).get(mode,{})
+        context=dict(conv.setdefault('discovery_contexts',{}).get(mode,{}))
+        if body.context.get('city'):
+            context['city']=DiscoveryArguments(city=body.context['city']).city
         verdict=rule_verdict(body.message,{**conv,'pending_fields':['discovery_need']})
         if verdict and verdict.decision in (Decision.BLOCK,Decision.DIRECT_RESPONSE):
             answer=verdict.response
@@ -97,6 +99,8 @@ class DiscoveryChat:
         conv['discovery_contexts'][mode]=state
         if mode=='search' and not state.get('query'):
             return self.finish(body,conv,{'status':'needs_clarification','message':'Bạn muốn tìm loại địa điểm hoặc trải nghiệm nào? Ví dụ: quán cà phê yên tĩnh, bãi biển hoặc nhà hàng.'})
+        if mode=='search' and not state.get('city'):
+            return self.finish(body,conv,{'status':'needs_clarification','message':'Bạn muốn tìm ở thành phố nào? Mình sẽ giữ lại nhu cầu vừa nêu.'})
         if mode=='recommendation' and not state.get('query') and not state.get('preferences') and not self.rec.store.preferences(body.user_id) and not self.rec.store.interactions(body.user_id):
             return self.finish(body,conv,{'status':'needs_clarification','message':'Bạn thích trải nghiệm nào? Chọn biển, ẩm thực, văn hóa hoặc mô tả sở thích để mình gợi ý phù hợp.'})
         bind_selection(tool,'execute');registry=ToolRegistry(self.rec,body.user_id)
@@ -114,9 +118,19 @@ class DiscoveryChat:
         output={'status':'answered','message':message,'result':{key:items,'total':result.get('total',len(items)),'warnings':result.get('warnings',[])},
                 'discovery':{'mode':mode,'pois':[{k:p[k] for k in ('place_id','place_type','city','score','reasons')} for p in items]}}
         if body.use_llm and items:
+            # Hydrate only the few facts used for prose, never the whole catalog.
+            try:
+                ids=[p['place_id'] for p in items[:5]]
+                rows=self.rec.store.places_by_ids(ids) if hasattr(self.rec.store,'places_by_ids') else [self.rec.store.place(pid) for pid in ids]
+                facts={row['id']:json.loads(row['data']) for row in rows}
+            except (ConnectionError,TimeoutError,OSError,ValueError):
+                facts={}
+            output['result'][key]=[{**{k:v for k,v in facts.get(p['place_id'],{}).items() if k in ('description','amenities','tags','opening_hours','duration_minutes')},**p} for p in items[:5]]
             from app.agents.response_agent import present
             answer=present(body.message,output)
             if answer:output['message']=answer;output['message_source']='gemini'
+            else:output['message_source']='template_fallback';output['degraded']=True
+            output['result'][key]=items
         return self.finish(body,conv,output)
 
     def finish(self,body,conv,output,rejected=False):

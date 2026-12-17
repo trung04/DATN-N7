@@ -25,7 +25,8 @@ def check_selection(name):
     proposed,mode=selected
     aliases={'create_itinerary':{'create_itinerary','optimize_trip'},
              'modify_itinerary':{'modify_itinerary','update_trip','create_itinerary','optimize_trip'},
-             'confirm_pending_change':{'confirm_pending_change','modify_itinerary','update_trip'}}
+             'confirm_pending_change':{'confirm_pending_change','modify_itinerary','update_trip'},
+             'propose_itinerary_change':{'propose_itinerary_change','search_places','recommend_places'}}
     allowed=aliases.get(proposed,{proposed})
     readonly=name in ('propose_itinerary_change','cancel_pending_change','get_place_details','compare_places','search_places','recommend_places')
     if name not in allowed or (not readonly and mode in ('consult','propose','cancel')):

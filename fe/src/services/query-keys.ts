@@ -17,8 +17,14 @@ export const queryKeys = {
   mapPois: (query: MapPlaceQuery | null) => ['map-pois', query] as const,
   exploreRecommendations: (
     userId: string,
-    input: { query?: string; city?: string; preferences?: string[] },
-  ) => ['explore-recommendations', userId, input.query ?? '', input.city ?? '', ...(input.preferences ?? [])] as const,
+    input: { query?: string; city?: string; categoryCode?: string; preferences?: string[]; excludePlaceIds?: string[] },
+  ) => ['explore-recommendations', userId, {
+    query: input.query ?? '',
+    city: input.city ?? '',
+    categoryCode: input.categoryCode ?? '',
+    preferences: [...(input.preferences ?? [])],
+    excludePlaceIds: [...(input.excludePlaceIds ?? [])].sort(),
+  }] as const,
   favorites: (userId: string | undefined) => ['favorites', userId] as const,
   myItineraries: (userId: string | undefined) => ['my-itineraries', userId] as const,
   myProfile: (userId: string | undefined) => ['my-profile', userId] as const,

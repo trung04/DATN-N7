@@ -78,8 +78,8 @@ def tool_evidence(output):
                         total_places=sum(len(d.get('activities', [])) for d in trip.get('days', [])),
                         days=[{'day': index + 1, 'date': d.get('date'),
                                'total_places': len(d.get('activities', [])),
-                               'activities': [{k: (a[k][:200] if isinstance(a[k],str) else a[k][:2] if isinstance(a[k],list) else a[k]) for k in (('name','start_time','end_time','address','description','notes') if output.get('intent')=='view_trip' else ('name', 'start_time', 'end_time')) if k in a}
-                                              for a in d.get('activities', [])[:30]]}
+                               'activities': [{k: (a[k][:(160 if k=='description' else 200)] if isinstance(a[k],str) else [str(item)[:160] for item in a[k][:1]] if isinstance(a[k],list) else a[k]) for k in ('name','place_type','start_time','end_time','duration_minutes')+(('description','notes') if position<4 else ()) if k in a}
+                                              for position,a in enumerate(d.get('activities', [])[:30]) ]}
                               for index, d in enumerate(trip.get('days', [])[:14])],
                         warnings=[str(w)[:300] for w in trip.get('warnings', [])[:6]])
         return evidence

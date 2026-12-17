@@ -61,7 +61,8 @@ class PlanningEngine:
         return matrix,anchor
 
     def schedule(self,route,day_number,req,candidates,matrix,anchor):
-        return schedule_route(route,day_number,req,candidates,matrix,anchor)
+        from .visit_duration import fit_durations
+        return fit_durations(route,day_number,req,candidates,matrix,anchor,schedule_route)[0]
 
     def rebalance_mornings(self,req,candidates,matrix,anchor,routes,schedules):
         if not (req.fill_day and req.activity_budget_mode=='auto'):return routes,schedules
@@ -213,11 +214,36 @@ class PlanningEngine:
         if edit.replacement_query:
             # Replacing explicitly authorizes one new candidate outside the old selection.
             candidate_request.selected_place_ids=[]
+            req.rebalance_visit_durations=True
+            candidate_request.rebalance_visit_durations=True
         if candidate_request.selected_place_ids:
             candidate_request.selected_place_ids=[pid for pid in candidate_request.selected_place_ids if pid not in other_ids]
         candidates = self.candidates(candidate_request,required=required,excluded=other_ids|set(edit.remove_place_ids),query=edit.replacement_query)
+        if edit.replacement_query:
+            from app.modules.semantic_search.text_utils import folded
+            import re
+            religious=r'\b(?:tam linh|chua|den|mieu|thien vien|tinh xa|tinh that|pagoda|temple|monastery|shrine)\b'
+            if re.search(religious,folded(edit.replacement_query)):
+                def matches_theme(candidate):
+                    p=candidate['place']
+                    primary=folded(' '.join(str(p.get(k) or '') for k in ('name','categories','tags')))
+                    description=folded(str(p.get('description') or ''))
+                    return re.search(religious,primary) or re.search(r'\bla\s+(?:mot\s+)?(?:ngoi\s+)?(?:chua|den|mieu|thien vien|diem tam linh)\b',description)
+                candidates=[c for c in candidates if c['place']['place_id'] in required or matches_theme(c)]
+            if not any(c['place']['place_id'] not in required for c in candidates):
+                raise EditInfeasible('Không có địa điểm thay thế có dữ liệu phù hợp tiêu chí; giữ nguyên lịch')
         matrix,anchor=self.prepare(req,candidates)
-        target=max(len(required),len(original_ids)) if edit.replacement_query else len(required)
+        requested_count=edit.replacement_count
+        if edit.replacement_query and requested_count is None:
+            match=re.search(r'\b(\d+|mot|hai|ba|bon|nam)\s+(?:dia\s+)?diem\b',folded(edit.replacement_query))
+            if match:requested_count=int(match[1]) if match[1].isdigit() else {'mot':1,'hai':2,'ba':3,'bon':4,'nam':5}[match[1]]
+        replacement_total=requested_count or 3
+        target=len(required)+replacement_total if edit.replacement_query else len(required)
+        if edit.replacement_query:
+            if target>30:raise EditInfeasible('Số điểm thay thế vượt giới hạn ngày; giữ nguyên lịch')
+            # A previous edit's realized stop count is not a permanent cap.
+            # The new replacement request defines this day's new target.
+            req.day_stop_limits[day_number]=target
         if edit.ordered_place_ids is not None:
             if len(edit.ordered_place_ids)!=len(set(edit.ordered_place_ids)) or set(edit.ordered_place_ids)!=original_ids:
                 raise ValueError('Reordered IDs must contain each original place exactly once')
@@ -225,8 +251,15 @@ class PlanningEngine:
             changed=self.schedule([lookup[pid] for pid in edit.ordered_place_ids],day_number,req,candidates,matrix,anchor)
             if changed is None:raise EditInfeasible('Thứ tự yêu cầu không thỏa giờ tham quan; giữ nguyên lịch cũ')
         else:
+            # target already bounds replacement count. Keep the request's time
+            # accounting mode: changing fill_day here counts the lunch break as
+            # activity, then the persistence validator rejects the same schedule.
             changed=self.plan_day(day_number,req,candidates,matrix,anchor,set(),target=target)
         selected={a["place_id"] for a in changed["activities"]}
+        new_count=len(selected-required)
+        if edit.replacement_query and (new_count != requested_count if requested_count else not 1<=new_count<=3):
+            raise EditInfeasible('Phương án không thay đúng số địa điểm yêu cầu; giữ nguyên lịch')
+        if edit.replacement_query:req.day_stop_limits[day_number]=len(selected)
         if not required<=selected and edit.window and edit.allow_optional_removal and edit.ordered_place_ids is None:
             # Try preserving every stop first. A shorter window may then drop only
             # previously suggested stops, never an explicit must-visit or new addition.
@@ -257,6 +290,15 @@ class PlanningEngine:
         result["summary"]=f"Đã cập nhật riêng ngày {day_number}; các ngày khác giữ nguyên. Tổng {len(all_selected)} địa điểm."
         result["warnings"]=list(dict.fromkeys(result["warnings"]+matrix["warnings"]))
         result["last_edit"]={"day":day_number,"routing_source":matrix["source"],"estimated":matrix["estimated"]}
+        if edit.remove_place_ids and selected-original_ids:
+            result['last_edit']['replacement']={
+                'removed':[a['name'] for a in original['activities'] if a['place_id'] in edit.remove_place_ids],
+                'added':[a['name'] for a in changed['activities'] if a['place_id'] not in original_ids]}
+        if edit.window and result['last_edit'].get('replacement'):
+            previous=TripRequest.model_validate_json(stored['request'])
+            old_window=previous.day_windows.get(day_number,previous.daily_window)
+            if edit.window!=old_window:
+                result['last_edit']['window_change']=f'Khung giờ ngày {day_number} được đổi từ {old_window.start}–{old_window.end} sang {edit.window.start}–{edit.window.end}.'
         dropped=original_ids-selected-set(edit.remove_place_ids)
         if dropped:
             result['last_edit']['omitted_optional_places']=[a['name'] for a in original['activities'] if a['place_id'] in dropped]

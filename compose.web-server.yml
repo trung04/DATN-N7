@@ -1,0 +1,10 @@
+# Backend only: web PostgreSQL server, independent of AI_DATABASE_URL.
+# Apply last with your normal Compose files; use --no-deps when updating backend.
+services:
+  backend:
+    environment:
+      DATABASE_HOST: ${WEB_DATABASE_HOST:-100.104.98.76}
+      DATABASE_PORT: ${WEB_DATABASE_PORT:-5432}
+      DATABASE_NAME: ${WEB_DATABASE_NAME:-tourism_db}
+      DATABASE_USER: ${WEB_DATABASE_USER:-tourism}
+      DATABASE_PASSWORD: ${WEB_DATABASE_PASSWORD:?Set WEB_DATABASE_PASSWORD in private .env}

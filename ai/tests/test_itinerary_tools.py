@@ -16,10 +16,11 @@ class ItineraryToolsTests(unittest.TestCase):
         self.plan={'version':2,'request':self.request,
                    'result':{'days':[{'day':1,'activities':[{'place_id':'a'},{'place_id':'b'}]}]}}
 
-    def test_eight_business_functions_available_only_with_plan(self):
+    def test_creation_and_existing_plan_tools_are_separated(self):
         names={d['name'] for d in declarations(Understanding,True)}
         from app.tools.itinerary_tools import CONTRACTS
-        self.assertTrue(set(CONTRACTS)<=names)
+        self.assertEqual(set(CONTRACTS)&names,set(CONTRACTS)-{'create_itinerary'})
+        self.assertNotIn('create_itinerary',names)
         self.assertEqual({d['name'] for d in declarations(Understanding,False)},
                          {'create_itinerary','continue_conversation','get_place_details','compare_places'})
 

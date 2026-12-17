@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { List, Map as MapIcon, MessageSquareText } from 'lucide-react'
+import { ChevronLeft, ChevronRight, List, Map as MapIcon, MessageSquareText } from 'lucide-react'
 import { AppErrorBoundary } from '@/app/error-boundary'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -10,6 +10,8 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/common'
 import { workspacePaneClass } from '@/components/shared/workspace-layout'
 import { WorkspaceGrid, WorkspaceMobileTabs } from '@/components/shared/workspace-shell'
 import { TravelAssistantChatPanel } from '@/features/ai-assistant/chat-panel'
+import { PoiResultsMap } from '@/features/ai-assistant/poi-results-map'
+import { recommendationToPoi } from '@/features/public/explore/explore-mappers'
 import { useUnsavedChangesGuard } from '@/lib/use-unsaved-changes-guard'
 import { addDay, errorMessage, nights, uid } from '@/lib/utils'
 import { repo } from '@/services'
@@ -17,6 +19,7 @@ import { queryKeys } from '@/services/query-keys'
 import { useMyItineraries, usePublicPlace } from '@/hooks/data'
 import { useSession } from '@/stores/session'
 import { useTripDraftStore } from '@/stores/trip-draft'
+import { useTripDiscoveryStore } from '@/stores/trip-discovery'
 import type {
   ChatActionValues,
   Destination,
@@ -24,11 +27,13 @@ import type {
   Stopover,
   SuggestedChatAction,
   TravelActivity,
+  TravelChatResponse,
 } from '@/types/domain'
-import { TripChatEmptyGuide, TripChatFooterNote } from './components/trip-chat-guide'
+import { TripChatEmptyGuide } from './components/trip-chat-guide'
 import { TripExitGuardDialog } from './components/trip-exit-dialog'
 import { TripMetaDialog } from './components/trip-meta-dialog'
 import { WorkspaceNavRail } from './components/workspace-nav-rail'
+import { TripDiscoveryResults } from './components/trip-discovery-results'
 import { ItineraryMap } from './itinerary-map-adapter'
 import { ItineraryTray, type DeleteTarget } from './itinerary-tray'
 import {
@@ -44,7 +49,11 @@ import {
   validateStopSchedule,
 } from './trip-schedule'
 
-export function TripDetailPage() {
+export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscoveryResults }: {
+  embeddedChat?: boolean
+  onEmbeddedClose?: () => void
+  onDiscoveryResults?: (response: TravelChatResponse, query: string) => void
+} = {}) {
   const { id } = useParams()
   const isDraftRoute = !id
   const location = useLocation()
@@ -90,13 +99,17 @@ export function TripDetailPage() {
   const appendMessage = useTripDraftStore(s => s.appendMessage)
   const setConversationId = useTripDraftStore(s => s.setConversationId)
   const applyAiPreview = useTripDraftStore(s => s.applyAiPreview)
-  const resetChatSession = useTripDraftStore(s => s.resetChatSession)
+  const initBlankAiDraft = useTripDraftStore(s => s.initBlankAiDraft)
   const markSaved = useTripDraftStore(s => s.markSaved)
   const clearDraft = useTripDraftStore(s => s.clearDraft)
 
   useEffect(() => {
     syncOwner(ownerKey)
   }, [ownerKey, syncOwner])
+
+  useEffect(() => {
+    if (embeddedChat && !useTripDraftStore.getState().trip) initBlankAiDraft(ownerKey)
+  }, [embeddedChat, ownerKey, initBlankAiDraft])
 
   const savedTrip = useMemo(
     () => (id ? data?.trips.find(item => item.id === id) : undefined),
@@ -122,7 +135,7 @@ export function TripDetailPage() {
     loadSavedTrip(ownerKey, savedTrip, savedStops, savedActivities)
   }, [id, loadSavedTrip, ownerKey, savedActivities, savedStops, savedTrip])
 
-  const activeDraftReady = isDraftRoute
+  const activeDraftReady = embeddedChat ? Boolean(draftTrip) : isDraftRoute
     ? mode === 'new' && Boolean(draftTrip)
     : Boolean(draftTrip) && draftKey === id
 
@@ -151,6 +164,21 @@ export function TripDetailPage() {
   const [calculatingRoute, setCalculatingRoute] = useState(false)
   const selectedPlace = usePublicPlace(selectedPlaceId)
   const requestSeqRef = useRef(0)
+  const discovery = useTripDiscoveryStore()
+  const syncDiscoveryScope = useTripDiscoveryStore(state => state.syncScope)
+  const discoveryScope = `${ownerKey}:${draftKey ?? id ?? 'new'}`
+  useEffect(() => {
+    let resetTimer: number | undefined
+    if (useTripDiscoveryStore.getState().scopeKey !== discoveryScope) {
+      requestSeqRef.current += 1
+      resetTimer = window.setTimeout(() => setChatBusy(false), 0)
+    }
+    syncDiscoveryScope(discoveryScope)
+    return () => window.clearTimeout(resetTimer)
+  }, [syncDiscoveryScope, discoveryScope])
+  const discoveryVisible = discovery.scopeKey === discoveryScope && discovery.visible
+  const activeDiscovery = discovery.scopeKey === discoveryScope ? discovery.turns.find(turn => turn.id === discovery.activeId) : undefined
+  const discoveryItems = useMemo(() => activeDiscovery?.pois.map(recommendationToPoi) ?? [], [activeDiscovery])
 
   const initialNotice = (location.state as { notice?: string } | null)?.notice
   const [toast, setToast] = useState<{
@@ -170,10 +198,11 @@ export function TripDetailPage() {
     [],
   )
 
-  const shouldGuardExit = activeDraftReady && dirty && !savingPlan
+  const shouldGuardExit = !embeddedChat && activeDraftReady && dirty && !savingPlan
   const exitBlocker = useUnsavedChangesGuard(
     shouldGuardExit,
     () => {
+      if (embeddedChat) return false
       const state = useTripDraftStore.getState()
       const ready = isDraftRoute
         ? state.mode === 'new' && Boolean(state.trip)
@@ -223,17 +252,17 @@ export function TripDetailPage() {
     }
     if (!trip.city.trim()) {
       return [
-        'Lập lịch trình Đà Nẵng 2 ngày cho 2 người, ưu tiên biển và ẩm thực',
-        'Tạo lịch trình Huế 2 ngày, nhịp độ vừa phải',
-        'Lịch trình Đà Lạt 3 ngày cho gia đình',
+        'Lập lịch Đà Nẵng 2 ngày',
+        'Lập lịch Hội An 2 ngày',
+        'Lập lịch Huế 3 ngày',
       ]
     }
     return [
-      `Lập lịch trình ${days.length} ngày ở ${trip.city} ưu tiên biển và ẩm thực`,
-      `Lập lịch trình ${days.length} ngày ở ${trip.city} từ 08:30 đến 17:30`,
-      'Không đi bảo tàng',
+      `Lập lịch ${trip.city} 1 ngày`,
+      `Lập lịch ${trip.city} 2 ngày`,
+      `Lập lịch ${trip.city} 3 ngày`,
     ]
-  }, [activeDayKey, activeDayNumber, days.length, stops, trip])
+  }, [activeDayKey, activeDayNumber, stops, trip])
 
   const canCalculateRoute = useMemo(
     () => days.some(date => orderedDayStopsWithCoords(stops, date).length >= 2),
@@ -262,6 +291,7 @@ export function TripDetailPage() {
       </div>
     )
   }
+  if (embeddedChat && !trip) return <LoadingState />
   if (!trip) {
     return (
       <div className="container-app section-pad">
@@ -569,6 +599,7 @@ export function TripDetailPage() {
   const sendChatMessage = async (
     text: string,
     action?: { id: string; values: ChatActionValues },
+    selectedPlaceCommand?: string,
   ) => {
     const requestSeq = ++requestSeqRef.current
     appendMessage({
@@ -578,7 +609,32 @@ export function TripDetailPage() {
       createdAt: Date.now(),
     })
     setChatBusy(true)
+    const discoveryCommand = /^\/(search|recommend)\s+([\s\S]+)$/i.exec(text.trim())
+      ?? (!action && discoveryVisible && discovery.pendingMode && !text.trim().startsWith('/')
+        ? ['', discovery.pendingMode === 'search' ? 'search' : 'recommend', text.trim()] : null)
     try {
+      if (discoveryCommand?.[2]) {
+        const discoveryMode = discoveryCommand[1]?.toLowerCase() === 'search' ? 'search' : 'recommendation'
+        const response = await repo.exploreChat({
+          message: text.trim(),
+          mode: discoveryMode,
+          ...(trip.city.trim() ? { city: trip.city.trim() } : {}),
+          ...(discovery.conversationIds[discoveryMode] ? { conversationId: discovery.conversationIds[discoveryMode] } : {}),
+          ...(discoveryMode === 'recommendation' && plannerInterests.length ? { preferences: plannerInterests } : {}),
+        })
+        if (requestSeq !== requestSeqRef.current) return
+        onDiscoveryResults?.(response, discoveryCommand[2].trim())
+        const places = response.result.type === 'recommendation' ? response.result.pois : []
+        const resultTurn = { id: uid('search'), query: discoveryCommand[2].trim(), message: response.message, pois: places, degraded: response.degraded }
+        discovery.addTurn(resultTurn, discoveryMode, response.conversationId, response.status === 'needs_clarification')
+        setMobileTab('tray')
+        appendMessage({ id: uid('msg'), role: 'assistant', createdAt: Date.now(),
+          text: response.message,
+          degraded: response.degraded,
+          resultTurnId: resultTurn.id, resultLabel: resultTurn.query, resultCount: places.length,
+        })
+        return
+      }
       const catalogStops = stops
         .filter(stop => Boolean(stop.placeId))
         .map(stop => ({
@@ -595,7 +651,7 @@ export function TripDetailPage() {
           : undefined
       const response = await repo.chat({
         intent: 'trip_planning',
-        message: text,
+        message: selectedPlaceCommand ?? text,
         ...(requestId ? { requestId } : {}),
         ...(action ? { actionId: action.id, actionValues: action.values } : {}),
         ...(conversationId ? { conversationId } : {}),
@@ -637,6 +693,7 @@ export function TripDetailPage() {
       })
 
       if (response.result.preview) {
+        discovery.showItinerary()
         const merged = applyAiPreview(response.result.preview)
         const baseMsg = merged.updatedDay
           ? `Đã cập nhật Ngày ${merged.updatedDay} trên bản nháp. Bấm Lưu khi ưng ý.`
@@ -651,6 +708,10 @@ export function TripDetailPage() {
     } catch (chatError) {
       if (requestSeq !== requestSeqRef.current) return
       const errText = errorMessage(chatError)
+      if (discoveryCommand?.[2]) {
+        discovery.addTurn({ id: uid('search-error'), query: discoveryCommand[2].trim(), message: errText, pois: [], degraded: true }, discoveryCommand[1]?.toLowerCase() === 'search' ? 'search' : 'recommendation', '')
+        setMobileTab('tray')
+      }
       appendMessage({
         id: uid('msg'),
         role: 'assistant',
@@ -666,14 +727,56 @@ export function TripDetailPage() {
 
   const handleResetChat = () => {
     requestSeqRef.current += 1
+    discovery.reset()
     setChatBusy(false)
-    resetChatSession()
-    showToast('Đã bắt đầu cuộc hội thoại mới cho bản nháp hiện tại.', 'success')
+    initBlankAiDraft(ownerKey)
+    setActiveDay('')
+    setActiveStopId(undefined)
+    setSelectedPlaceId(undefined)
+    setStopForm(null)
+    setActivityForm(null)
+    setMetaForm(null)
+    setDeleteTarget(null)
+    setMobileTab('chat')
+    if (!isDraftRoute) navigate('/trips/draft', { replace: true })
+    showToast('Đã bắt đầu hội thoại và chuyến đi mới.', 'success')
   }
 
+  const assistantChat = (
+          <TravelAssistantChatPanel
+            city={trip.city}
+            className={embeddedChat ? "!min-h-0 flex-1" : undefined}
+            headerAddon={embeddedChat && stops.length > 0 ? <Link to={mode === 'existing' && draftKey ? `/trips/${draftKey}` : '/trips/draft'} className="inline-flex rounded-full border border-[#879c8b] px-3 py-1.5 text-xs font-medium text-[#003b1d]">Xem lịch trình đang làm →</Link> : undefined}
+            title={embeddedChat ? "Trợ lý du lịch AI" : "Trợ lý AI Lịch trình"}
+            subtitle="Tạo và chỉnh sửa trực tiếp bản nháp"
+            placeholder="Nhập yêu cầu hoặc gõ /"
+            quickChips={quickChips}
+            messages={messages}
+            busy={chatBusy}
+            activeResultTurnId={discoveryVisible ? discovery.activeId : null}
+            onOpenResultTurn={embeddedChat ? undefined : turnId => { discovery.openTurn(turnId); setMobileTab('tray') }}
+            showTripAnswers={stops.length === 0}
+            hasItinerary={stops.length > 0}
+            actionDisabledReason={
+              dirtySinceAi
+                ? 'Bạn vừa chỉnh lịch thủ công — gửi tin nhắn để đồng bộ trước khi dùng gợi ý hành động.'
+                : undefined
+            }
+            onAction={(action: SuggestedChatAction, values: ChatActionValues) =>
+              sendChatMessage(action.label, { id: action.id, values })
+            }
+            onSend={msg => sendChatMessage(msg)}
+            onReset={handleResetChat}
+            onClose={embeddedChat ? onEmbeddedClose : () => setChatOpen(false)}
+            emptyGuide={<TripChatEmptyGuide />}
+          />
+  )
+
+  if (embeddedChat) return <div className="flex h-full min-h-[540px] flex-col lg:min-h-0">{assistantChat}</div>
+
   const desktopGridClass = chatOpen
-    ? 'lg:grid-cols-[56px_clamp(300px,24vw,350px)_minmax(0,1fr)_clamp(400px,33vw,470px)]'
-    : 'lg:grid-cols-[56px_minmax(0,1fr)_clamp(410px,35vw,480px)]'
+    ? 'lg:grid-cols-[56px_clamp(340px,28vw,410px)_minmax(0,0.95fr)_minmax(390px,1fr)]'
+    : 'lg:grid-cols-[56px_minmax(0,0.95fr)_minmax(400px,1fr)]'
 
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-slate-100">
@@ -709,31 +812,10 @@ export function TripDetailPage() {
             desktopOpen: chatOpen,
           })}
         >
-          <TravelAssistantChatPanel
-            title="Trợ lý AI Lịch trình"
-            subtitle="Tạo và chỉnh sửa trực tiếp bản nháp"
-            placeholder="Ví dụ: Lập lịch đi Đà Nẵng 2 ngày, hoặc Bỏ tên địa điểm ở ngày 1..."
-            quickChips={quickChips}
-            messages={messages}
-            busy={chatBusy}
-            showTripAnswers={messages.length === 0 && stops.length === 0}
-            actionDisabledReason={
-              dirtySinceAi
-                ? 'Bạn vừa chỉnh lịch thủ công — gửi tin nhắn để đồng bộ trước khi dùng gợi ý hành động.'
-                : undefined
-            }
-            onAction={(action: SuggestedChatAction, values: ChatActionValues) =>
-              sendChatMessage(action.label, { id: action.id, values })
-            }
-            onSend={msg => sendChatMessage(msg)}
-            onReset={handleResetChat}
-            onClose={() => setChatOpen(false)}
-            emptyGuide={<TripChatEmptyGuide />}
-            footerNote={<TripChatFooterNote />}
-          />
+          {assistantChat}
         </div>
 
-        {/* Cột giữa (hoặc trái khi đóng chat): Bản đồ tương tác */}
+        {/* Cột giữa: Bản đồ tương tác */}
         <section
           aria-label="Bản đồ lịch trình"
           className={workspacePaneClass({
@@ -743,7 +825,7 @@ export function TripDetailPage() {
           })}
         >
           <AppErrorBoundary compact title="Không thể hiển thị bản đồ lịch trình">
-            <ItineraryMap
+            {discoveryVisible && activeDiscovery ? <PoiResultsMap items={discoveryItems} activeId={discovery.selectedId} onSelectPoi={discovery.selectPoi} /> : <ItineraryMap
               city={trip.city}
               stops={stops}
               days={days}
@@ -761,13 +843,19 @@ export function TripDetailPage() {
               onSelectStop={selectStop}
               onAddSelectedPlace={place => openStopForm(activeDayKey, place)}
               onCloseSelectedPlace={() => setSelectedPlaceId(undefined)}
-            />
+            />}
           </AppErrorBoundary>
         </section>
 
-        {/* Cột phải: Khay lịch trình (luôn ở bên phải để không nhảy layout) */}
-        <div className={workspacePaneClass({ mobileActive: mobileTab === 'tray' })}>
-          <ItineraryTray
+        {/* Cột phải: Lịch trình và các điểm dừng */}
+        <div className={workspacePaneClass({ mobileActive: mobileTab === 'tray', display: 'flex', className: '@container min-h-0 flex-col overflow-hidden rounded-2xl bg-white' })}>
+          {!discoveryVisible && activeDiscovery && <header className="flex shrink-0 items-center gap-2 bg-white px-3 py-3 sm:px-4" aria-label="Chuyển trang lịch trình và kết quả">
+            <Button variant="ghost" size="icon" aria-label="Trang trước" disabled><ChevronLeft size={18} /></Button>
+            <span className="shrink-0 text-sm font-semibold">1 / {discovery.turns.length + 1}</span>
+            <Button variant="ghost" size="icon" aria-label="Kết quả tìm kiếm tiếp theo" onClick={() => { const first = discovery.turns[0]; if (first) discovery.openTurn(first.id) }}><ChevronRight size={18} /></Button>
+            <h2 className="text-sm font-semibold text-[#1E3A5F]">Lịch trình của bạn</h2>
+          </header>}
+          {discoveryVisible ? <TripDiscoveryResults onClose={discovery.showItinerary} turns={discovery.turns} activeId={discovery.activeId} selectedId={discovery.selectedId} dayCount={days.length} busy={chatBusy} existingIds={stops.flatMap(stop => stop.placeId ? [stop.placeId] : [])} onOpen={discovery.openTurn} onSelect={discovery.selectPoi} onAdd={(item, day) => sendChatMessage(`/add ${item.name} vào ngày ${day}`, undefined, `/add [place:${item.id}] day:${day}`)} /> : <div className="min-h-0 flex-1 overflow-hidden"><ItineraryTray
             trip={trip}
             stops={stops}
             activities={activities}
@@ -814,8 +902,9 @@ export function TripDetailPage() {
               setMobileTab('map')
             }}
             onDelete={setDeleteTarget}
-          />
+          /></div>}
         </div>
+
       </WorkspaceGrid>
 
       <ConfirmDialog

@@ -416,7 +416,7 @@ export interface TravelRecommendation {
   score: number
   reason: string
 }
-export interface ExploreChatInput { message: string; mode?: 'search' | 'recommendation'; conversationId?: string; preferences?: string[] }
+export interface ExploreChatInput { message: string; mode?: 'search' | 'recommendation'; conversationId?: string; preferences?: string[]; city?: string }
 export interface CurrentTripDraftStopSnapshot { placeId: string; start: string; end: string; note?: string }
 export interface CurrentTripDraftSnapshot { city: string; startDate: string; endDate: string; adults: number; children: number; budget?: number; note?: string; interests?: string[]; stops: CurrentTripDraftStopSnapshot[] }
 export interface TravelChatInput {

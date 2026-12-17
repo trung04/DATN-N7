@@ -1068,7 +1068,7 @@ export interface PublicPlaceOptions {
 
 type PublicPlacesApi = {
   publicPlaces: (query: PublicPlaceQuery, signal?: AbortSignal) => Promise<PublicPlacePage<Destination>>
-  exploreRecommendations: (input?: { query?: string; city?: string; preferences?: string[] }, signal?: AbortSignal) => Promise<{ items: TravelRecommendation[]; personalized: boolean }>
+  exploreRecommendations: (input?: { query?: string; city?: string; categoryCode?: string; preferences?: string[]; excludePlaceIds?: string[] }, signal?: AbortSignal) => Promise<{ items: TravelRecommendation[]; personalized: boolean; source?: 'ai' | 'rating_fallback' }>
   publicPlace: (placeId: string, signal?: AbortSignal) => Promise<Destination>
   similarPlaces: (placeId: string, limit?: number, signal?: AbortSignal) => Promise<Destination[]>
   placeReviews: (

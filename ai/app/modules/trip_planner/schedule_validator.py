@@ -107,6 +107,8 @@ def schedule_route( route, day_number, req, candidates, matrix, anchor):
         if sunset is not None:notes.append('Ngắm hoàng hôn theo giờ mặt trời lặn ước tính từ ngày/tọa độ; chưa xác minh hướng nhìn và thời tiết')
         if candidate.get('duration_source') in ('focus_estimate','similarity_estimate'):
             notes.append('Thời lượng là ước tính theo ưu tiên thời gian của bạn' if candidate['duration_source']=='focus_estimate' else 'Thời lượng là ước tính theo độ phù hợp nội dung với sở thích')
+        if candidate.get('duration_source')=='reallocated_estimate':
+            notes.append('Thời lượng ước tính đã được phân bổ lại để vừa lịch; không phải thời lượng bắt buộc của địa điểm')
         if source == "unknown":
             notes.append("Chưa kiểm tra được giờ mở cửa; cần xác nhận trước khi đi")
         if not place["duration_minutes"] and place["place_id"] not in req.duration_overrides:
@@ -183,7 +185,9 @@ def validate_stored_trip(rec,stored,trip_id):
     result=json.loads(stored["result"])
     errors,unknown,seen=[],[],set()
     assumptions=[]
-    places={r["id"]:json.loads(r["data"]) for r in rec.store.places()}
+    ids=[a['place_id'] for d in result['days'] for a in d['activities']]
+    rows=rec.store.places_by_ids(ids) if hasattr(rec.store,'places_by_ids') else rec.store.places()
+    places={r["id"]:json.loads(r["data"]) for r in rows}
     for day in result["days"]:
         used_meals=set()
         window=req.day_windows.get(day["day"],req.daily_window)

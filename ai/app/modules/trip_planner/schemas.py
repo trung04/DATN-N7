@@ -37,6 +37,7 @@ class TripRequest(Contract):
     preferences: list[Text] | None = Field(None, max_length=30)
     duration_focus: list[Text] | None = Field(None,max_length=10)
     visit_duration_mode: Literal['fixed','adaptive'] = 'fixed'
+    rebalance_visit_durations: bool = False
     excluded_preferences: list[Text] = Field(default_factory=list, max_length=30)
     avoided_preferences: list[Text] = Field(default_factory=list,max_length=30)
     preference_weights: dict[str,float] = Field(default_factory=dict,max_length=30)
@@ -48,6 +49,7 @@ class TripRequest(Contract):
     stops_per_day: int = Field(3, ge=1, le=30)
     fill_day: bool = False
     day_stop_limits: dict[int,int] = Field(default_factory=dict,max_length=14)
+    day_activity_limits: dict[int,int] = Field(default_factory=dict,max_length=14)
     include_types: list[Literal["Attraction", "Restaurant"]] = Field(default_factory=lambda: ["Attraction", "Restaurant"], min_length=1, max_length=2)
     daily_window: TimeWindow = Field(default_factory=lambda: TimeWindow(start="09:00", end="18:00"))
     day_windows: dict[int, TimeWindow] = Field(default_factory=dict, max_length=14)
@@ -63,6 +65,7 @@ class TripRequest(Contract):
     routing_provider: Literal['configured','osrm','ors','mapbox'] = 'configured'
     max_daily_activity_minutes: int = Field(480,ge=30,le=1440)
     activity_budget_mode: Literal['auto','explicit'] = 'explicit'
+    travel_pace: Literal['relaxed','balanced','explore','custom'] | None = None
     candidate_limit: int = Field(40,ge=10,le=80)
     distance_weight: float = Field(.3,ge=0,le=1)
     duration_weight: float = Field(.7,ge=0,le=1)
@@ -105,6 +108,7 @@ class TripRequest(Contract):
         if any(day < 1 or day > self.days for day in self.day_windows):
             raise ValueError("day_windows phải nằm trong số ngày chuyến đi")
         if any(day<1 or day>self.days or count<1 or count>30 for day,count in self.day_stop_limits.items()):raise ValueError('day_stop_limits must contain valid days and 1–30 stops')
+        if any(day<1 or day>self.days or value<30 or value>1440 for day,value in self.day_activity_limits.items()):raise ValueError('Invalid per-day activity budget')
         if any(v < 10 or v > 720 for v in self.duration_overrides.values()):
             raise ValueError("Thời lượng override phải trong [10,720] phút")
         if len(set(self.required_place_ids)) != len(self.required_place_ids):
@@ -117,6 +121,7 @@ class TripRequest(Contract):
         return self.day_stop_limits.get(day,30 if self.fill_day else self.stops_per_day)
 
     def activity_limit(self,day):
+        if day in self.day_activity_limits:return self.day_activity_limits[day]
         if self.activity_budget_mode=='explicit':return self.max_daily_activity_minutes
         window=self.day_windows.get(day,self.daily_window)
         start,end=minutes(window.start),minutes(window.end)
@@ -130,6 +135,7 @@ class DayEdit(Contract):
     remove_place_ids: list[Identifier] = Field(default_factory=list, max_length=30)
     add_place_ids: list[Identifier] = Field(default_factory=list, max_length=30)
     replacement_query: str | None = Field(None, min_length=1, max_length=2000)
+    replacement_count: int | None = Field(None,ge=1,le=10)
     window: TimeWindow | None = None
     allow_optional_removal: bool = False
     ordered_place_ids: list[Identifier] | None = Field(None,max_length=30)

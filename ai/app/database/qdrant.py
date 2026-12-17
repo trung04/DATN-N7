@@ -21,6 +21,7 @@ class QdrantService:
         self.client = QdrantClient(
             url = url,
             api_key = key,
+            prefer_grpc = env('QDRANT_PREFER_GRPC', 'false').lower() == 'true',
             timeout = 30
         )
 
