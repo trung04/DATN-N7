@@ -198,7 +198,7 @@ class RecommendationRequest(Contract):
     longitude: float | None = Field(None, ge=-180, le=180)
     radius_km: float | None = Field(None, gt=0, le=1000)
     exclude_place_ids: list[Identifier] = Field(default_factory=list, max_length=500)
-    limit: int = Field(10, ge=1, le=100)
+    limit: int = Field(10, ge=1, le=200)
 
     @model_validator(mode="after")
     def location(self):

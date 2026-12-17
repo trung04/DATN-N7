@@ -183,6 +183,8 @@ class ChatWorkflow:
         return SuggestedActions(self.rec).attach(body,output)
 
     def _present(self,body,output):
+        if ((output.get('trip') or {}).get('last_edit') or {}).get('pace_change'):
+            return output
         # A scope refusal is final; do not pay for another model call that may
         # replace it with unsupported promises or lose the capability boundary.
         if output.get('status')=='out_of_scope':return output
@@ -288,10 +290,17 @@ class ChatWorkflow:
         from app.core.config import env
         native_tools=body.use_llm and env('GEMINI_TOOL_CALLING','false').lower()=='true'
         from app.agents.command_routing import current_command,understand_command
+        from app.modules.trip_planner.travel_pace import pace_change
         explicit_command=current_command()
         if explicit_command:
             understanding=understand_command(*explicit_command,conversation,has_trip,body.use_llm)
             intent=understanding.intent
+        elif has_trip and body.preview_only and pace_change(body.message):
+            from app.agents.chat_understanding import Understanding
+            from app.tools.llm_selection import bind_selection
+            understanding=Understanding(intent='trip_planning',interaction_mode='execute',fields={'travel_pace':pace_change(body.message)})
+            bind_selection('modify_itinerary','execute')
+            intent='trip_planning'
         elif re.search(r'\b(?:bat dau|tao)\s+(?:mot\s+)?chuyen di moi\b',text):
             intent='new_trip'
         elif not native_tools and re.fullmatch(r'(?:hay |giup toi )?luu (?:lai )?lich trinh(?: vua tao| nay| giup toi| cho toi)?',text):

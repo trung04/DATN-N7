@@ -9,6 +9,12 @@ const action = {id, label: 'Chi tiết địa điểm', kind: 'select', options:
 const envelope = {conversation_id: id, intent: 'view_trip', status: 'answered', message: 'Thông tin', message_source: 'workflow', trip: null, suggested_actions: [action]};
 
 describe('Chat contextual action contracts', () => {
+  it('accepts up to 200 discovery places and rejects oversized responses', () => {
+    const pois = Array.from({length: 200}, (_, i) => ({place_id: `place-${i}`, place_type: 'Attraction', city: 'Đà Nẵng', score: .5, reasons: []}));
+    const value = {...envelope, intent: 'place_search', discovery: {mode: 'search', pois}};
+    expect(readChat(value, 'trip_planning', 'owner', 'search').discovery?.items).toHaveLength(200);
+    expect(() => readChat({...value, discovery: {mode: 'search', pois: [...pois, {...pois[0], place_id: 'extra'}]}}, 'trip_planning', 'owner', 'search')).toThrow();
+  });
   it('maps Gemini unavailability without blaming the catalog or exposing raw details', () => {
     const failed={...envelope,status:'temporarily_unavailable',failure_code:'LLM_UNAVAILABLE',message:'private upstream error'};
     try {

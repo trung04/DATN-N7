@@ -156,14 +156,16 @@ def schedule_route( route, day_number, req, candidates, matrix, anchor):
     if req.max_daily_distance_km is not None and distance > req.max_daily_distance_km+1e-8:
         return None
     total_visit=sum(a['duration_minutes'] for a in activities)
-    total_break=sum(max(0,min(current,right)-max(begin,left)) for left,right in breaks)
+    from .travel_pace import activity_begin
+    active_begin=activity_begin(req,activities,begin)
+    total_break=sum(max(0,min(current,right)-max(active_begin,left)) for left,right in breaks)
     meal_pause=0
     for left,right in breaks:
         if is_default_lunch_break(req,(left,right)):
             overlap=sum(max(0,min(right,minutes(a['end_time'][11:16]))-max(left,minutes(a['start_time'][11:16]))) for a in activities if a.get('meal_slot')=='lunch')
             moving=sum(max(0,min(right,minutes(a['arrival_time'][11:16]))-max(left,minutes(a['departure_time'][11:16]))) for a in activities)
             total_break-=overlap+moving;meal_pause+=overlap
-    active=current-begin-total_break-meal_pause if req.fill_day else current-begin
+    active=current-active_begin-total_break-meal_pause if req.fill_day else current-begin
     if active>req.activity_limit(day_number):return None
     fillable_tail=0
     if route:

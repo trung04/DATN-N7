@@ -24,7 +24,8 @@ export function resolvePlannerCommand(text: string, hasPlan: boolean):
   { kind: 'plain' } | { kind: 'help' } | { kind: 'error'; message: string } | { kind: 'message'; message: string } {
   if (!text.trimStart().startsWith('/')) return { kind: 'plain' }
   const match = /^\/(\S+)\s*([\s\S]*)$/.exec(text.trim())
-  const command = plannerCommands.find(item => item.name === `/${match?.[1]?.toLowerCase()}`)
+  const name = match?.[1]?.toLowerCase()
+  const command = plannerCommands.find(item => item.name === `/${name === 'recommendation' ? 'recommend' : name}`)
   if (!command) return { kind: 'error', message: 'Chọn một lệnh bên trên hoặc nhập yêu cầu bằng lời nhé.' }
   if (command.name === '/help') return { kind: 'help' }
   if (command.needsPlan && !hasPlan) return { kind: 'error', message: 'Bạn cần tạo hoặc mở một lịch trình trước khi dùng lệnh này.' }

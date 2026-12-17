@@ -178,7 +178,7 @@ export function readRecommendations(
 }
 
 function readRecommendationItems(value: unknown): Recommendation[] {
-  return list(value, 12).map((item) => {
+  return list(value, 200).map((item) => {
     const row = record(item);
     return {
       placeId: text(row.place_id, 128),

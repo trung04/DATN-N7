@@ -9,7 +9,11 @@ def format_plan(req,days,matrix):
     warnings.append('Nhà hàng được xếp trong giờ bữa trưa/bữa tối; chỉ thay giờ theo yêu cầu rõ ràng của khách.')
     if 'breaks' not in req.model_fields_set and req.breaks:
         warnings.append('Mặc định nghỉ 12:00–13:00; có thể đổi giờ nghỉ trong ràng buộc chuyến đi.')
-    warnings.append('Giới hạn hoạt động tính tham quan, di chuyển và chờ; giờ nghỉ được tính riêng.' if req.fill_day else 'Giới hạn hoạt động mỗi ngày tính cả di chuyển, tham quan, nghỉ và thời gian chờ trong lịch.')
+    from .travel_pace import stop_range
+    if stop_range(req):
+        warnings.append('Giới hạn hoạt động tính từ lần di chuyển/tham quan đầu tiên, gồm thời gian chờ giữa các điểm; không tính buổi trống trước khi bắt đầu và giờ nghỉ.')
+    else:
+        warnings.append('Giới hạn hoạt động tính tham quan, di chuyển và chờ; giờ nghỉ được tính riêng.' if req.fill_day else 'Giới hạn hoạt động mỗi ngày tính cả di chuyển, tham quan, nghỉ và thời gian chờ trong lịch.')
     if req.start_location is None and req.end_location is None:
         warnings.append('Lịch trình open route: không tự quay về địa điểm đầu tiên.')
     if req.start_location is None:

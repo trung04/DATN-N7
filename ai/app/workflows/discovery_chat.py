@@ -19,7 +19,7 @@ class DiscoveryArguments(Contract):
     place_type:Literal['Hotel','Restaurant','Attraction']|None=None
     preferences:list[Text]|None=Field(None,max_length=30)
     use_profile:bool=False
-    limit:int=Field(10,ge=1,le=12)
+    limit:int=Field(200,ge=1,le=200)
 
 
 class Clarification(Contract):
@@ -93,6 +93,8 @@ class DiscoveryChat:
         if changes.get('query') and 'place_type' not in changes:state.pop('place_type',None)
         if 'preferences' in changes and changes['preferences']!=context.get('preferences') and not changes.get('query'):state.pop('query',None)
         if 'place_type' in changes and changes['place_type'] is None:state.pop('place_type',None)
+        # Result count is a backend policy, not an LLM guess or old session default.
+        state['limit']=200
         if args.use_profile:
             state.pop('query',None);state.pop('preferences',None)
             if 'place_type' not in changes:state.pop('place_type',None)
@@ -110,7 +112,7 @@ class DiscoveryChat:
             items=result['results'];key='results'
         else:
             request=RecommendationRequest(user_id=body.user_id,mode='auto',query=state.get('query'),preferences=state.get('preferences'),
-                city=state.get('city'),place_type=state.get('place_type'),infer_place_type=True,limit=state.get('limit',10))
+                city=state.get('city'),place_type=state.get('place_type'),infer_place_type=True,limit=state['limit'],mmr_pool_size=500)
             result=registry.execute(tool,{'request':request.model_dump(mode='json')})
             items=result['recommendations'];key='recommendations'
             self.rec.store.save_recommendation(result,datetime.now(timezone.utc).isoformat())

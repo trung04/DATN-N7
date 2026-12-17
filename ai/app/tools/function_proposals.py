@@ -8,6 +8,8 @@ from .llm_selection import bind_selection
 from pydantic import TypeAdapter
 
 INSTRUCTION = """Select one declared function as a proposal, never claim execution succeeded.
+Changing travel pace is a trip-wide requirement update: set travel_pace and leave remove_text,
+add_text and replacement_query unset. Pace labels are not venue names; do not request a venue target.
 create_itinerary collects partial requirements too; backend validates completeness before planning.
 For adding an interest/theme to an active trip, use propose_itinerary_change with add_text and addition_kind=experience; for a named venue use addition_kind=venue. Preserve existing interests. Backend chooses rebuilding within confirmed hours versus retaining stops when hours are provisional. Never claim changes before successful tool execution.
 For a named venue set addition_place_name to the exact user-supplied name; never invent a name for an experience. For dining themes set addition_place_type=Restaurant; for sightseeing use Attraction. preferences contain new interests only. Do not echo unchanged dates, windows or other trip requirements in addition arguments.

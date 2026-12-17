@@ -47,6 +47,35 @@ def prepare_durations(req,candidates,rec=None):
     return candidates
 
 
+def schedule_paced(route,day,req,candidates,matrix,anchor,schedule):
+    current=schedule(route,day,req,candidates,matrix,anchor)
+    from .travel_pace import stop_range
+    if current or not route or not stop_range(req):return current
+    from .schemas import minutes,TimeWindow
+    from .schedule_validator import opening_for
+    from .time_suitability import night_market
+    from datetime import timedelta
+    window=req.day_windows.get(day,req.daily_window)
+    begin,end=minutes(window.start),minutes(window.end)
+    def late(i):
+        c=candidates[i];p=c['place']
+        if c.get('sunset_visit') or night_market(p) or p['place_id'] in req.visit_windows:return True
+        intervals,_=opening_for(p,req.start_date+timedelta(days=day-1),req)
+        return bool(intervals and intervals[0][0]>begin)
+    if not any(late(i) for i in route):return None
+    # Move the start inside the allowed window instead of charging unused
+    # morning hours against a short afternoon/evening trip's activity budget.
+    for start in range(begin+30,end,30):
+        shifted=req.model_copy(deep=True)
+        shifted.day_windows[day]=TimeWindow(start=f'{start//60:02d}:{start%60:02d}',end=window.end)
+        current=schedule(route,day,shifted,candidates,matrix,anchor)
+        if current:
+            current['window']=window.model_dump()
+            current['total_elapsed_minutes']=minutes(current['end_time'][11:16])-begin
+            return current
+    return None
+
+
 def fit_durations(route,day,req,candidates,matrix,anchor,schedule):
     """Recover feasibility by shortening only adaptive estimates, in 5-minute steps.
 
@@ -55,7 +84,7 @@ def fit_durations(route,day,req,candidates,matrix,anchor,schedule):
     This is pure scheduling: no database writes, embedding or routing API calls.
     """
     from copy import deepcopy
-    current=schedule(route,day,req,candidates,matrix,anchor)
+    current=schedule_paced(route,day,req,candidates,matrix,anchor,schedule)
     if current or req.visit_duration_mode!='adaptive' or not req.rebalance_visit_durations:return current,candidates
     local=deepcopy(candidates)
     while True:
@@ -64,7 +93,7 @@ def fit_durations(route,day,req,candidates,matrix,anchor,schedule):
         i=min(choices,key=lambda j:(local[j].get('duration_weight',1),-local[j]['visit_minutes'],j))
         local[i]['visit_minutes']=max(local[i]['visit_floor'],local[i]['visit_minutes']-5)
         local[i]['duration_source']='reallocated_estimate'
-        current=schedule(route,day,req,local,matrix,anchor)
+        current=schedule_paced(route,day,req,local,matrix,anchor,schedule)
         if current:return current,local
 
 
@@ -81,7 +110,7 @@ def distribute_spare_time(route,day,req,candidates,matrix,anchor,schedule):
         if not choices:break
         i=min(choices,key=lambda j:((added[j]+5)/local[j].get('duration_weight',1),j))
         local[i]['visit_minutes']+=5
-        trial=schedule(route,day,req,local,matrix,anchor)
+        trial=schedule_paced(route,day,req,local,matrix,anchor,schedule)
         if trial:
             current=trial;added[i]+=5
         else:

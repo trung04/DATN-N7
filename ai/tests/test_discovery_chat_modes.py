@@ -8,6 +8,24 @@ from tests import test_itinerary_edit_acceptance as edits
 
 
 class DiscoveryChatTests(unittest.TestCase):
+    def test_search_and_recommendation_request_200_without_truncating_results(self):
+        from app.workflows.discovery_chat import DiscoveryChat
+        from app.modules.trip_planner.schemas import ChatRequest
+        from app.memory.conversation_store import ConversationStore
+        for mode in ('search','recommendation'):
+            items=[{'place_id':str(i),'place_type':'Attraction','city':'Đà Nẵng','score':1-i/1000,'reasons':[]} for i in range(200)]
+            key='results' if mode=='search' else 'recommendations'
+            conv=ConversationStore(self.app.state.recommendation.store).get(None,'u')
+            conv['discovery_contexts']={mode:{'query':'biển','city':'Đà Nẵng','limit':10}}
+            with patch('app.llm.client.GeminiClient.propose_tool',return_value={'name':'search_places' if mode=='search' else 'recommend_places','args':{'query':'biển','city':'Đà Nẵng','limit':10}}),patch('app.llm.client.GeminiClient.generate',side_effect=ConnectionError('No prose')),patch('app.workflows.discovery_chat.ToolRegistry') as registry,patch.object(self.app.state.recommendation.store,'save_recommendation'):
+                registry.return_value.execute.return_value={key:items,'total':200}
+                output=DiscoveryChat(self.app.state.recommendation)._run(ChatRequest(user_id='u',message='Tìm biển',chat_mode=mode,use_llm=True),conv)
+                request=registry.return_value.execute.call_args.args[1]['request']
+                self.assertEqual(request['limit'],200)
+                if mode=='recommendation':self.assertGreaterEqual(request['mmr_pool_size'],200)
+                self.assertEqual(len(output['discovery']['pois']),200)
+                self.assertEqual(len(output['result'][key]),200)
+
     def test_search_inherits_city_context_without_inventing_preferences(self):
         self.seed(fixtures.place('a',name='Quán món địa phương',place_type='Restaurant'))
         call={'name':'search_places','args':{'query':'món địa phương','place_type':'Restaurant'}}

@@ -19,15 +19,22 @@ def acknowledge_supplied_fields(conversation, fields):
 def apply_preview_defaults(draft, conversation):
     if any(not draft.get(key) for key in REQUIRED_CHAT_FIELDS):
         return
+    from .travel_pace import PACE_WINDOWS
+    pace_window=dict(PACE_WINDOWS.get(draft.get('travel_pace') or 'balanced',PACE_WINDOWS['balanced']))
+    assumptions = conversation.setdefault('planning_assumptions', {})
+    # Re-select a default window with the pace, but never overwrite confirmed
+    # hours or an independently changed window just because its value looks familiar.
+    if 'daily_window' in assumptions and draft.get('daily_window')==assumptions['daily_window']:
+        draft['daily_window']=dict(pace_window)
+        assumptions['daily_window']=dict(pace_window)
     defaults = {
         # The engine needs a calendar date for opening hours. This is disclosed
         # as provisional and replaced whenever the traveler supplies a date.
         'start_date': (datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date() + timedelta(days=1)).isoformat(),
         'party_size': 1, 'transport': 'driving',
-        'daily_window': {'start': '09:00', 'end': '18:00'},
+        'daily_window': pace_window,
         'preferences': [], 'duration_focus': [],
     }
-    assumptions = conversation.setdefault('planning_assumptions', {})
     for key, value in defaults.items():
         if draft.get(key) is None:
             draft[key] = value
