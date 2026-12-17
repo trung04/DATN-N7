@@ -123,6 +123,123 @@ class CommandApiTests(unittest.TestCase):
 
 
 class CommandPlanTests(unittest.TestCase):
+    def test_decrease_and_increase_pace_with_required_evening_stop(self):
+        from app.modules.trip_planner.schemas import TripRequest,minutes
+        from app.workflows.draft_planning_workflow import DraftPlanningWorkflow
+        from app.memory.conversation_store import ConversationStore
+        self.plan();before=self.snapshot()
+        self.seed(discovery.fixtures.place('0',name='Chợ Đêm Hội An',opening_hours='18:00-22:00',duration_minutes=45))
+        req=TripRequest.model_validate({**before['request'],'days':1,'fill_day':True,'travel_pace':'explore','max_daily_activity_minutes':480,'rebalance_visit_durations':True,'daily_window':{'start':'08:00','end':'22:00'},'required_place_ids':['0']})
+        with patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=self.matrix):
+            self.old=DraftPlanningWorkflow(self.app.state.recommendation).create(req)
+        memory=ConversationStore(self.app.state.recommendation.store)
+        conv=memory.get(self.conv['conversation_id'],'u')
+        conv.update(draft_plan_id=self.old['draft_id'],draft=self.old['request'],planning_assumptions={'daily_window':{'start':'08:00','end':'22:00'}})
+        memory.save('u',conv)
+        draft_id=self.old['draft_id']
+        with patch('app.llm.client.GeminiClient.propose_tool',side_effect=AssertionError('No LLM')),patch('app.llm.client.GeminiClient.generate',side_effect=AssertionError('No LLM')),patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=self.matrix):
+            for label,cap,low,high in [('Cân bằng',360,4,5),('Thư thả',240,2,3),('Khám phá tối đa',480,5,7),('Thư thả',240,2,3)]:
+                data=self.request('Đổi nhịp độ du lịch thành: '+label)
+                self.assertEqual(data['status'],'preview_updated',data)
+                after=self.snapshot();day=after['result']['days'][0]
+                self.assertEqual(after['draft_id'],draft_id)
+                self.assertLessEqual(day['total_activity_minutes'],cap)
+                self.assertGreaterEqual(len(day['activities']),low)
+                self.assertLessEqual(len(day['activities']),high)
+                evening=next(a for a in day['activities'] if a['place_id']=='0')
+                self.assertGreaterEqual(minutes(evening['start_time'][11:16]),18*60)
+
+    def test_pace_change_updates_default_hours_on_existing_draft(self):
+        from app.memory.conversation_store import ConversationStore
+        self.plan();before=self.snapshot()
+        memory=ConversationStore(self.app.state.recommendation.store)
+        conv=memory.get(self.conv['conversation_id'],'u')
+        conv['planning_assumptions']={'daily_window':before['request']['daily_window']}
+        memory.save('u',conv)
+        with patch('app.llm.client.GeminiClient.propose_tool',side_effect=AssertionError('No LLM')),patch('app.llm.client.GeminiClient.generate',side_effect=AssertionError('No LLM')),patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=self.matrix):
+            for label,start,end in [('Khám phá tối đa','08:00','22:00'),('Thư thả','09:00','18:00'),('Cân bằng','09:00','20:00')]:
+                data=self.request('Đổi nhịp độ du lịch thành: '+label)
+                self.assertEqual(data['status'],'preview_updated',data)
+                after=self.snapshot()
+                self.assertEqual(after['draft_id'],before['draft_id'])
+                self.assertEqual(after['request']['daily_window'],{'start':start,'end':end})
+                self.assertEqual(memory.get(self.conv['conversation_id'],'u')['planning_assumptions']['daily_window'],{'start':start,'end':end})
+
+    def test_pace_stop_ranges_and_manual_add_remove_remain_flexible(self):
+        import json
+        from app.modules.trip_planner.schemas import TripRequest,DayEdit
+        from app.modules.trip_planner.itinerary_optimizer import PlanningEngine
+        from app.modules.trip_planner.output_validation import assert_plan_valid
+        self.plan();before=self.snapshot();rec=self.app.state.recommendation
+        with patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=self.matrix):
+            for pace,minutes,low,high in [('relaxed',240,2,3),('balanced',360,4,5),('explore',480,5,7)]:
+                req=TripRequest.model_validate({**before['request'],'days':1,'fill_day':True,'travel_pace':pace,'max_daily_activity_minutes':minutes})
+                result=PlanningEngine(rec).build(req)
+                self.assertGreaterEqual(len(result['days'][0]['activities']),low)
+                self.assertLessEqual(len(result['days'][0]['activities']),high)
+                assert_plan_valid(rec.store,req,result)
+            req=TripRequest.model_validate({**before['request'],'days':1,'fill_day':True,'travel_pace':'relaxed','max_daily_activity_minutes':240,'rebalance_visit_durations':True})
+            engine=PlanningEngine(rec);result=engine.build(req)
+            stored={'request':req.model_dump_json(),'result':json.dumps(result),'version':1}
+            added_req,added=engine.edit(stored,1,DayEdit(user_id='u',expected_version=1,add_place_ids=['9'],target_stops=len(result['days'][0]['activities'])+1))
+            self.assertEqual(len(added['days'][0]['activities']),4)
+            assert_plan_valid(rec.store,added_req,added)
+            removed_req,removed=engine.edit({'request':added_req.model_dump_json(),'result':json.dumps(added),'version':2},1,DayEdit(user_id='u',expected_version=2,remove_place_ids=[a['place_id'] for a in added['days'][0]['activities'][:3]]))
+            self.assertEqual(len(removed['days'][0]['activities']),1)
+            assert_plan_valid(rec.store,removed_req,removed)
+
+    def test_explicit_stop_count_and_required_places_override_soft_pace_target(self):
+        from app.modules.trip_planner.schemas import TripRequest
+        from app.modules.trip_planner.itinerary_optimizer import PlanningEngine
+        self.plan();before=self.snapshot()
+        with patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=self.matrix):
+            req=TripRequest.model_validate({**before['request'],'days':1,'fill_day':False,'stops_per_day':6,'travel_pace':'balanced','max_daily_activity_minutes':600})
+            result=PlanningEngine(self.app.state.recommendation).build(req)
+            self.assertEqual(len(result['days'][0]['activities']),6)
+            req.fill_day=True;req.travel_pace='relaxed';req.required_place_ids=['0','1','2','3']
+            result=PlanningEngine(self.app.state.recommendation).build(req)
+            self.assertTrue(set(req.required_place_ids)<={a['place_id'] for a in result['days'][0]['activities']})
+
+    def test_pace_change_updates_same_draft_and_preserves_trip_constraints(self):
+        from app.modules.trip_planner.schemas import TripRequest
+        self.plan(required=True);before=self.snapshot()
+        from app.memory.conversation_store import ConversationStore
+        memory=ConversationStore(self.app.state.recommendation.store)
+        conversation=memory.get(self.conv['conversation_id'],'u')
+        conversation['pending_edit']={'remove_text':'nhịp độ du lịch','replacement_query':'Thư thả','_anchor':{'draft_id':self.old['draft_id'],'version':0}}
+        memory.save('u',conversation)
+        with patch('app.llm.client.GeminiClient.propose_tool',side_effect=AssertionError('Pace control does not need LLM')),patch('app.llm.client.GeminiClient.generate',side_effect=AssertionError('Use confirmed pace response')),patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=self.matrix):
+            for message,pace,limit in [('Đổi nhịp độ du lịch thành: Thư thả','relaxed',240),('/edit đổi nhịp độ chuyến đi sang Khám phá tối đa','explore',480),('Đổi nhịp độ du lịch thành: Cân bằng','balanced',360)]:
+                data=self.request(message)
+                self.assertEqual(data['status'],'preview_updated',data)
+                after=self.snapshot();req=TripRequest.model_validate(after['request'])
+                self.assertEqual(after['draft_id'],before['draft_id'])
+                self.assertEqual(after['version'],self.old['version']+1)
+                self.assertEqual(req.travel_pace,pace)
+                self.assertEqual(req.max_daily_activity_minutes,limit)
+                for day in after['result']['days']:self.assertLessEqual(day['total_activity_minutes'],limit)
+                for key in ('city','days','start_date','party_size','daily_window','preferences','required_place_ids','excluded_place_ids'):
+                    self.assertEqual(after['request'][key],before['request'][key])
+                self.assertIn('0',{a['place_id'] for day in after['result']['days'] for a in day['activities']})
+                self.old=after
+
+    def test_pace_control_does_not_execute_hypothetical_question(self):
+        from app.modules.trip_planner.travel_pace import pace_change
+        for message in ('Nếu đổi nhịp độ sang Thư thả thì sao?','Đổi nhịp độ du lịch thành Thư thả, chưa áp dụng','Đổi nhịp độ du lịch thành Thư thả và bỏ Mỹ Sơn','Đổi nhịp độ ngày 1 sang Thư thả'):
+            self.assertIsNone(pace_change(message))
+
+    def test_failed_or_stale_pace_update_keeps_valid_draft(self):
+        from app.core.exceptions import PlanningInfeasible
+        self.plan();before=self.snapshot()
+        with patch('app.llm.client.GeminiClient.propose_tool',side_effect=AssertionError('No LLM')),patch('app.modules.trip_planner.itinerary_optimizer.PlanningEngine.build',side_effect=PlanningInfeasible('No feasible plan')):
+            data=self.request('Đổi nhịp độ du lịch thành: Thư thả')
+        self.assertEqual(data['status'],'needs_clarification',data)
+        self.assertEqual(self.snapshot(),before)
+        with patch('app.llm.client.GeminiClient.propose_tool',side_effect=AssertionError('No LLM')),patch('app.modules.trip_planner.itinerary_optimizer.PlanningEngine.build',side_effect=AssertionError('Stale request must not plan')):
+            response=self.client.post('/api/v1/chat',json={'user_id':'u','conversation_id':self.conv['conversation_id'],'draft_id':self.old['draft_id'],'expected_version':99,'message':'Đổi nhịp độ du lịch thành: Thư thả','use_llm':True,'preview_only':True})
+        self.assertEqual(response.json()['status'],'needs_clarification',response.text)
+        self.assertEqual(self.snapshot(),before)
+
     def test_add_evening_restaurant_relaxes_only_target_days_pace_budget(self):
         from app.modules.trip_planner.schemas import TripRequest
         from app.database.repositories.trip_draft_repository import TripDraftRepository

@@ -73,7 +73,9 @@ class PlanningEngine:
         for _ in range(min(req.days,4)):
             choices=[]
             for target,current in enumerate(schedules):
-                if prefix(current)<30 or len(routes[target])>=req.stop_limit(target+1):continue
+                from .travel_pace import stop_range
+                pace=stop_range(req)
+                if prefix(current)<30 or len(routes[target])>=min(req.stop_limit(target+1),pace[1] if pace else 30):continue
                 for source,route in enumerate(routes):
                     if source==target:continue
                     for i in route:
@@ -124,10 +126,16 @@ class PlanningEngine:
         schedules=[self.schedule([],day+1,req,candidates,matrix,anchor) for day in range(req.days)]
         ordered=sorted(range(len(candidates)),key=lambda i:(-int(candidates[i]['required']),-int(candidates[i].get('time_priority',False)),-candidates[i]['score'],candidates[i]['place']['place_id']))
         mixed={'Attraction','Restaurant'} <= {c['place']['place_type'] for c in candidates}
+        from .travel_pace import stop_range
+        pace=stop_range(req)
+        def choice_key(option):
+            # Prefer filling days below the soft lower target before extra stops.
+            return (-max(0,pace[0]-len(routes[option[2]])) if pace else 0,*option[:4])
         def options(i,append_only=False,balance=True):
             values=[]
             for day,route in enumerate(routes):
                 if len(route)>=req.stop_limit(day+1):continue
+                if pace and len(route)>=pace[1] and not candidates[i]['required']:continue
                 if not candidates[i]['required'] and night_market(candidates[i]['place']) and any(night_market(candidates[j]['place']) for j in route):continue
                 # Selection policy, not part of the distance/time objective:
                 # leave room for sightseeing before adding a second optional meal.
@@ -147,13 +155,13 @@ class PlanningEngine:
                 while remaining:
                     choices=[(option,i) for i in remaining for option in options(i,True)]
                     if not choices:break
-                    option,i=min(choices,key=lambda p:(-int(candidates[p[1]].get('time_priority',False)),p[0][0],p[0][1],-candidates[p[1]]['score'],p[1]))
+                    option,i=min(choices,key=lambda p:(-int(candidates[p[1]].get('time_priority',False)),-max(0,pace[0]-len(routes[p[0][2]])) if pace else 0,p[0][0],p[0][1],-candidates[p[1]]['score'],p[1]))
                     _,_,day,_,routes[day],schedules[day]=option;remaining.remove(i)
         else:
             for i in ordered:
                 values=options(i)
                 if values:
-                    _,_,day,_,route,schedule=min(values,key=lambda o:o[:4])
+                    _,_,day,_,route,schedule=min(values,key=choice_key)
                     routes[day],schedules[day]=route,schedule
         # Soft preference only: if sightseeing cannot fill the remaining slots,
         # consider the other eligible places without silently relaxing time limits.
@@ -162,7 +170,7 @@ class PlanningEngine:
             if i in used:continue
             values=options(i,req.optimizer=='nearest_neighbor',False)
             if values:
-                _,_,day,_,routes[day],schedules[day]=min(values,key=lambda o:o[:4]);used.add(i)
+                _,_,day,_,routes[day],schedules[day]=min(values,key=choice_key);used.add(i)
         if req.optimizer=='greedy_2opt':
             for day in range(req.days):
                 routes[day],schedules[day],_,_=improve_2opt(routes[day],schedules[day],lambda r,d=day:self.schedule(r,d+1,req,candidates,matrix,anchor),req,matrix,len(candidates))
@@ -172,14 +180,19 @@ class PlanningEngine:
                 used={i for route in routes for i in route}
                 choices=[(option,i) for i in ordered if i not in used for option in options(i,req.optimizer=='nearest_neighbor',False)]
                 if not choices:break
-                option,_=min(choices,key=lambda pair:pair[0][:4])
+                option,_=min(choices,key=lambda pair:choice_key(pair[0]))
                 _,_,day,_,routes[day],schedules[day]=option
                 if req.optimizer=='greedy_2opt':
                     routes[day],schedules[day],_,_=improve_2opt(routes[day],schedules[day],lambda r,d=day:self.schedule(r,d+1,req,candidates,matrix,anchor),req,matrix,len(candidates))
         from .visit_duration import distribute_spare_time
         routes,schedules=self.rebalance_mornings(req,candidates,matrix,anchor,routes,schedules)
         schedules=[distribute_spare_time(route,day+1,req,candidates,matrix,anchor,schedule_route) for day,route in enumerate(routes)]
-        return format_plan(req,schedules,matrix)
+        result=format_plan(req,schedules,matrix)
+        if pace:
+            for day in result['days']:
+                count=len(day['activities'])
+                if count<pace[0]:result['warnings'].append(f"Ngày {day['day']} xếp được {count} điểm, ít hơn mục tiêu nhịp độ {pace[0]}–{pace[1]}; giữ các giới hạn thời gian và dữ liệu địa điểm.")
+        return result
 
     def edit(self, stored, day_number, edit):
         req = TripRequest.model_validate_json(stored["request"])

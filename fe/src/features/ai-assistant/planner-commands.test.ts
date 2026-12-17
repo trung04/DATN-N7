@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { matchingCommands, plannerCommands, resolvePlannerCommand } from './planner-commands'
 
 describe('Planner command input', () => {
+  it('accepts recommendation as an alias of recommend', () => {
+    expect(resolvePlannerCommand('/recommendation biển', false)).toEqual({kind: 'message', message: '/recommend biển'})
+  })
   it('lists and filters the supported commands', () => {
     expect(matchingCommands('/')).toHaveLength(12)
     expect(matchingCommands('/').slice(0,3).map(c => c.name)).toEqual(['/search','/recommend','/plan'])

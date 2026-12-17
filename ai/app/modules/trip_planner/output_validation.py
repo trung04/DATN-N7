@@ -53,11 +53,13 @@ def assert_plan_valid(store,request,result,allow_partial=False):
         end=finish.hour*60+finish.minute
         if finish.date()!=expected or end>minutes(window.end) or end<begin:raise PlanningInfeasible('Invalid day end time')
         if day['activities'] and finish<datetime.fromisoformat(day['activities'][-1]['end_time']):raise PlanningInfeasible('Day ends before its activities')
-        active=end-begin
+        from .travel_pace import activity_begin
+        active_begin=activity_begin(request,day['activities'],begin)
+        active=end-active_begin
         if request.fill_day:
             for pause in request.breaks:
                 left,right=minutes(pause.start),minutes(pause.end)
-                active-=max(0,min(end,right)-max(begin,left))
+                active-=max(0,min(end,right)-max(active_begin,left))
                 if is_default_lunch_break(request,(left,right)):
                     # Default lunch may replace the lunch break. Driving is still
                     # activity; eating within that pause is not counted twice.

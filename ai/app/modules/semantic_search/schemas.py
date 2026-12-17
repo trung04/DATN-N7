@@ -97,7 +97,7 @@ class PlaceSearchRequest(Contract):
     query: str = Field(min_length=1, max_length=2000)
     filters: SearchFilters = Field(default_factory=SearchFilters)
     infer_filters: bool = True
-    limit: int = Field(10, ge=1, le=100)
+    limit: int = Field(10, ge=1, le=200)
     offset: int = Field(0, ge=0, le=10000)
     min_similarity: float | None = Field(None, ge=-1, le=1)
 

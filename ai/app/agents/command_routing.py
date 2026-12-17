@@ -17,7 +17,9 @@ _command=ContextVar('explicit_trip_command',default=None)
 
 def parse_command(message):
     match=re.match(r'^\s*(/[^\s]+)(?:\s+([\s\S]*))?$',message)
-    return (match[1].lower(),(match[2] or '').strip()) if match else None
+    if not match:return None
+    command=match[1].lower()
+    return ('/recommend' if command=='/recommendation' else command,(match[2] or '').strip())
 
 
 def current_command():return _command.get()
@@ -34,6 +36,11 @@ def understand_command(command,content,conversation,has_trip,use_llm):
     from .chat_understanding import Understanding
     from app.tools.llm_selection import bind_selection
     tool=COMMAND_TO_TOOL[command]
+    from app.modules.trip_planner.travel_pace import pace_change
+    pace=pace_change(content) if command=='/edit' and has_trip else None
+    if pace:
+        bind_selection(tool,'execute')
+        return Understanding(intent='trip_planning',interaction_mode='execute',fields={'travel_pace':pace})
     if command=='/remove':
         from app.modules.trip_planner.edit_references import readonly_edit_request
         # Explicit single-name removal needs no model extraction. The planner

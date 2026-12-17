@@ -5,7 +5,7 @@ from app.modules.trip_planner.requirement_extractor import RequirementExtractor
 from app.modules.trip_planner.itinerary_optimizer import PlanningEngine
 from app.database.repositories.trip_draft_repository import TripDraftRepository
 from app.memory.conversation_store import ConversationStore
-from app.core.exceptions import Conflict,EditInfeasible
+from app.core.exceptions import Conflict,EditInfeasible,PlanningInfeasible
 from app.modules.semantic_search.text_utils import folded
 from app.modules.trip_planner.input_gate import (check_inputs,validated_followup,
     OPTIONAL_CHAT_FIELDS, acknowledge_supplied_fields, planning_defaults_note)
@@ -182,6 +182,9 @@ class DraftPlanningWorkflow:
         context.pop('user_id',None)
         calendar_context={**context,'pending_fields':conv.get('pending_fields',[]),**({'pending_start_date':conv['pending_start_date']} if conv.get('pending_start_date') else {})}
         overrides=understanding.fields.model_dump(mode='json',exclude_none=True) if understanding else None
+        if old and (overrides or {}).get('travel_pace') and not any((overrides or {}).get(k) for k in ('remove_text','add_text','replacement_query')):
+            # A new trip-wide pace request supersedes an unresolved venue edit.
+            conv.pop('pending_edit',None)
         if conv.get('pending_fields')==['duration_focus'] and 'duration_focus' not in (overrides or {}):
             text=folded(body.message)
             matched=[p for p in context.get('preferences',[]) if folded(p) in text]
@@ -407,8 +410,45 @@ class DraftPlanningWorkflow:
                 response.update(status='needs_clarification',message='Bạn nêu rõ địa điểm bắt buộc: '+', '.join(extracted['unresolved_place_names']))
             else:
                 request=TripRequest.model_validate({**extracted['draft'],'user_id':body.user_id})
-                preview=ToolRegistry(self.rec,body.user_id).execute('create_itinerary',{'request':request.model_dump(mode='json')});conv['draft_plan_id']=preview['draft_id']
-                response.update(status='preview_created',message=preview['result']['summary']+' Đây là bản xem trước mới; lịch đã lưu chưa thay đổi.',trip=preview['result'])
+                if extracted['fields'].get('travel_pace') in ('relaxed','balanced','explore'):
+                    request.day_activity_limits={}
+                    request.rebalance_visit_durations=True
+                    request.optional_place_ids=list(dict.fromkeys([*request.optional_place_ids,*[a['place_id'] for d in old['result']['days'] for a in d['activities']]]))[:80]
+                    from app.modules.trip_planner.output_validation import assert_plan_valid
+                    from app.modules.trip_planner.schemas import TimeWindow,minutes
+                    original_window=request.daily_window
+                    alternatives=[request]
+                    automatic_window=(conv.get('planning_assumptions',{}).get('daily_window')==original_window.model_dump() and not request.day_windows)
+                    if automatic_window and request.required_place_ids:
+                        for extra in (60,120):
+                            end=min(22*60,minutes(original_window.end)+extra)
+                            if end>minutes(original_window.end):
+                                flexible=request.model_copy(deep=True)
+                                flexible.daily_window=TimeWindow(start=original_window.start,end=f'{end//60:02d}:{end%60:02d}')
+                                alternatives.append(flexible)
+                    failure=None
+                    for proposed_request in alternatives:
+                        try:
+                            result=ToolRegistry(self.rec,body.user_id).execute('optimize_trip',{'request':proposed_request.model_dump(mode='json')})
+                            assert_plan_valid(self.rec.store,proposed_request,result)
+                            request=proposed_request
+                            break
+                        except PlanningInfeasible as exc:failure=exc
+                    else:raise failure
+                    result['last_edit']={'pace_change':{'from':old['request'].get('travel_pace'),'to':request.travel_pace}}
+                    preview=self.repo.put(request,result,draft_id,old['version'])
+                    if request.daily_window!=original_window:
+                        conv['planning_assumptions']['daily_window']=request.daily_window.model_dump()
+                    conv.pop('edit_proposal',None)
+                    label={'relaxed':'Thư thả','balanced':'Cân bằng','explore':'Khám phá tối đa'}[request.travel_pace]
+                    from app.modules.trip_planner.travel_pace import PACE_STOPS
+                    low,high=PACE_STOPS[request.travel_pace]
+                    response.update(status='preview_updated',message=f'Mình đã đổi nhịp độ chuyến đi sang {label}, mục tiêu {low}–{high} điểm/ngày và tối đa {request.max_daily_activity_minutes//60} giờ hoạt động mỗi ngày, trong khung {request.daily_window.start}–{request.daily_window.end}. Bạn vẫn có thể thêm hoặc bớt điểm. Điểm đến, số ngày và các yêu cầu đã chốt được giữ nguyên.',trip=preview['result'])
+                    if request.daily_window!=original_window:
+                        response['message']+=f' Mình đã nới giờ kết thúc mặc định từ {original_window.end} đến {request.daily_window.end} để giữ điểm bắt buộc; không tăng giới hạn giờ hoạt động của nhịp độ mới.'
+                else:
+                    preview=ToolRegistry(self.rec,body.user_id).execute('create_itinerary',{'request':request.model_dump(mode='json')});conv['draft_plan_id']=preview['draft_id']
+                    response.update(status='preview_created',message=preview['result']['summary']+' Đây là bản xem trước mới; lịch đã lưu chưa thay đổi.',trip=preview['result'])
         elif old:
             if body.expected_version is not None and old['version']!=body.expected_version:raise Conflict('Bản xem trước đã đổi')
             fields=extracted['fields'];day=fields.get('modification_day');remove=folded(fields.get('remove_text') or '').strip(' .,!?')

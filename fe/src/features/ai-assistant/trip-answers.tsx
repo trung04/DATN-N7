@@ -119,7 +119,7 @@ export const TripAnswers = forwardRef<
           </div>
           {group.key === 'pace' && (
             <p className="text-xs leading-5 text-slate-500">
-              Thư thả: 3–4 giờ · Cân bằng: 5–6 giờ · Khám phá tối đa: 7–8 giờ hoạt động/ngày, gồm di chuyển. Tùy chỉnh: nhập số giờ bạn muốn vào ô chat.
+              Thư thả: 09:00–18:00, 2–3 điểm · Cân bằng: 09:00–20:00, 4–5 điểm · Khám phá tối đa: 08:00–22:00, 5–7 điểm/ngày. Giờ bạn chọn được ưu tiên. Bạn vẫn có thể thêm/bớt điểm hoặc nhập yêu cầu tùy chỉnh.
             </p>
           )}
           {group.key === 'interests' && (
