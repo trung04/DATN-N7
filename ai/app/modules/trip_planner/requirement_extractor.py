@@ -5,7 +5,7 @@ from typing import Literal
 from datetime import date
 from pydantic import Field,field_validator
 from app.modules.semantic_search.text_utils import folded, negative_before
-from app.modules.recommendation.schemas import Contract, Text
+from app.modules.recommendation.schemas import Contract, Text, Identifier
 from .schemas import TripRequest,TimeWindow,Coordinate
 
 
@@ -65,9 +65,13 @@ class RequirementFields(Contract):
     remove_text: str | None = Field(None,max_length=300)
     add_text: str | None = Field(None,max_length=300,description='Venue name or desired venue/experience theme explicitly requested to ADD to an existing itinerary. Themes in a proposal are resolved to real candidates before confirmation. Not required_place_names for creating a trip. Preserve the request when the day is unspecified.')
     addition_kind: Literal['experience','venue'] | None = Field(None,description='experience adds a general interest/theme to an existing trip; venue adds a specific named place. Experience may require rebuilding the plan within confirmed hours. Never use experience for a named-place insertion.')
+    addition_place_id: Identifier | None = None
+    addition_place_name: Text | None = Field(None,description='Exact user-specified named venue to add. Never use for a theme/category. Backend resolves this against catalog and will not substitute a different venue.')
+    addition_place_type: Literal['Attraction','Restaurant'] | None = Field(None,description='Type of the new addition only: Restaurant for dining/food experiences, Attraction for sightseeing. Not a change to existing trip include_types.')
     auto_apply_addition: bool | None = Field(None,description='True for a request to add an experience/place now: compute, validate and apply without asking again. False for explicit consultation/proposal only, not yet applying. Applies only to additions, never replacement/deletion.')
     preserve_existing_places: bool | None = Field(None,description='True only when the user explicitly requires keeping every current stop while adding an experience. Then do not rebuild by replacing stops.')
     replacement_query: str | None = Field(None,max_length=2000,description='Only a replacement explicitly requested now; null for pure deletion or addition. Never carry a replacement from an earlier turn.')
+    replacement_count: int | None = Field(None,ge=1,le=10,description='Exact requested number of new stops replacing the old stop; null permits a feasible 1-3 stops.')
 
     @field_validator('remove_text','add_text','replacement_query',mode='before')
     @classmethod
@@ -93,7 +97,14 @@ class RequirementExtractor:
         fields={}
         cities=set(self.store.catalog_cities() if hasattr(self.store,'catalog_cities') else
                    (json.loads(r["data"])["city"] for r in self.store.places()))|{"Đà Nẵng","Hội An","Huế","Nha Trang","Hà Nội","Đà Lạt","Phú Quốc","Hồ Chí Minh"}
-        found=[city for city in cities if re.search(r"\b"+re.escape(folded(city))+r"\b",text)]
+        # A resolved edit target is a venue name, not destination evidence.
+        # Names can contain several cities (e.g. regional restaurant brands).
+        city_text=text
+        for key in ('remove_text','addition_place_name'):
+            name=(fields_override or {}).get(key)
+            if isinstance(name,str) and name.strip():
+                city_text=city_text.replace(folded(name),' ')
+        found=[city for city in cities if re.search(r"\b"+re.escape(folded(city))+r"\b",city_text)]
         if len(found)==1:
             fields["city"]=found[0]
         elif len(found)>1:
@@ -133,7 +144,7 @@ class RequirementExtractor:
         if match:=re.search(r'\bthem\s+(.+?)(?:\s+vao\s+ngay\b.*|$)',text):fields['add_text']=match[1].strip(' .,!?')
         if match:=re.search(r"\bthay(?:\s+bang)?\s+(.+)$",text):
             fields["replacement_query"]=match[1].strip()
-        if match:=re.search(r'\b(?:doi|thay)\s+(.+?)\s+(?:sang|bang)\s+(.+)$',text):
+        if match:=re.search(r'\b(?:doi|thay)\s+(.+?)\s+(?:sang|bang|thanh)\s+(.+)$',text):
             fields['remove_text']=match[1].strip()
             fields['replacement_query']=match[2].strip()
         if fields_override is not None:
@@ -276,6 +287,8 @@ class RequirementExtractor:
         if 'stops_per_day' in cleared:draft['fill_day']=True
         if 'breaks' in cleared:draft.pop('meal_break_is_rest',None)
         draft.update({k:v for k,v in fields.items() if k in allowed})
+        if fields.get('travel_pace') is not None or fields.get('max_daily_activity_minutes') is not None:
+            draft.pop('day_activity_limits',None)
         if explicit_ranges and fields.get('daily_window') and not meal_only and not rest_only:
             # Recover conversations already carrying this exact parser-generated
             # blocker. Never clear unrelated user constraints or infer missing clocks.
@@ -312,7 +325,7 @@ class RequirementExtractor:
             for key in ('required_place_ids','optional_place_ids','excluded_place_ids','selected_place_ids','start_location','end_location','opening_overrides','duration_overrides','visit_windows'):
                 draft.pop(key,None)
         if fields.get('days'):
-            for key in ('day_windows','day_stop_limits'):
+            for key in ('day_windows','day_stop_limits','day_activity_limits'):
                 if key in draft:draft[key]={k:v for k,v in draft[key].items() if int(k)<=fields['days']}
         unresolved=[]
         needs_names=any(fields.get(k) for k in ('required_place_names','excluded_place_names','optional_place_names'))

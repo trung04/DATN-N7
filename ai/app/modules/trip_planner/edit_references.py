@@ -5,7 +5,7 @@ from datetime import date
 from difflib import SequenceMatcher
 from app.modules.semantic_search.text_utils import folded
 
-PENDING_FIELDS=('modification_day','remove_text','add_text','replacement_query')
+PENDING_FIELDS=('modification_day','remove_text','add_text','replacement_query','replacement_count')
 NUMBERS={'mot':1,'hai':2,'ba':3,'tu':4,'bon':4,'nam':5,'sau':6,'bay':7,'tam':8,'chin':9,'muoi':10}
 
 

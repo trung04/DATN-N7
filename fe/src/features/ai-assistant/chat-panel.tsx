@@ -58,6 +58,13 @@ export function TravelAssistantChatPanel({
   className = '',
 }: Props) {
   const [draft, setDraft] = useState('')
+  const requirementMessages = messages.filter(message => message.role === 'user' && !/^\/(?!plan\b)\w+/i.test(message.text.trim()))
+  const lastCity = [...requirementMessages].reverse().map(message => {
+    const matches = ['Đà Nẵng', 'Hội An', 'Huế'].filter(name => message.text.toLocaleLowerCase('vi').includes(name.toLocaleLowerCase('vi')))
+    return matches.length === 1 ? matches[0] : undefined
+  }).find(Boolean)
+  const knownCity = lastCity || city?.trim()
+  const knownDays = requirementMessages.some(message => /\b(?:[1-9]|1[0-4])\s+ngày\b(?!\s*(?:nữa|nua))/i.test(message.text))
   const [resetNotice, setResetNotice] = useState('')
   const [otherQuestion, setOtherQuestion] = useState('')
   const [otherIsAddition, setOtherIsAddition] = useState(false)
@@ -101,7 +108,7 @@ export function TravelAssistantChatPanel({
     const useOtherContext = includeOtherContext && command.kind === 'plain'
     const selectedAnswers = tripAnswerEntries
       .filter(entry => !entry.custom || entry.key === 'other:pace')
-      .map(entry => `${entry.label}: ${entry.value}`)
+      .map(entry => `${hasItinerary && (entry.key === 'pace' || entry.key === 'other:pace') ? 'Đổi nhịp độ du lịch thành' : entry.label}: ${entry.value}`)
     const typed = useOtherContext && otherQuestion && content.trim()
       ? otherIsAddition
         ? `Đề xuất thêm ${otherQuestion.includes('ăn uống') ? 'một quán ăn' : 'một điểm tham quan'} ${content.trim()} vào lịch trình hiện tại, áp dụng nếu phù hợp. Giữ các ràng buộc đã chốt và kiểm tra khung giờ trước khi đề xuất.`
@@ -231,6 +238,8 @@ export function TravelAssistantChatPanel({
           <div className="space-y-3.5">
             {showTripAnswers ? (
               <TripAnswers
+                knownCity={knownCity}
+                knownDays={knownDays}
                 ref={tripAnswersRef}
                 busy={busy}
                 onChange={handleTripAnswersChange}
@@ -301,6 +310,7 @@ export function TravelAssistantChatPanel({
                       </div>
 
                       {item.id === lastAssistantId &&
+                        !showTripAnswers &&
                         item.suggestedActions &&
                         item.suggestedActions.length > 0 &&
                         !item.suggestedActions.every(action => ['Chi tiết địa điểm', 'So sánh địa điểm', 'Đổi giờ một ngày', 'Tối ưu lại lịch', 'Hoàn tác lần sửa cuối'].includes(action.label)) &&
@@ -344,6 +354,8 @@ export function TravelAssistantChatPanel({
               )
             })}
 
+            {showTripAnswers && !busy && <TripAnswers knownCity={knownCity} knownDays={knownDays} ref={tripAnswersRef} busy={busy} onChange={handleTripAnswersChange} onOther={() => inputRef.current?.focus()} />}
+            {hasItinerary && !showTripAnswers && !busy && <TripAnswers paceOnly ref={tripAnswersRef} busy={busy} onChange={handleTripAnswersChange} onOther={() => inputRef.current?.focus()} />}
             {busy && (
               <div
                 role="status"

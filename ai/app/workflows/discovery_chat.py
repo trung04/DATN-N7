@@ -64,7 +64,9 @@ class DiscoveryChat:
 
     def _run(self,body,conv):
         mode=body.chat_mode
-        context=conv.setdefault('discovery_contexts',{}).get(mode,{})
+        context=dict(conv.setdefault('discovery_contexts',{}).get(mode,{}))
+        if body.context.get('city'):
+            context['city']=DiscoveryArguments(city=body.context['city']).city
         verdict=rule_verdict(body.message,{**conv,'pending_fields':['discovery_need']})
         if verdict and verdict.decision in (Decision.BLOCK,Decision.DIRECT_RESPONSE):
             answer=verdict.response
@@ -97,6 +99,8 @@ class DiscoveryChat:
         conv['discovery_contexts'][mode]=state
         if mode=='search' and not state.get('query'):
             return self.finish(body,conv,{'status':'needs_clarification','message':'Bạn muốn tìm loại địa điểm hoặc trải nghiệm nào? Ví dụ: quán cà phê yên tĩnh, bãi biển hoặc nhà hàng.'})
+        if mode=='search' and not state.get('city'):
+            return self.finish(body,conv,{'status':'needs_clarification','message':'Bạn muốn tìm ở thành phố nào? Mình sẽ giữ lại nhu cầu vừa nêu.'})
         if mode=='recommendation' and not state.get('query') and not state.get('preferences') and not self.rec.store.preferences(body.user_id) and not self.rec.store.interactions(body.user_id):
             return self.finish(body,conv,{'status':'needs_clarification','message':'Bạn thích trải nghiệm nào? Chọn biển, ẩm thực, văn hóa hoặc mô tả sở thích để mình gợi ý phù hợp.'})
         bind_selection(tool,'execute');registry=ToolRegistry(self.rec,body.user_id)

@@ -87,8 +87,10 @@ def execute(rec, user_id, name, args):
             if result and result.get('status')=='preview_updated':
                 if pending.get('kind')=='experience_rebuild':
                     result['message']='Mình đã cập nhật lịch theo trải nghiệm bạn bổ sung, giữ các ràng buộc đã chốt.'
+                    if pending.get('removed_places'):result['message']+=' Các điểm được thay trong lịch mới: '+', '.join(pending['removed_places'])+'.'
                 else:
                     result['message']=f"Mình đã thêm {pending['new_name']} vào ngày {pending['day']} và phân bổ lại thời gian trong khung giờ hợp lệ; các ngày khác giữ nguyên."
+                if pending.get('window_change'):result['message']+=' '+pending['window_change']
         if result is None:
             result = {'status':'needs_clarification',
                       'message':'Bạn nêu rõ điểm muốn thay và phương án thay thế nhé; lịch chưa thay đổi.'}

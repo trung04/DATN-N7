@@ -31,6 +31,25 @@ class ChatWorkflow:
         has_trip=bool(body.draft_id or body.trip_id or conversation.get('draft_plan_id') or conversation.get('trip_id'))
         if command in ('/edit','/add','/remove','/replace','/optimize','/summarize') and not has_trip:
             return answer('Bạn cần tạo hoặc mở một lịch trình trước khi dùng lệnh này.')
+        # Discovery cards carry their catalog ID through the existing message API.
+        # Resolve on the server; neither the client nor Gemini supplies venue facts.
+        selected=re.fullmatch(r'\[place:([A-Za-z0-9_-]{1,160})\]\s+day:(\d{1,2})',content) if command=='/add' else None
+        if selected:
+            from app.tools.llm_selection import bind_selection
+            from app.tools.tool_registry import ToolRegistry
+            place=__import__('json').loads(self.rec.store.place(selected[1])['data'])
+            message=f"Thêm {place['name']} vào ngày {int(selected[2])}"
+            request=body.model_dump(exclude={'intent'})
+            request.update(message=message,conversation_id=conversation['conversation_id'])
+            bind_selection('propose_itinerary_change','execute')
+            output=ToolRegistry(self.rec,body.user_id).execute('propose_itinerary_change',{'body':request,'fields':{
+                'add_text':place['name'],'addition_kind':'venue','addition_place_id':selected[1],
+                'addition_place_name':place['name'],'modification_day':int(selected[2]),'auto_apply_addition':True}})
+            memory=ConversationStore(self.rec.store)
+            conversation=memory.get(conversation['conversation_id'],body.user_id)
+            conversation['messages'].extend([{'role':'user','text':message},{'role':'assistant','text':output['message']}])
+            memory.save(body.user_id,conversation)
+            return {'conversation_id':conversation['conversation_id'],'intent':'replanning',**output,'command':command,'command_intent':'ADD_PLACE'}
         if not content and command not in ('/optimize','/summarize','/recommend'):
             return answer('Bạn nhập thêm nội dung sau lệnh nhé, chẳng hạn /plan Đà Nẵng 2 ngày hoặc /add Chùa Linh Ứng vào ngày 1.')
         prefixes={'/plan':'Lập lịch trình: ','/edit':'Chỉnh sửa lịch trình: ','/add':'Thêm vào lịch trình: ',
@@ -118,12 +137,25 @@ class ChatWorkflow:
             return output
         except NotFound:
             return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Mình chưa tìm lại được cuộc trò chuyện hoặc lịch này. Bạn mở lại lịch, hoặc bắt đầu chuyến đi mới nhé.'}
-        except PlanningInfeasible:
+        except PlanningInfeasible as exc:
+            logging.getLogger(__name__).warning('Chat planning rejected: %s',str(exc))
+            from app.agents.command_routing import current_command
+            if current_command() and current_command()[0]=='/replace':
+                return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Mình chưa tìm và xếp được đủ điểm thay thế đúng tiêu chí trong các giới hạn hiện tại. Lịch cũ được giữ nguyên; bạn có thể giảm số điểm hoặc điều chỉnh thời gian.'}
             return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Mình chưa xếp được lịch đáp ứng các điều kiện này. Bạn muốn đổi ngày, mở rộng khung giờ hay thay địa điểm bắt buộc? Lịch hiện tại vẫn được giữ nguyên.'}
         except Conflict as exc:
             logging.getLogger(__name__).warning('Chat execution conflict: %s',str(exc))
             return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Lịch đã có thay đổi. Bạn mở lại bản mới nhất rồi mình chỉnh tiếp nhé.'}
         except (ValueError,ValidationError):
+            from app.agents.command_routing import current_command
+            if current_command() and current_command()[0]=='/replace':
+                return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Bạn cho mình biết điểm đang có và loại điểm muốn thay vào nhé. Ví dụ: thay Mỹ Sơn bằng một điểm tâm linh. Nếu nói “điểm đầu tiên”, hãy thêm ngày để xác định đúng; lịch hiện tại được giữ nguyên.'}
+            if current_command() and current_command()[0]=='/remove':
+                return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Mình chưa xác định rõ điểm cần bỏ. Bạn nêu tên điểm trong lịch và ngày nếu có nhiều điểm trùng tên nhé; lịch hiện tại được giữ nguyên.'}
+            if current_command() and current_command()[0]=='/plan':
+                return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Bạn chọn điểm đến và số ngày nhé. Có thể bổ sung trải nghiệm yêu thích ngay bên dưới để mình xếp lịch phù hợp.'}
+            if current_command() and current_command()[0]=='/add':
+                return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Mình chưa xác định rõ nội dung cần bổ sung. Bạn nêu tên địa điểm cụ thể hoặc trải nghiệm muốn thêm nhé; lịch hiện tại được giữ nguyên.'}
             if body.chat_mode!='planner':return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Bạn mô tả rõ hơn địa điểm, sở thích hoặc thành phố muốn khám phá nhé.'}
             return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Thông tin này chưa hợp lệ. Bạn kiểm tra lại ngày đi, số ngày hoặc khung giờ nhé.'}
         except HTTPException as exc:
@@ -169,10 +201,21 @@ class ChatWorkflow:
             try:conversation=memory.get(output['conversation_id'],body.user_id)
             except NotFound:pass
         omitted=(output.get('trip') or {}).get('last_edit',{}).get('omitted_optional_places',[])
-        if body.use_llm and not omitted:
+        replacement=(output.get('trip') or {}).get('last_edit',{}).get('replacement') if output.get('status')=='preview_updated' else None
+        if replacement:
+            day=output['trip']['last_edit']['day']
+            answer=f"Mình đã thay {', '.join(replacement['removed'])} bằng {', '.join(replacement['added'])} trong ngày {day}. Các địa điểm còn lại và các ngày khác được giữ nguyên."
+            if output['trip']['last_edit'].get('window_change'):answer+=' '+output['trip']['last_edit']['window_change']
+        if body.use_llm and not omitted and not replacement:
             from app.agents.response_agent import present
             state=(conversation or {}).get('draft',{})
             answer=present(body.message,output,state) or answer
+        # Material schedule changes must remain visible even if optional LLM
+        # prose summarizes them away. These notices are generated by the planner.
+        for notice in (output.get('trip') or {}).get('warnings',[]):
+            if isinstance(notice,str) and notice.startswith('Đã mở rộng khung giờ') and notice in str(output.get('message','')):
+                clocks=re.findall(r'\b\d{2}:\d{2}\b',notice)
+                if not answer or not all(clock in answer for clock in clocks):answer=((answer or '')+'\n\n'+notice).strip()
         if output.get('trip') and conversation:
             output['planning_assumptions']=dict(conversation.get('planning_assumptions',{}))
         from app.guardrails import safe_output

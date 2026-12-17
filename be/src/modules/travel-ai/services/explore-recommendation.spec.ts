@@ -4,7 +4,7 @@ import { TravelAiException } from '../exceptions/travel-ai.exceptions';
 const id = '30000000-0000-4000-8000-000000000002';
 const actor = {userId: 'real-user', isGuest: false};
 describe('Explore recommendation orchestration', () => {
-  const ai = {recommend: jest.fn(), recordInteraction: jest.fn()};
+  const ai = {recommend: jest.fn(), recordInteraction: jest.fn(), chat: jest.fn()};
   const places = {resolveAiPlaceIds: jest.fn(), findActiveDetailsByIds: jest.fn(), findPage: jest.fn(), findCatalogOptions: jest.fn(), findDetailsById: jest.fn()};
   const preferences = {findForUser: jest.fn()};
   const favorites = {findMine: jest.fn()};
@@ -17,6 +17,13 @@ describe('Explore recommendation orchestration', () => {
     places.resolveAiPlaceIds.mockResolvedValue({'opaque-ai-id': id, [id]: id});
     places.findActiveDetailsByIds.mockResolvedValue([record()]);
     preferences.findForUser.mockResolvedValue({categories: [{name: 'Old preference'}], topics: []});
+  });
+  it('forwards the trip city as context without overriding the query or authenticated identity', async () => {
+    ai.chat.mockResolvedValue({conversationId:'discovery',status:'answered',message:'Found',messageSource:'workflow',degraded:false,discovery:{items:[]}});
+    const result=await service.exploreChat(actor,{mode:'search',message:'/search Món địa phương',city:'Đà Nẵng'});
+    expect(ai.chat).toHaveBeenCalledWith(expect.objectContaining({userId:actor.userId,chatMode:'search',message:'/search Món địa phương',context:{preferences:[],city:'Đà Nẵng'}}));
+    expect(result.result).toEqual({type:'recommendation',pois:[]});
+    expect(ai.recommend).not.toHaveBeenCalled();
   });
   it('hydrates opaque AI IDs using database data, including hotel-category POIs', async () => {
     const result = await service.exploreRecommendations(actor, {preferences: ['New preference'], city: 'Da Nang'});

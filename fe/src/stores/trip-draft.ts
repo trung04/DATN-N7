@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import { useTripDiscoveryStore } from './trip-discovery'
 import type { AssistantMessage } from '@/features/ai-assistant/types'
 import { mergeAiPreviewIntoDraft } from '@/features/trips/draft-merge'
 import { buildAiRoutingSummary } from '@/features/trips/routing-summary'
@@ -117,6 +118,7 @@ export const useTripDraftStore = create<TripDraftState>()(
         }),
 
       initFromAiPreview: (ownerKey, preview, meta) => {
+        useTripDiscoveryStore.getState().reset()
         const draftTrip: Itinerary = {
           ...preview.trip,
           id: '',
@@ -210,6 +212,7 @@ export const useTripDraftStore = create<TripDraftState>()(
       },
 
       initBlankAiDraft: ownerKey => {
+        useTripDiscoveryStore.getState().reset()
         set({
           ownerKey,
           draftKey: 'new',
@@ -402,14 +405,16 @@ export const useTripDraftStore = create<TripDraftState>()(
         }
       },
 
-      resetChatSession: () =>
+      resetChatSession: () => {
+        useTripDiscoveryStore.getState().reset()
         set({
           conversationId: undefined,
           messages: [],
           aiDraftId: undefined,
           aiDraftVersion: undefined,
           dirtySinceAi: true,
-        }),
+        })
+      },
 
       markSaved: savedTrip =>
         set(state => ({
@@ -423,7 +428,10 @@ export const useTripDraftStore = create<TripDraftState>()(
           stops: state.stops.map(stop => ({ ...stop, tripId: savedTrip.id })),
         })),
 
-      clearDraft: () => set(state => ({ ownerKey: state.ownerKey, ...emptyDraft })),
+      clearDraft: () => {
+        useTripDiscoveryStore.getState().reset()
+        set(state => ({ ownerKey: state.ownerKey, ...emptyDraft }))
+      },
     }),
     {
       name: 'smarttravel.trip-draft',

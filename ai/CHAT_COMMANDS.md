@@ -19,6 +19,19 @@ Frontend giữ nguyên lệnh trong `message`. AI-service đọc lệnh trước
 
 Các lệnh sửa/tối ưu/tóm tắt cần có lịch đang làm việc. Thiếu nội dung, chưa có lịch hoặc lệnh không hỗ trợ thì hỏi lại trước khi gọi Gemini. `/optimize` không có tham số tối ưu toàn lịch; `/summarize` không cần LLM diễn giải tham số. Prompt injection vẫn qua kiểm tra bảo mật trước LLM. Model không được tự đổi sang tool khác hoặc cung cấp user ID, draft ID và phiên bản.
 
+### Phân biệt thao tác `/add`
+
+`/replace` hỗ trợ thay một điểm bằng nhiều điểm. Schema riêng có `count` là số điểm mới chính xác khách yêu cầu (1–10); không nêu số lượng thì thuật toán thử 1–3 điểm phù hợp trong khung giờ hiện tại. Số lượng không vừa hoặc thiếu ứng viên thì giữ nguyên lịch, không tự hạ số lượng. Các điểm giữ lại, các ngày khác, giờ mở cửa và giới hạn hoạt động vẫn phải hợp lệ. Phản hồi nêu tên toàn bộ điểm đã thay vào, lấy trực tiếp từ kết quả được xác nhận.
+
+Lệnh `/add` dùng schema nhỏ riêng cho Gemini, không gửi lại toàn bộ schema ngày/giờ của chuyến đi. Các trường chính: `kind`, `place_name`, `query`, `experiences`, `place_type`, `day`, `apply`, `preserve_existing_places`. Orchestrator chuyển về các field của planner và sử dụng tool hiện có; không có API hoặc bảng mới.
+
+- `/add Nhà hàng Madame Lân vào ngày 1`: `kind=venue`, `place_name` là tên người dùng đưa. Search tìm trong thành phố hiện tại; tên không tồn tại/trùng nhau thì hỏi rõ, không tự lấy địa điểm khác chỉ vì tương đồng cao.
+- `/add một quán chay vào ngày 2`: `kind=venue`, `query` là tiêu chí, `place_type=Restaurant`. Tìm ứng viên thật rồi thử chèn vào ngày được chọn, giữ điểm ở các ngày khác.
+- `/add tôi muốn trải nghiệm thêm về ẩm thực`: `kind=experience`, `experiences=["ẩm thực"]`, `place_type=Restaurant`. Hợp nhất sở thích cũ và mới, không xóa sở thích cũ. Có thể sắp xếp lại điểm tùy chọn theo các ràng buộc đã chốt; nếu yêu cầu giữ mọi điểm thì chỉ thử chèn.
+- Thêm `chỉ tham khảo, chưa áp dụng`: giữ phương án chờ, không ghi lịch. Chỉ áp dụng sau validator và kiểm tra chủ sở hữu/phiên bản.
+
+Tương thích phản hồi LLM cũ chỉ chứa `fields.preferences`: khôi phục thành một yêu cầu bổ sung trải nghiệm từ dữ liệu **của lượt hiện tại**. Không lấy sở thích cũ làm trải nghiệm mới. Lỗi hợp đồng `/add` hỏi rõ tên/loại trải nghiệm, không gán nhầm thành lỗi ngày khởi hành hoặc khung giờ.
+
 ## API và tích hợp
 
 Giữ endpoint AI hiện tại `POST /api/v1/chat`, ví dụ:

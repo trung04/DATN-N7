@@ -93,6 +93,12 @@ export enum TravelChatIntentDto {
 }
 
 export class ExploreChatRequest {
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(120)
+  city?: string;
+
   @Transform(trim)
   @IsString()
   @IsNotEmpty()

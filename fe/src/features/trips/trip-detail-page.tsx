@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { List, Map as MapIcon, MessageSquareText } from 'lucide-react'
+import { ChevronLeft, ChevronRight, List, Map as MapIcon, MessageSquareText } from 'lucide-react'
 import { AppErrorBoundary } from '@/app/error-boundary'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -10,6 +10,8 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/common'
 import { workspacePaneClass } from '@/components/shared/workspace-layout'
 import { WorkspaceGrid, WorkspaceMobileTabs } from '@/components/shared/workspace-shell'
 import { TravelAssistantChatPanel } from '@/features/ai-assistant/chat-panel'
+import { PoiResultsMap } from '@/features/ai-assistant/poi-results-map'
+import { recommendationToPoi } from '@/features/public/explore/explore-mappers'
 import { useUnsavedChangesGuard } from '@/lib/use-unsaved-changes-guard'
 import { addDay, errorMessage, nights, uid } from '@/lib/utils'
 import { repo } from '@/services'
@@ -17,6 +19,7 @@ import { queryKeys } from '@/services/query-keys'
 import { useMyItineraries, usePublicPlace } from '@/hooks/data'
 import { useSession } from '@/stores/session'
 import { useTripDraftStore } from '@/stores/trip-draft'
+import { useTripDiscoveryStore } from '@/stores/trip-discovery'
 import type {
   ChatActionValues,
   Destination,
@@ -30,6 +33,7 @@ import { TripChatEmptyGuide } from './components/trip-chat-guide'
 import { TripExitGuardDialog } from './components/trip-exit-dialog'
 import { TripMetaDialog } from './components/trip-meta-dialog'
 import { WorkspaceNavRail } from './components/workspace-nav-rail'
+import { TripDiscoveryResults } from './components/trip-discovery-results'
 import { ItineraryMap } from './itinerary-map-adapter'
 import { ItineraryTray, type DeleteTarget } from './itinerary-tray'
 import {
@@ -160,9 +164,21 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
   const [calculatingRoute, setCalculatingRoute] = useState(false)
   const selectedPlace = usePublicPlace(selectedPlaceId)
   const requestSeqRef = useRef(0)
-  const discoveryConversations = useRef<Partial<Record<'search' | 'recommendation', string>>>({})
-
-  useEffect(() => { discoveryConversations.current = {} }, [ownerKey])
+  const discovery = useTripDiscoveryStore()
+  const syncDiscoveryScope = useTripDiscoveryStore(state => state.syncScope)
+  const discoveryScope = `${ownerKey}:${draftKey ?? id ?? 'new'}`
+  useEffect(() => {
+    let resetTimer: number | undefined
+    if (useTripDiscoveryStore.getState().scopeKey !== discoveryScope) {
+      requestSeqRef.current += 1
+      resetTimer = window.setTimeout(() => setChatBusy(false), 0)
+    }
+    syncDiscoveryScope(discoveryScope)
+    return () => window.clearTimeout(resetTimer)
+  }, [syncDiscoveryScope, discoveryScope])
+  const discoveryVisible = discovery.scopeKey === discoveryScope && discovery.visible
+  const activeDiscovery = discovery.scopeKey === discoveryScope ? discovery.turns.find(turn => turn.id === discovery.activeId) : undefined
+  const discoveryItems = useMemo(() => activeDiscovery?.pois.map(recommendationToPoi) ?? [], [activeDiscovery])
 
   const initialNotice = (location.state as { notice?: string } | null)?.notice
   const [toast, setToast] = useState<{
@@ -583,6 +599,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
   const sendChatMessage = async (
     text: string,
     action?: { id: string; values: ChatActionValues },
+    selectedPlaceCommand?: string,
   ) => {
     const requestSeq = ++requestSeqRef.current
     appendMessage({
@@ -592,23 +609,29 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
       createdAt: Date.now(),
     })
     setChatBusy(true)
+    const discoveryCommand = /^\/(search|recommend)\s+([\s\S]+)$/i.exec(text.trim())
+      ?? (!action && discoveryVisible && discovery.pendingMode && !text.trim().startsWith('/')
+        ? ['', discovery.pendingMode === 'search' ? 'search' : 'recommend', text.trim()] : null)
     try {
-      const discoveryCommand = /^\/(search|recommend)\s+([\s\S]+)$/i.exec(text.trim())
       if (discoveryCommand?.[2]) {
         const discoveryMode = discoveryCommand[1]?.toLowerCase() === 'search' ? 'search' : 'recommendation'
         const response = await repo.exploreChat({
           message: text.trim(),
           mode: discoveryMode,
-          ...(discoveryConversations.current[discoveryMode] ? { conversationId: discoveryConversations.current[discoveryMode] } : {}),
+          ...(trip.city.trim() ? { city: trip.city.trim() } : {}),
+          ...(discovery.conversationIds[discoveryMode] ? { conversationId: discovery.conversationIds[discoveryMode] } : {}),
           ...(discoveryMode === 'recommendation' && plannerInterests.length ? { preferences: plannerInterests } : {}),
         })
         if (requestSeq !== requestSeqRef.current) return
-        discoveryConversations.current[discoveryMode] = response.conversationId
         onDiscoveryResults?.(response, discoveryCommand[2].trim())
         const places = response.result.type === 'recommendation' ? response.result.pois : []
+        const resultTurn = { id: uid('search'), query: discoveryCommand[2].trim(), message: response.message, pois: places, degraded: response.degraded }
+        discovery.addTurn(resultTurn, discoveryMode, response.conversationId, response.status === 'needs_clarification')
+        setMobileTab('tray')
         appendMessage({ id: uid('msg'), role: 'assistant', createdAt: Date.now(),
-          text: [response.message, ...(response.messageSource === 'gemini' ? [] : places.map((place, index) => `${index + 1}. ${place.name}`))].filter(Boolean).join('\n\n'),
+          text: response.message,
           degraded: response.degraded,
+          resultTurnId: resultTurn.id, resultLabel: resultTurn.query, resultCount: places.length,
         })
         return
       }
@@ -628,7 +651,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
           : undefined
       const response = await repo.chat({
         intent: 'trip_planning',
-        message: text,
+        message: selectedPlaceCommand ?? text,
         ...(requestId ? { requestId } : {}),
         ...(action ? { actionId: action.id, actionValues: action.values } : {}),
         ...(conversationId ? { conversationId } : {}),
@@ -670,6 +693,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
       })
 
       if (response.result.preview) {
+        discovery.showItinerary()
         const merged = applyAiPreview(response.result.preview)
         const baseMsg = merged.updatedDay
           ? `Đã cập nhật Ngày ${merged.updatedDay} trên bản nháp. Bấm Lưu khi ưng ý.`
@@ -684,6 +708,10 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
     } catch (chatError) {
       if (requestSeq !== requestSeqRef.current) return
       const errText = errorMessage(chatError)
+      if (discoveryCommand?.[2]) {
+        discovery.addTurn({ id: uid('search-error'), query: discoveryCommand[2].trim(), message: errText, pois: [], degraded: true }, discoveryCommand[1]?.toLowerCase() === 'search' ? 'search' : 'recommendation', '')
+        setMobileTab('tray')
+      }
       appendMessage({
         id: uid('msg'),
         role: 'assistant',
@@ -699,7 +727,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
 
   const handleResetChat = () => {
     requestSeqRef.current += 1
-    discoveryConversations.current = {}
+    discovery.reset()
     setChatBusy(false)
     initBlankAiDraft(ownerKey)
     setActiveDay('')
@@ -725,7 +753,9 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
             quickChips={quickChips}
             messages={messages}
             busy={chatBusy}
-            showTripAnswers={messages.length === 0 && stops.length === 0}
+            activeResultTurnId={discoveryVisible ? discovery.activeId : null}
+            onOpenResultTurn={embeddedChat ? undefined : turnId => { discovery.openTurn(turnId); setMobileTab('tray') }}
+            showTripAnswers={stops.length === 0}
             hasItinerary={stops.length > 0}
             actionDisabledReason={
               dirtySinceAi
@@ -745,8 +775,8 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
   if (embeddedChat) return <div className="flex h-full min-h-[540px] flex-col lg:min-h-0">{assistantChat}</div>
 
   const desktopGridClass = chatOpen
-    ? 'lg:grid-cols-[56px_clamp(340px,28vw,410px)_minmax(400px,1fr)_minmax(0,0.85fr)]'
-    : 'lg:grid-cols-[56px_minmax(410px,1fr)_minmax(0,0.85fr)]'
+    ? 'lg:grid-cols-[56px_clamp(340px,28vw,410px)_minmax(0,0.95fr)_minmax(390px,1fr)]'
+    : 'lg:grid-cols-[56px_minmax(0,0.95fr)_minmax(400px,1fr)]'
 
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-slate-100">
@@ -764,8 +794,8 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
       <WorkspaceMobileTabs
         tabs={[
           { key: 'chat', label: 'Trợ lý AI', Icon: MessageSquareText },
-          { key: 'tray', label: `Lịch trình (${stops.length})`, Icon: List },
           { key: 'map', label: 'Bản đồ', Icon: MapIcon },
+          { key: 'tray', label: `Lịch trình (${stops.length})`, Icon: List },
         ]}
         activeTab={mobileTab}
         onChange={setMobileTab}
@@ -785,9 +815,47 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
           {assistantChat}
         </div>
 
-        {/* Cột giữa: Lịch trình và các điểm dừng */}
-        <div className={workspacePaneClass({ mobileActive: mobileTab === 'tray' })}>
-          <ItineraryTray
+        {/* Cột giữa: Bản đồ tương tác */}
+        <section
+          aria-label="Bản đồ lịch trình"
+          className={workspacePaneClass({
+            mobileActive: mobileTab === 'map',
+            className:
+              'relative min-h-[560px] min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm lg:h-full lg:min-h-0',
+          })}
+        >
+          <AppErrorBoundary compact title="Không thể hiển thị bản đồ lịch trình">
+            {discoveryVisible && activeDiscovery ? <PoiResultsMap items={discoveryItems} activeId={discovery.selectedId} onSelectPoi={discovery.selectPoi} /> : <ItineraryMap
+              city={trip.city}
+              stops={stops}
+              days={days}
+              activeDay={activeDayKey}
+              activeStopId={activeStopId}
+              selectedPlaceId={selectedPlaceId}
+              selectedPlace={selectedPlace.data}
+              selectedPlaceLoading={selectedPlace.isFetching}
+              selectedPlaceError={selectedPlace.error ? errorMessage(selectedPlace.error) : undefined}
+              routingSummary={routingSummary}
+              routeDisplayScope={routeDisplayScope}
+              onChangeRouteDisplayScope={setRouteDisplayScope}
+              onMapClick={handleMapClick}
+              onChoosePlaceId={selectPlaceById}
+              onSelectStop={selectStop}
+              onAddSelectedPlace={place => openStopForm(activeDayKey, place)}
+              onCloseSelectedPlace={() => setSelectedPlaceId(undefined)}
+            />}
+          </AppErrorBoundary>
+        </section>
+
+        {/* Cột phải: Lịch trình và các điểm dừng */}
+        <div className={workspacePaneClass({ mobileActive: mobileTab === 'tray', display: 'flex', className: '@container min-h-0 flex-col overflow-hidden rounded-2xl bg-white' })}>
+          {!discoveryVisible && activeDiscovery && <header className="flex shrink-0 items-center gap-2 bg-white px-3 py-3 sm:px-4" aria-label="Chuyển trang lịch trình và kết quả">
+            <Button variant="ghost" size="icon" aria-label="Trang trước" disabled><ChevronLeft size={18} /></Button>
+            <span className="shrink-0 text-sm font-semibold">1 / {discovery.turns.length + 1}</span>
+            <Button variant="ghost" size="icon" aria-label="Kết quả tìm kiếm tiếp theo" onClick={() => { const first = discovery.turns[0]; if (first) discovery.openTurn(first.id) }}><ChevronRight size={18} /></Button>
+            <h2 className="text-sm font-semibold text-[#1E3A5F]">Lịch trình của bạn</h2>
+          </header>}
+          {discoveryVisible ? <TripDiscoveryResults onClose={discovery.showItinerary} turns={discovery.turns} activeId={discovery.activeId} selectedId={discovery.selectedId} dayCount={days.length} busy={chatBusy} existingIds={stops.flatMap(stop => stop.placeId ? [stop.placeId] : [])} onOpen={discovery.openTurn} onSelect={discovery.selectPoi} onAdd={(item, day) => sendChatMessage(`/add ${item.name} vào ngày ${day}`, undefined, `/add [place:${item.id}] day:${day}`)} /> : <div className="min-h-0 flex-1 overflow-hidden"><ItineraryTray
             trip={trip}
             stops={stops}
             activities={activities}
@@ -834,39 +902,8 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
               setMobileTab('map')
             }}
             onDelete={setDeleteTarget}
-          />
+          /></div>}
         </div>
-        {/* Cột phải ngoài cùng: Bản đồ tương tác */}
-        <section
-          aria-label="Bản đồ lịch trình"
-          className={workspacePaneClass({
-            mobileActive: mobileTab === 'map',
-            className:
-              'relative min-h-[560px] min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm lg:h-full lg:min-h-0',
-          })}
-        >
-          <AppErrorBoundary compact title="Không thể hiển thị bản đồ lịch trình">
-            <ItineraryMap
-              city={trip.city}
-              stops={stops}
-              days={days}
-              activeDay={activeDayKey}
-              activeStopId={activeStopId}
-              selectedPlaceId={selectedPlaceId}
-              selectedPlace={selectedPlace.data}
-              selectedPlaceLoading={selectedPlace.isFetching}
-              selectedPlaceError={selectedPlace.error ? errorMessage(selectedPlace.error) : undefined}
-              routingSummary={routingSummary}
-              routeDisplayScope={routeDisplayScope}
-              onChangeRouteDisplayScope={setRouteDisplayScope}
-              onMapClick={handleMapClick}
-              onChoosePlaceId={selectPlaceById}
-              onSelectStop={selectStop}
-              onAddSelectedPlace={place => openStopForm(activeDayKey, place)}
-              onCloseSelectedPlace={() => setSelectedPlaceId(undefined)}
-            />
-          </AppErrorBoundary>
-        </section>
 
       </WorkspaceGrid>
 

@@ -21,8 +21,8 @@ const chip = suggestionChipClass
 
 export const TripAnswers = forwardRef<
   TripAnswersHandle,
-  { busy: boolean; onChange: (entries: TripAnswerEntry[]) => void; onOther?: () => void }
->(function TripAnswers({ busy, onChange, onOther }, ref) {
+  { busy: boolean; onChange: (entries: TripAnswerEntry[]) => void; onOther?: () => void; knownCity?: string; knownDays?: boolean; paceOnly?: boolean }
+>(function TripAnswers({ busy, onChange, onOther, knownCity, knownDays, paceOnly = false }, ref) {
   const [answers, setAnswers] = useState<Record<string, string[]>>({})
   const [other, setOther] = useState<Record<string, boolean>>({})
   const [showAllExperiences, setShowAllExperiences] = useState(false)
@@ -76,11 +76,11 @@ export const TripAnswers = forwardRef<
 
   return (
     <div aria-label="Câu hỏi cho chuyến đi" className="space-y-5 bg-white py-1">
-      {groups.map(group => (
+      {groups.filter(group => (!paceOnly || group.key === 'pace') && !(group.key === 'city' && knownCity) && !(group.key === 'days' && knownDays)).map(group => (
         <section key={group.key} className="space-y-3">
-          <h4 className="text-base font-semibold leading-6 text-[#003b1d]">{group.question}</h4>
+          <h4 className="text-base font-semibold leading-6 text-[#003b1d]">{paceOnly ? 'Bạn muốn đổi nhịp độ chuyến đi như thế nào?' : group.question}</h4>
           <div className="flex flex-wrap gap-x-2.5 gap-y-2">
-            {(group.key === 'interests' ? experienceOptions(answers.city?.[0]).filter((option, index) => showAllExperiences || index < 5 || answers.interests?.includes(option)) : group.options).map(option => {
+            {(group.key === 'interests' ? experienceOptions(knownCity || answers.city?.[0]).filter((option, index) => showAllExperiences || index < 5 || answers.interests?.includes(option)) : group.options).map(option => {
               const pressed = answers[group.key]?.includes(option) ?? false
               return (
                 <button

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Itinerary, Stopover, TravelActivity, TravelChatResponse } from '@/types/domain'
 import { useSession } from '@/stores/session'
 import { useTripDraftStore } from '@/stores/trip-draft'
+import { useTripDiscoveryStore } from '@/stores/trip-discovery'
 
 const savedTrip: Itinerary = {
   id: 'trip-saved-1',
@@ -90,6 +91,10 @@ vi.mock('./itinerary-map-adapter', () => ({
   ),
 }))
 
+vi.mock('@/features/ai-assistant/poi-results-map', () => ({
+  PoiResultsMap: ({ items }: { items: Array<{ name: string }> }) => <div data-testid="discovery-map">{items.map(item => item.name).join(', ')}</div>,
+}))
+
 import { TripDetailPage } from './trip-detail-page'
 import { PlannerPage } from './planner'
 import { TripsPage, TripFormPage } from './trip-list-pages'
@@ -137,9 +142,42 @@ describe('Unified trip draft editor & chatbot flow', () => {
       authReady: true,
     })
     useTripDraftStore.getState().clearDraft()
+    useTripDiscoveryStore.getState().reset()
   })
 
   afterEach(cleanup)
+
+  it('shows result cards and history without rerunning searches or changing the plan, then delegates Add to the planner', async () => {
+    const user=userEvent.setup()
+    const poi={id:'food-1',type:'restaurant' as const,name:'Quán món địa phương',city:'Đà Nẵng',description:'Món địa phương',price:null,rating:4.5,reviewCount:12,lat:16.06,lng:108.22}
+    exploreChatMock.mockResolvedValueOnce({conversationId:'food-search',intent:'recommendation',status:'answered',message:'Có một quán phù hợp.',messageSource:'gemini',degraded:false,result:{type:'recommendation',pois:[poi]}})
+      .mockResolvedValueOnce({conversationId:'food-search',intent:'recommendation',status:'answered',message:'Không có kết quả mới.',messageSource:'template',degraded:false,result:{type:'recommendation',pois:[]}})
+    chatMock.mockResolvedValue({conversationId:'planner-current',intent:'trip_planning',status:'needs_clarification',message:'Mình đang giữ lịch để kiểm tra.',messageSource:'workflow',degraded:false,result:{type:'trip_preview',preview:null}})
+    renderWithDataRouter('/trips/trip-saved-1')
+    await user.click(await screen.findByRole('button',{name:'Mở Trợ lý AI chỉnh sửa lịch trình'}))
+    expect(screen.queryByRole('tablist',{name:'Nội dung chuyến đi'})).not.toBeInTheDocument()
+    const before=useTripDraftStore.getState().stops
+    const input=screen.getByRole('textbox',{name:'Nhập câu hỏi cho trợ lý AI'})
+    await user.type(input,'/search Món ăn địa phương{Enter}')
+    expect(await screen.findByRole('link',{name:'Xem chi tiết Quán món địa phương'})).toBeInTheDocument()
+    expect(exploreChatMock).toHaveBeenLastCalledWith(expect.objectContaining({city:'Đà Nẵng',message:'/search Món ăn địa phương'}))
+    expect(screen.getByTestId('discovery-map')).toHaveTextContent('Quán món địa phương')
+    expect(chatMock).not.toHaveBeenCalled()
+    await user.type(input,'/search Món khác{Enter}')
+    expect(await screen.findByText('Kết quả cho “Món khác”')).toBeInTheDocument()
+    expect(screen.getByTestId('discovery-map')).toHaveTextContent('')
+    expect(screen.queryByRole('link',{name:'Xem chi tiết Quán món địa phương'})).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button',{name:'Lượt tìm kiếm trước'}))
+    expect(await screen.findByRole('link',{name:'Xem chi tiết Quán món địa phương'})).toBeInTheDocument()
+    expect(exploreChatMock).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('tablist',{name:'Nội dung chuyến đi'})).not.toBeInTheDocument()
+    expect(useTripDraftStore.getState().stops).toEqual(before)
+    await user.click(screen.getByRole('button',{name:'Thêm vào lịch'}))
+    await user.selectOptions(screen.getByRole('combobox',{name:'Ngày thêm địa điểm'}),'2')
+    await user.click(screen.getByRole('button',{name:'Thêm vào lịch'}))
+    await waitFor(() => expect(chatMock).toHaveBeenCalledWith(expect.objectContaining({message:'/add Quán món địa phương vào ngày 2'})))
+    expect(useTripDraftStore.getState().stops).toEqual(before)
+  })
 
   it.each([
     ['/search', 'search', 'Bãi biển đẹp ở Đà Nẵng'],
@@ -153,7 +191,7 @@ describe('Unified trip draft editor & chatbot flow', () => {
     const before=useTripDraftStore.getState()
     await user.type(screen.getByRole('textbox',{name:'Nhập câu hỏi cho trợ lý AI'}),`${command} ${query}`)
     await user.click(screen.getByRole('button',{name:'Gửi tin nhắn'}))
-    expect(await screen.findByText('Các địa điểm phù hợp.')).toBeInTheDocument()
+    expect((await screen.findAllByText('Các địa điểm phù hợp.')).length).toBeGreaterThan(0)
     expect(exploreChatMock).toHaveBeenCalledWith(expect.objectContaining({mode,message:`${command} ${query}`}))
     expect(exploreChatMock.mock.calls[0]?.[0]).not.toHaveProperty('conversationId')
     expect(chatMock).not.toHaveBeenCalled()

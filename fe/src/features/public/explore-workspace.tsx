@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { List, Map as MapIcon, MessageSquareText, Sparkles, X } from 'lucide-react'
+import { List, Map as MapIcon, X } from 'lucide-react'
 import { AppErrorBoundary } from '@/app/error-boundary'
 import { EmptyState, ErrorState, LoadingState } from '@/components/common'
 import { Pagination } from '@/components/pagination'
@@ -9,11 +9,10 @@ import { WorkspaceGrid, WorkspaceMobileTabs } from '@/components/shared/workspac
 import { Button } from '@/components/ui/button'
 import { ExplorePoiCard } from '@/features/ai-assistant/explore-poi-card'
 import type { ExplorePoiItem } from '@/features/ai-assistant/types'
-import type { TravelChatResponse } from '@/types/domain'
 import { useExploreRecommendations, useFavorites, usePublicPlaceOptions, usePublicPlaces } from '@/hooks/data'
 import { readPage, readPageSize } from '@/lib/pagination'
 import { usePagination } from '@/lib/use-pagination'
-import { errorMessage, uid } from '@/lib/utils'
+import { errorMessage } from '@/lib/utils'
 import { isMock } from '@/services'
 import { useExploreChatStore } from '@/stores/explore-chat'
 import { useSession } from '@/stores/session'
@@ -21,9 +20,6 @@ import { destinationToPoi, recommendationToPoi } from './explore/explore-mappers
 import { ExploreRecommendationsPanel } from './explore/explore-recommendations-panel'
 import { ExploreSearchHeader } from './explore/explore-search-header'
 
-const LazyTripAssistant = lazy(() =>
-  import('@/features/trips/trip-detail-page').then(m => ({ default: m.TripDetailPage })),
-)
 const LazyPoiResultsMap = lazy(() =>
   import('@/features/ai-assistant/poi-results-map').then(m => ({ default: m.PoiResultsMap })),
 )
@@ -32,15 +28,12 @@ export function ExploreWorkspacePage() {
   const user = useSession(s => s.user)
   const ownerKey = user?.id ?? 'guest'
   const syncOwner = useExploreChatStore(s => s.syncOwner)
-  const chatOpen = useExploreChatStore(s => s.chatOpen)
-  const setChatOpen = useExploreChatStore(s => s.setChatOpen)
   const mapOpen = useExploreChatStore(s => s.mapOpen)
   const setMapOpen = useExploreChatStore(s => s.setMapOpen)
   const viewMode = useExploreChatStore(s => s.viewMode)
   const setViewMode = useExploreChatStore(s => s.setViewMode)
   const turns = useExploreChatStore(s => s.turns)
   const activeTurnId = useExploreChatStore(s => s.activeTurnId)
-  const addTurn = useExploreChatStore(s => s.addTurn)
   const activePoiId = useExploreChatStore(s => s.activePoiId)
   const setActivePoiId = useExploreChatStore(s => s.setActivePoiId)
 
@@ -110,7 +103,7 @@ export function ExploreWorkspacePage() {
   )
   const { page, size, setPage, setSize } = usePagination(places.data?.meta.total, defaultPageSize)
 
-  const [mobileTab, setMobileTab] = useState<'chat' | 'list' | 'map'>('list')
+  const [mobileTab, setMobileTab] = useState<'list' | 'map'>('list')
   const [mapExpanded, setMapExpanded] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [hoveredPoiId, setHoveredPoiId] = useState<string | null>(null)
@@ -162,15 +155,6 @@ export function ExploreWorkspacePage() {
     )
   }
 
-  const showDiscoveryResults = (response: TravelChatResponse, query: string) => {
-    const pois = response.result.type === 'recommendation' ? response.result.pois : []
-    if (pois.length > 0 || response.status === 'answered') {
-      addTurn({ id: uid('turn'), query, message: response.message, pois, degraded: response.degraded })
-      setViewMode('ai')
-      setMapOpen(true)
-      setActivePoiId(null)
-    }
-  }
   const activeTurn = useMemo(
     () => turns.find(turn => turn.id === activeTurnId) ?? null,
     [activeTurnId, turns],
@@ -217,27 +201,19 @@ export function ExploreWorkspacePage() {
   }
 
   const effectiveMapExpanded = mapOpen && mapExpanded
-  const shouldMountChat = !effectiveMapExpanded && (chatOpen || mobileTab === 'chat')
   const shouldMountMap = mapOpen || mobileTab === 'map'
   const cardGridClass =
-    mapOpen || chatOpen
+    mapOpen
       ? 'grid gap-4 sm:grid-cols-2'
       : 'grid gap-4 sm:grid-cols-2 lg:grid-cols-4'
-  const desktopGridClass = effectiveMapExpanded
-    ? 'lg:grid-cols-[minmax(0,1fr)]'
-    : chatOpen && mapOpen
-      ? 'lg:grid-cols-[clamp(340px,28vw,410px)_minmax(0,1fr)_clamp(320px,32vw,440px)]'
-      : chatOpen
-        ? 'lg:grid-cols-[clamp(340px,28vw,410px)_minmax(0,1fr)]'
-        : mapOpen
-          ? 'lg:grid-cols-[minmax(0,1fr)_clamp(340px,36vw,500px)]'
-          : 'lg:grid-cols-[minmax(0,1fr)]'
+  const desktopGridClass = !effectiveMapExpanded && mapOpen
+    ? 'lg:grid-cols-[minmax(0,1fr)_clamp(340px,36vw,500px)]'
+    : 'lg:grid-cols-[minmax(0,1fr)]'
 
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-slate-100">
       <WorkspaceMobileTabs
         tabs={[
-          { key: 'chat', label: 'Trợ lý AI', Icon: MessageSquareText },
           {
             key: 'list',
             label: `Danh sách (${showingAiResults ? aiTurnPois.length : catalogPois.length})`,
@@ -250,28 +226,6 @@ export function ExploreWorkspacePage() {
       />
 
       <WorkspaceGrid desktopGridClass={desktopGridClass}>
-        {shouldMountChat && (
-          <div
-            className={workspacePaneClass({
-              mobileActive: mobileTab === 'chat',
-              desktopOpen: chatOpen,
-            })}
-          >
-            <Suspense
-              fallback={
-                <div className="flex h-full min-h-[460px] items-center justify-center rounded-2xl border border-slate-200 bg-white lg:min-h-0">
-                  <LoadingState />
-                </div>
-              }
-            >
-              <LazyTripAssistant embeddedChat
-                onEmbeddedClose={() => setChatOpen(false)}
-                onDiscoveryResults={showDiscoveryResults}
-              />
-            </Suspense>
-          </div>
-        )}
-
         {!effectiveMapExpanded && (
           <section
             aria-label="Danh sách địa điểm"
@@ -494,18 +448,6 @@ export function ExploreWorkspacePage() {
           </div>
         )}
       </WorkspaceGrid>
-
-      {!chatOpen && !effectiveMapExpanded && (
-        <button
-          type="button"
-          aria-label="Mở Trợ lý Khám phá AI"
-          onClick={() => setChatOpen(true)}
-          className="fixed bottom-5 left-5 z-40 hidden items-center gap-2 rounded-full bg-[#1E3A5F] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-[#1E3A5F]/30 ring-1 ring-white/20 transition-all hover:-translate-y-0.5 hover:bg-[#294E7B] lg:inline-flex"
-        >
-          <Sparkles size={16} />
-          <span>Trợ lý AI</span>
-        </button>
-      )}
 
       {!mapOpen && (
         <button

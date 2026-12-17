@@ -60,6 +60,7 @@ def handle(rec,body,conversation,fields,readonly,mode=None):
         message=("Mình đã cập nhật lịch theo trải nghiệm bổ sung và phương án bạn xác nhận." if pending.get('kind')=='experience_rebuild' else
                  f"Mình đã thêm {pending['new_name']} vào ngày {pending['day']}; các ngày khác giữ nguyên." if pending.get('kind')=='addition' else
                  f"Mình đã thay {pending['old_name']} bằng {pending['new_name']} trong ngày {pending['day']}; các ngày khác giữ nguyên.")
+        if pending.get('window_change'):message+=' '+pending['window_change']
         return {'status':'preview_updated','intent':'replanning','message':message,'trip':changed['result']}
     if mode=='consult':return None
     if readonly and mode=='propose' and fields.get('add_text') and not fields.get('remove_text') and not re.search(r'\bthay\b',text):
@@ -93,6 +94,17 @@ def handle(rec,body,conversation,fields,readonly,mode=None):
     religious=r'\b(tam linh|chua|den|mieu|thien vien|tinh xa|tinh that|pagoda|temple|monastery|shrine)\b'
     if re.search(religious,folded(query)):
         candidates=[c for c in candidates if re.search(religious,folded(' '.join(str(c['place'].get(k) or '') for k in ('name','categories','tags','description'))))]
+    if fields.get('replacement_count'):
+        edit=DayEdit(user_id=body.user_id,expected_version=old['version'],remove_place_ids=[pid],replacement_query=query,replacement_count=fields['replacement_count'])
+        try:
+            request,trial=engine.edit({'request':json.dumps(old['request']),'result':json.dumps(old['result']),'version':old['version']},day,edit)
+            assert_plan_valid(rec.store,request,trial)
+        except EditInfeasible:
+            return {'status':'needs_clarification','message':'Chưa xếp đủ số điểm thay thế phù hợp trong các ràng buộc hiện tại. Lịch được giữ nguyên.'}
+        added=[a for a in trial['days'][day-1]['activities'] if a['place_id'] not in before]
+        new_names=', '.join(a['name'] for a in added)
+        conversation['edit_proposal']={'draft_id':draft_id,'version':old['version'],'day':day,'old_name':name,'new_name':new_names,'query':query,'request':request.model_dump(mode='json'),'result':trial,'created_at':datetime.now(timezone.utc).isoformat()}
+        return {'status':'proposal_ready','intent':'view_trip','message':f'Mình đề xuất thay {name} bằng {new_names} trong ngày {day}. Lịch hiện tại chưa thay đổi.'}
     result=None
     for candidate in candidates[:5]:
         edit=DayEdit(user_id=body.user_id,expected_version=old['version'],remove_place_ids=[pid],add_place_ids=[candidate['place']['place_id']])

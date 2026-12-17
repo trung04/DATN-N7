@@ -31,7 +31,7 @@ import { StopEditor } from './tray/stop-editor'
 import { TrayControlRail } from './tray/tray-control-rail'
 import { TrayHeader } from './tray/tray-header'
 import { EditorHeader, IconButton, TimeRange } from './tray/tray-primitives'
-import { formatTime24h, type DeleteTarget } from './tray/tray-utils'
+import { formatTime24h, visibleStopNote, type DeleteTarget } from './tray/tray-utils'
 
 export type { DeleteTarget }
 
@@ -277,6 +277,7 @@ export function ItineraryTray({
                 {visibleStops.length ? (
                   <div className="grid min-w-0 gap-2.5">
                     {visibleStops.map((stop, index) => {
+                      const displayNote = visibleStopNote(stop.note)
                       const leg =
                         index > 0 && activeDayRoutingCurrent
                           ? activeDayRouting?.legs.find(
@@ -343,9 +344,9 @@ export function ItineraryTray({
                                       {stop.address || trip.city}
                                     </span>
                                   </p>
-                                  {stop.note && (
+                                  {displayNote && (
                                     <p className="mt-1 line-clamp-2 break-words text-xs leading-4 text-slate-600">
-                                      {stop.note}
+                                      {displayNote}
                                     </p>
                                   )}
                                 </div>

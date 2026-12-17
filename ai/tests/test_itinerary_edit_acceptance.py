@@ -13,6 +13,25 @@ from tests import test_recommendation as fixtures
 
 
 class ItineraryEditAcceptance(unittest.TestCase):
+    def test_auto_addition_commits_extended_window_and_discloses_it(self):
+        from app.modules.trip_planner.itinerary_optimizer import PlanningEngine
+        from app.core.exceptions import PlanningInfeasible
+        self.plan();before=self.snapshot()
+        real_edit=PlanningEngine.edit
+        def edit(engine,stored,day,change):
+            request=TripRequest.model_validate_json(stored['request'])
+            if day not in request.day_windows:raise PlanningInfeasible('No spare time')
+            return real_edit(engine,stored,day,change)
+        with patch('app.tools.tool_registry.recommend',return_value={'recommendations':[{'place_id':'9'}]}),patch.object(PlanningEngine,'edit',autospec=True,side_effect=edit):
+            data=self.native_turn('propose_itinerary_change',{'fields':{'add_text':'Chùa Nam Hải','addition_kind':'venue','modification_day':1,'auto_apply_addition':True}})
+        self.assertEqual(data['status'],'preview_updated',data)
+        after=self.snapshot()
+        self.assertEqual(after['request']['day_windows']['1'],{'start':'09:00','end':'21:00'})
+        self.assertEqual(after['result']['days'][1:],before['result']['days'][1:])
+        self.assertEqual(after['version'],before['version']+1)
+        self.assertIn('21:00',data['message'])
+        self.assertTrue(any('21:00' in warning for warning in after['result']['warnings']))
+
     def test_addition_can_apply_in_one_turn_without_pending_confirmation(self):
         self.plan();before=self.snapshot()
         with patch('app.tools.tool_registry.recommend',return_value={'recommendations':[{'place_id':'9'}]}):

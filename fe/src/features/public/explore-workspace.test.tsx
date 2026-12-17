@@ -203,21 +203,12 @@ describe('ExploreWorkspacePage', () => {
 
   afterEach(cleanup)
 
-  it('embeds the shared planner and displays slash-search results without replacing its draft', async () => {
-    const user=userEvent.setup()
-    exploreChatMock.mockResolvedValue({conversationId:'explore-search',intent:'recommendation',status:'answered',message:'Đã tìm được địa điểm phù hợp.',messageSource:'template',degraded:false,result:{type:'recommendation',pois:recommendedItems.slice(0,1)}})
+  it('has no chat panel even when the previous session had it open', () => {
+    useExploreChatStore.setState({chatOpen:true})
     renderExplore()
-    await user.click(screen.getByRole('button',{name:'Mở Trợ lý Khám phá AI'}))
-    // The shared planner is code-split; await its async import before asserting chat behavior.
-    const chat=await screen.findByRole('complementary',{name:'Trợ lý du lịch AI'},{timeout:5000})
-    await user.type(within(chat).getByRole('textbox'),'/search Chùa yên tĩnh ở Đà Nẵng')
-    await user.click(within(chat).getByRole('button',{name:'Gửi tin nhắn'}))
-    expect(await screen.findByText(/Đã tìm được địa điểm phù hợp\./)).toBeInTheDocument()
-    expect(exploreChatMock).toHaveBeenCalledWith(expect.objectContaining({mode:'search',message:'/search Chùa yên tĩnh ở Đà Nẵng'}))
-    expect(useExploreChatStore.getState().viewMode).toBe('ai')
-    expect(useExploreChatStore.getState().turns[0]?.pois).toEqual(recommendedItems.slice(0,1))
-    expect(useTripDraftStore.getState().stops).toEqual([])
-    expect(useTripDraftStore.getState().conversationId).toBeUndefined()
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', {name: /AI/})).not.toBeInTheDocument()
+    expect(exploreChatMock).not.toHaveBeenCalled()
   })
 
   it('keeps an empty AI result visible instead of displaying catalog results as matches', () => {
@@ -254,17 +245,9 @@ describe('ExploreWorkspacePage', () => {
     expect(cards()).toHaveLength(4)
   })
 
-  it('opens floating Explore discovery chat and switches cleanly between keyword and semantic AI search', async () => {
+  it('switches between keyword and semantic AI search without a chat panel', async () => {
     const user = userEvent.setup()
     renderExplore()
-
-    expect(screen.getByRole('button', { name: 'Mở Trợ lý Khám phá AI' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Mở Trợ lý Khám phá AI' }))
-    expect(await screen.findByRole('complementary', { name: 'Trợ lý du lịch AI' })).toBeInTheDocument()
-    expect(screen.getByText('Bạn muốn đi đâu?')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Thêm yêu cầu' }))
-    expect(screen.getByRole('menuitem', { name: /^\/plan / })).toBeInTheDocument()
-    await user.keyboard('{Escape}')
 
     // Shows "Gợi ý bởi AI dành cho bạn" section with recommended POIs (without AI reason banner)
     expect(screen.getByRole('heading', { name: 'Gợi ý bởi AI dành cho bạn' })).toBeInTheDocument()
