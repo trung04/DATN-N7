@@ -274,6 +274,8 @@ export function readChat(
     throw new TravelAiException(
       envelope.failure_code === 'ROUTING_UNAVAILABLE'
         ? 'routing'
+        : envelope.failure_code === 'LLM_UNAVAILABLE'
+          ? 'gemini'
         : 'unavailable',
     );
   }

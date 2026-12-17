@@ -41,8 +41,9 @@ const savedStops: Stopover[] = [
 
 const savedActivities: TravelActivity[] = []
 
-const { chatMock, saveItineraryPlanMock, saveTripMock } = vi.hoisted(() => ({
+const { chatMock, exploreChatMock, saveItineraryPlanMock, saveTripMock } = vi.hoisted(() => ({
   chatMock: vi.fn(),
+  exploreChatMock: vi.fn(),
   saveItineraryPlanMock: vi.fn(),
   saveTripMock: vi.fn(),
 }))
@@ -51,6 +52,7 @@ vi.mock('@/services', () => ({
   isMock: false,
   repo: {
     chat: chatMock,
+    exploreChat: exploreChatMock,
     saveItineraryPlan: saveItineraryPlanMock,
     saveTrip: saveTripMock,
     deleteTrip: vi.fn(),
@@ -118,6 +120,7 @@ function renderWithDataRouter(initialEntry: string) {
 describe('Unified trip draft editor & chatbot flow', () => {
   beforeEach(() => {
     chatMock.mockReset()
+    exploreChatMock.mockReset()
     saveItineraryPlanMock.mockReset()
     saveTripMock.mockReset()
     sessionStorage.clear()
@@ -137,6 +140,48 @@ describe('Unified trip draft editor & chatbot flow', () => {
   })
 
   afterEach(cleanup)
+
+  it.each([
+    ['/search', 'search', 'Bãi biển đẹp ở Đà Nẵng'],
+    ['/recommend', 'recommendation', 'Nơi yên tĩnh ở Đà Nẵng'],
+  ])('routes %s through discovery without changing the active plan', async (command, mode, query) => {
+    const user=userEvent.setup()
+    exploreChatMock.mockResolvedValue({conversationId:'discovery-only',intent:'recommendation',status:'answered',message:'Các địa điểm phù hợp.',messageSource:'template',degraded:false,result:{type:'recommendation',pois:[]}})
+    renderWithDataRouter('/trips/trip-saved-1')
+    await user.click(await screen.findByRole('button',{name:'Mở Trợ lý AI chỉnh sửa lịch trình'}))
+    useTripDraftStore.getState().setConversationId('planner-current')
+    const before=useTripDraftStore.getState()
+    await user.type(screen.getByRole('textbox',{name:'Nhập câu hỏi cho trợ lý AI'}),`${command} ${query}`)
+    await user.click(screen.getByRole('button',{name:'Gửi tin nhắn'}))
+    expect(await screen.findByText('Các địa điểm phù hợp.')).toBeInTheDocument()
+    expect(exploreChatMock).toHaveBeenCalledWith(expect.objectContaining({mode,message:`${command} ${query}`}))
+    expect(exploreChatMock.mock.calls[0]?.[0]).not.toHaveProperty('conversationId')
+    expect(chatMock).not.toHaveBeenCalled()
+    expect(useTripDraftStore.getState().stops).toEqual(before.stops)
+    expect(useTripDraftStore.getState().trip).toEqual(before.trip)
+    expect(useTripDraftStore.getState().conversationId).toBe('planner-current')
+    expect(saveItineraryPlanMock).not.toHaveBeenCalled()
+  })
+
+  it('starts a genuinely blank trip from New instead of offering edits to the previous plan', async () => {
+    const user = userEvent.setup()
+    const { router } = renderWithDataRouter('/trips/trip-saved-1')
+    await user.click(await screen.findByRole('button', { name: 'Mở Trợ lý AI chỉnh sửa lịch trình' }))
+    await user.click(screen.getByRole('button', { name: 'Hội thoại mới' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/trips/draft'))
+    expect(await screen.findByText('Bạn muốn đi đâu?')).toBeInTheDocument()
+    const state=useTripDraftStore.getState()
+    expect(state.trip?.city).toBe('')
+    expect(state.stops).toEqual([])
+    expect(state.activities).toEqual([])
+    expect(state.messages).toEqual([])
+    expect(state.conversationId).toBeUndefined()
+    expect(state.aiDraftId).toBeUndefined()
+    expect(state.aiDraftVersion).toBeUndefined()
+    expect(screen.queryByRole('button', { name: /Bỏ Bảo tàng Chăm/ })).not.toBeInTheDocument()
+    expect(saveTripMock).not.toHaveBeenCalled()
+    expect(saveItineraryPlanMock).not.toHaveBeenCalled()
+  })
 
   it('shows "Tạo bằng AI" label on /trips and opens /trips/new as an unsaved draft', async () => {
     const user = userEvent.setup()
@@ -282,7 +327,7 @@ describe('Unified trip draft editor & chatbot flow', () => {
     const user = userEvent.setup()
     renderWithDataRouter('/ai/trip-planner')
 
-    expect(await screen.findByText('Cùng chuẩn bị chuyến đi của bạn')).toBeInTheDocument()
+    expect(await screen.findByText('Bạn muốn đi đâu?')).toBeInTheDocument()
     const input = screen.getByLabelText('Nhập câu hỏi cho trợ lý AI')
     await user.type(input, 'Lập lịch trình Đà Nẵng 2 ngày cho 2 người')
     await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }))

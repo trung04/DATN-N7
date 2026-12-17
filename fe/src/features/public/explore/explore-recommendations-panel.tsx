@@ -9,6 +9,7 @@ import { QUICK_RECOMMENDATION_PREFS } from './explore-mappers'
 export interface ExploreRecommendationsPanelProps {
   q: string
   personalized: boolean
+  source?: 'ai' | 'rating_fallback'
   isLoading: boolean
   isFetching: boolean
   error: unknown
@@ -33,6 +34,7 @@ export interface ExploreRecommendationsPanelProps {
 export function ExploreRecommendationsPanel({
   q,
   personalized,
+  source = 'ai',
   isLoading,
   isFetching,
   error,
@@ -66,7 +68,9 @@ export function ExploreRecommendationsPanel({
           <div>
             <h2 className="text-sm font-bold text-[#1E3A5F]">Gợi ý bởi AI dành cho bạn</h2>
             <p className="text-[11px] text-slate-500">
-              {personalized
+              {source === 'rating_fallback'
+                ? 'AI tạm thời chưa sẵn sàng; đang hiển thị địa điểm theo đánh giá'
+                : personalized
                 ? 'Cá nhân hóa theo hồ sơ sở thích và lịch sử của bạn'
                 : 'Đề xuất địa điểm nổi bật theo nhu cầu nhanh bên dưới'}
             </p>

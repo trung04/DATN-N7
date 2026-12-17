@@ -14,7 +14,7 @@ class FillTripWindowTests(unittest.TestCase):
         matrix={'source':'test','estimated':False,'warnings':[],
             'minutes':[[0 if i==j else 5 for j in range(12)] for i in range(12)],
             'kilometers':[[0 if i==j else 1 for j in range(12)] for i in range(12)]}
-        engine=PlanningEngine(None);engine.candidates=lambda *a,**k:copy.deepcopy(places)
+        engine=PlanningEngine(None,routing=object());engine.candidates=lambda *a,**k:copy.deepcopy(places)
         engine.prepare=lambda *a:(copy.deepcopy(matrix),None)
         request=TripRequest(user_id='u',city='Đà Nẵng',start_date='2026-12-01',days=1,
             fill_day=fill,daily_window={'start':'09:00','end':'18:00'})

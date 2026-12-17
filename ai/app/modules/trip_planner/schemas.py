@@ -37,6 +37,7 @@ class TripRequest(Contract):
     preferences: list[Text] | None = Field(None, max_length=30)
     duration_focus: list[Text] | None = Field(None,max_length=10)
     visit_duration_mode: Literal['fixed','adaptive'] = 'fixed'
+    rebalance_visit_durations: bool = False
     excluded_preferences: list[Text] = Field(default_factory=list, max_length=30)
     avoided_preferences: list[Text] = Field(default_factory=list,max_length=30)
     preference_weights: dict[str,float] = Field(default_factory=dict,max_length=30)
@@ -63,6 +64,7 @@ class TripRequest(Contract):
     routing_provider: Literal['configured','osrm','ors','mapbox'] = 'configured'
     max_daily_activity_minutes: int = Field(480,ge=30,le=1440)
     activity_budget_mode: Literal['auto','explicit'] = 'explicit'
+    travel_pace: Literal['relaxed','balanced','explore','custom'] | None = None
     candidate_limit: int = Field(40,ge=10,le=80)
     distance_weight: float = Field(.3,ge=0,le=1)
     duration_weight: float = Field(.7,ge=0,le=1)

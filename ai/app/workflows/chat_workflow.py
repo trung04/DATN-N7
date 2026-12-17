@@ -16,6 +16,36 @@ class UnifiedChatRequest(ChatRequest):
 
 class ChatWorkflow:
     def __init__(self,rec):self.rec=rec
+    def _slash(self,body,conversation,command,content):
+        from app.agents.command_routing import COMMAND_INTENT_MAP,command_scope
+        from app.guardrails import rule_verdict,Decision
+        verdict=rule_verdict(body.message,{**conversation,'has_trip':bool(conversation.get('draft_plan_id'))})
+        if verdict and verdict.decision==Decision.BLOCK:
+            return {'conversation_id':conversation['conversation_id'],'status':'out_of_scope','message':verdict.response}
+        def answer(message):
+            return {'conversation_id':conversation['conversation_id'],'status':'needs_clarification','message':message}
+        if command not in COMMAND_INTENT_MAP:return answer('Lệnh này chưa được hỗ trợ. Gõ /help để xem các lệnh hiện có nhé.')
+        if command=='/help':
+            return {'conversation_id':conversation['conversation_id'],'intent':'general_chat','status':'answered',
+                'message':'Các lệnh có thể dùng:\n/plan: Tạo chuyến đi\n/edit: Chỉnh lịch\n/add: Thêm điểm\n/remove: Bỏ điểm\n/replace: Thay điểm\n/optimize: Tối ưu tuyến\n/compare: So sánh điểm\n/detail: Chi tiết địa điểm\n/summarize: Tóm tắt lịch\n/search: Tìm địa điểm\n/recommend: Gợi ý địa điểm'}
+        has_trip=bool(body.draft_id or body.trip_id or conversation.get('draft_plan_id') or conversation.get('trip_id'))
+        if command in ('/edit','/add','/remove','/replace','/optimize','/summarize') and not has_trip:
+            return answer('Bạn cần tạo hoặc mở một lịch trình trước khi dùng lệnh này.')
+        if not content and command not in ('/optimize','/summarize','/recommend'):
+            return answer('Bạn nhập thêm nội dung sau lệnh nhé, chẳng hạn /plan Đà Nẵng 2 ngày hoặc /add Chùa Linh Ứng vào ngày 1.')
+        prefixes={'/plan':'Lập lịch trình: ','/edit':'Chỉnh sửa lịch trình: ','/add':'Thêm vào lịch trình: ',
+            '/remove':'Bỏ khỏi lịch trình: ','/replace':'Thay địa điểm trong lịch trình: ','/optimize':'Tối ưu lại tuyến đường: ',
+            '/detail':'Cho tôi thông tin chi tiết về ','/compare':'So sánh các địa điểm: ','/summarize':'Tóm tắt lịch trình hiện tại. ',
+            '/search':'Tìm địa điểm: ','/recommend':'Gợi ý địa điểm: '}
+        updates={'message':prefixes[command]+(content or ('theo hồ sơ của tôi' if command=='/recommend' else '')),'intent':None,'action_id':None,'action_values':{}}
+        if command in ('/search','/recommend'):updates['chat_mode']='search' if command=='/search' else 'recommendation'
+        if command=='/plan' and has_trip:
+            fresh=ConversationStore(self.rec.store).get(None,body.user_id)
+            ConversationStore(self.rec.store).save(body.user_id,fresh)
+            updates.update(conversation_id=fresh['conversation_id'],draft_id=None,trip_id=None,expected_version=None,context={})
+        with command_scope((command,content)):
+            result=self._execute(body.model_copy(update=updates))
+        return {**result,'command':command,'command_intent':COMMAND_INTENT_MAP[command]}
     def run(self,body):
         from app.memory.chat_execution import ChatExecution
         from app.modules.trip_planner.route_cache import routing_provider_scope
@@ -31,8 +61,14 @@ class ChatWorkflow:
             from app.guardrails import for_service,Decision,safe_output
             memory=ConversationStore(self.rec.store)
             conversation=memory.get(body.conversation_id,body.user_id)
+            if not body.conversation_id:
+                memory.save(body.user_id,conversation)
+                body=body.model_copy(update={'conversation_id':conversation['conversation_id']})
             if type(self) is ChatWorkflow and conversation.get('chat_variant')=='planner_v2':
                 raise Conflict('Experimental conversations use the v2 endpoint')
+            from app.agents.command_routing import parse_command
+            slash=parse_command(body.message)
+            if slash:return self._slash(body,conversation,*slash)
             if body.action_id:
                 if body.chat_mode!='planner':raise Conflict('Planner action in another mode')
                 from app.tools.suggested_actions import SuggestedActions
@@ -54,7 +90,25 @@ class ChatWorkflow:
                 conversation['messages'].extend([{'role':'user','text':history_text},{'role':'assistant','text':verdict.response}])
                 memory.save(body.user_id,conversation)
                 output={'conversation_id':conversation['conversation_id'],'intent':'general_chat','status':'out_of_scope' if verdict.decision==Decision.BLOCK else 'answered','message':verdict.response,'result':{'answer':verdict.response}}
-            else:output=self._present(body,self._run(body))
+            else:
+                from .refinement_command import refinement_query
+                query=refinement_query(body.message) if body.preview_only and state['has_trip'] else None
+                if query:
+                    # Read-only UI commands need no model interpretation; identity,
+                    # active plan/version and feasibility are still checked by tools.
+                    from app.tools.llm_selection import bind_selection
+                    from app.tools.tool_registry import ToolRegistry
+                    bind_selection('propose_itinerary_change','propose')
+                    request=body.model_dump(exclude={'intent'})
+                    request['conversation_id']=conversation['conversation_id']
+                    preserve='giữ các ràng buộc đã chốt' not in body.message.casefold()
+                    auto_apply='áp dụng nếu phù hợp' in body.message.casefold()
+                    output=ToolRegistry(self.rec,body.user_id).execute('propose_itinerary_change',{'body':request,'fields':{'add_text':query,'addition_kind':'experience','preserve_existing_places':preserve,'auto_apply_addition':auto_apply}})
+                    conversation=memory.get(conversation['conversation_id'],body.user_id)
+                    conversation['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':output['message']}])
+                    memory.save(body.user_id,conversation)
+                    output={'conversation_id':conversation['conversation_id'],'intent':'view_trip',**output}
+                else:output=self._present(body,self._run(body))
             answer=output.get('message') or (output.get('result') or {}).get('answer')
             if answer is not None and not safe_output(answer):
                 fallback='Mình chưa thể trình bày kết quả này an toàn. Bạn thử diễn đạt lại yêu cầu nhé.'
@@ -66,7 +120,8 @@ class ChatWorkflow:
             return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Mình chưa tìm lại được cuộc trò chuyện hoặc lịch này. Bạn mở lại lịch, hoặc bắt đầu chuyến đi mới nhé.'}
         except PlanningInfeasible:
             return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Mình chưa xếp được lịch đáp ứng các điều kiện này. Bạn muốn đổi ngày, mở rộng khung giờ hay thay địa điểm bắt buộc? Lịch hiện tại vẫn được giữ nguyên.'}
-        except Conflict:
+        except Conflict as exc:
+            logging.getLogger(__name__).warning('Chat execution conflict: %s',str(exc))
             return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Lịch đã có thay đổi. Bạn mở lại bản mới nhất rồi mình chỉnh tiếp nhé.'}
         except (ValueError,ValidationError):
             if body.chat_mode!='planner':return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Bạn mô tả rõ hơn địa điểm, sở thích hoặc thành phố muốn khám phá nhé.'}
@@ -75,6 +130,9 @@ class ChatWorkflow:
             if exc.status_code in (401,403):raise
             code=exc.detail.get('code') if isinstance(exc.detail,dict) else None
             logging.getLogger(__name__).warning('Chat dependency unavailable: status=%s code=%s',exc.status_code,code or 'UNCLASSIFIED')
+            if getattr(exc,'failure_code',None)=='LLM_UNAVAILABLE':
+                return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','failure_code':'LLM_UNAVAILABLE',
+                        'message':'Gemini đang tạm thời không phản hồi. Bạn thử lại sau một chút nhé; lịch hiện tại vẫn được giữ nguyên.'}
             if code in ('ORS_MATRIX_UNAVAILABLE','ORS_MATRIX_TIMEOUT','ROUTING_BACKEND_NOT_CONFIGURED','MAPBOX_MATRIX_UNAVAILABLE','OSRM_MATRIX_UNAVAILABLE'):
                 return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','failure_code':'ROUTING_UNAVAILABLE',
                         'message':'Mình chưa lấy được thời gian di chuyển để xếp lịch. Các yêu cầu chuyến đi vẫn được giữ lại; bạn thử tạo lịch lại sau nhé.'}
@@ -86,6 +144,7 @@ class ChatWorkflow:
             return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa xử lý được dữ liệu trả về lúc này. Bạn thử lại sau nhé; lịch đã lưu được giữ nguyên.'}
 
     def _with_actions(self,body,output):
+        if output.get('intent') in ('place_search','recommendation'):return {**output,'suggested_actions':[]}
         if output.get('status')=='out_of_scope':return {**output,'suggested_actions':[]}
         if body.chat_mode!='planner':return {**output,'suggested_actions':[]}
         from app.tools.suggested_actions import SuggestedActions
@@ -185,7 +244,12 @@ class ChatWorkflow:
         pending=conversation.get('pending_fields',[])
         from app.core.config import env
         native_tools=body.use_llm and env('GEMINI_TOOL_CALLING','false').lower()=='true'
-        if re.search(r'\b(?:bat dau|tao)\s+(?:mot\s+)?chuyen di moi\b',text):
+        from app.agents.command_routing import current_command,understand_command
+        explicit_command=current_command()
+        if explicit_command:
+            understanding=understand_command(*explicit_command,conversation,has_trip,body.use_llm)
+            intent=understanding.intent
+        elif re.search(r'\b(?:bat dau|tao)\s+(?:mot\s+)?chuyen di moi\b',text):
             intent='new_trip'
         elif not native_tools and re.fullmatch(r'(?:hay |giup toi )?luu (?:lai )?lich trinh(?: vua tao| nay| giup toi| cho toi)?',text):
             intent='save_trip'
@@ -205,7 +269,7 @@ class ChatWorkflow:
             from app.agents.chat_understanding import understand
             understanding=understand(body.message,conversation,has_trip)
             intent=understanding.intent if native_tools else body.intent or understanding.intent
-            if intent=='replanning' and not any(getattr(understanding.fields,k) for k in ('add_text','remove_text','replacement_query')) and (understanding.fields.clear_fields or understanding.fields.resolved_constraints or any(getattr(understanding.fields,k) is not None for k in ('city','days','start_date','transport','daily_window','preferences','party_size','fill_day','max_daily_activity_minutes','activity_budget_mode','duration_focus','visit_duration_mode','meal_windows','meal_start_times'))):
+            if intent=='replanning' and not any(getattr(understanding.fields,k) for k in ('add_text','remove_text','replacement_query')) and (understanding.fields.clear_fields or understanding.fields.resolved_constraints or any(getattr(understanding.fields,k) is not None for k in ('city','days','start_date','transport','daily_window','preferences','party_size','fill_day','travel_pace','max_daily_activity_minutes','activity_budget_mode','duration_focus','visit_duration_mode','meal_windows','meal_start_times'))):
                 intent='trip_planning'
         elif body.intent is None and conversation.get('draft'):
             from app.modules.semantic_search.text_utils import folded
@@ -280,6 +344,10 @@ class ChatWorkflow:
             return {'conversation_id':conversation['conversation_id'],'intent':'general_chat',
                     'status':'out_of_scope','message':answer,'result':{'answer':answer}}
         if intent=='new_trip':
+            # A confirmed new-trip intent starts a separate creation workflow.
+            # The conversational control tool itself grants no mutation rights.
+            from app.tools.llm_selection import bind_selection
+            bind_selection('create_itinerary','execute')
             from app.modules.trip_planner.requirement_extractor import RequirementExtractor
             fresh=memory.get(None,body.user_id)
             # Reset the prior task, not the explicit information in this message.
@@ -328,7 +396,7 @@ class ChatWorkflow:
                 conv.pop('edit_proposal',None)
             conv['trip_summary']=[{'day':d['day'],'places':[a['name'][:70] for a in d['activities'][:4]],'total_places':len(d['activities'])} for d in draft['result']['days']]
             answer=('Mình đã khôi phục bản lịch trước lần chỉnh gần nhất.' if intent=='restore_trip' else 'Đây là lịch trình hiện tại. '+draft['result']['summary'])
-            if readonly:
+            if readonly and selected!='get_current_plan':
                 answer=(understanding.answer if understanding and understanding.answer else 'Mình chưa áp dụng thay đổi nào. Bạn muốn mình phân tích thời gian hay đề xuất điểm thay thế cho phần nào của lịch?')
             conv['messages'].extend([{'role':'user','text':body.message},{'role':'assistant','text':answer}]);memory.save(body.user_id,conv)
             return {'conversation_id':conv['conversation_id'],'intent':intent,'status':'preview_updated' if intent=='restore_trip' else 'preview_viewed','message':answer,'trip':draft['result']}

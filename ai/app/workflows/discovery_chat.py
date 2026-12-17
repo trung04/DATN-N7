@@ -114,9 +114,19 @@ class DiscoveryChat:
         output={'status':'answered','message':message,'result':{key:items,'total':result.get('total',len(items)),'warnings':result.get('warnings',[])},
                 'discovery':{'mode':mode,'pois':[{k:p[k] for k in ('place_id','place_type','city','score','reasons')} for p in items]}}
         if body.use_llm and items:
+            # Hydrate only the few facts used for prose, never the whole catalog.
+            try:
+                ids=[p['place_id'] for p in items[:5]]
+                rows=self.rec.store.places_by_ids(ids) if hasattr(self.rec.store,'places_by_ids') else [self.rec.store.place(pid) for pid in ids]
+                facts={row['id']:json.loads(row['data']) for row in rows}
+            except (ConnectionError,TimeoutError,OSError,ValueError):
+                facts={}
+            output['result'][key]=[{**{k:v for k,v in facts.get(p['place_id'],{}).items() if k in ('description','amenities','tags','opening_hours','duration_minutes')},**p} for p in items[:5]]
             from app.agents.response_agent import present
             answer=present(body.message,output)
             if answer:output['message']=answer;output['message_source']='gemini'
+            else:output['message_source']='template_fallback';output['degraded']=True
+            output['result'][key]=items
         return self.finish(body,conv,output)
 
     def finish(self,body,conv,output,rejected=False):

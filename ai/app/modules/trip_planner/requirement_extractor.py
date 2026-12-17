@@ -51,6 +51,7 @@ class RequirementFields(Contract):
     daily_window: TimeWindow | None = None
     max_daily_activity_minutes: int | None = Field(None,ge=30,le=1440)
     activity_budget_mode: Literal['auto','explicit'] | None = None
+    travel_pace: Literal['relaxed','balanced','explore','custom'] | None = Field(None,description='Explicit trip pace: relaxed (thu tha), balanced (can bang), explore (kham pha toi da), custom (explicit activity time). Backend maps pace to activity minutes, never infer daily_window from pace. Preserve explicit time caps; custom requires a number or existing activity cap.')
     breaks: list[TimeWindow] | None = Field(None,max_length=5)
     meal_windows: dict[Literal['lunch','dinner'],TimeWindow] | None = Field(None,description='Change meal windows only if explicitly requested; default lunch 11:30-13:30, dinner 18:00-20:00. Preserve unchanged meal windows.')
     meal_start_times: dict[Literal['lunch','dinner'],str] | None = Field(None,description='Explicit exact meal start times in HH:MM; lunch at 14h becomes lunch:14:00. Never infer different meal times to fit a route.')
@@ -62,12 +63,19 @@ class RequirementFields(Contract):
     transport: Literal["driving","walking","cycling"] | None = None
     modification_day: int | None = Field(None,ge=1,le=14)
     remove_text: str | None = Field(None,max_length=300)
-    add_text: str | None = Field(None,max_length=300,description='Named venue explicitly requested to ADD to an existing itinerary, not required_place_names used to create a trip. Keep the venue even when the user has not specified a day yet.')
+    add_text: str | None = Field(None,max_length=300,description='Venue name or desired venue/experience theme explicitly requested to ADD to an existing itinerary. Themes in a proposal are resolved to real candidates before confirmation. Not required_place_names for creating a trip. Preserve the request when the day is unspecified.')
+    addition_kind: Literal['experience','venue'] | None = Field(None,description='experience adds a general interest/theme to an existing trip; venue adds a specific named place. Experience may require rebuilding the plan within confirmed hours. Never use experience for a named-place insertion.')
+    auto_apply_addition: bool | None = Field(None,description='True for a request to add an experience/place now: compute, validate and apply without asking again. False for explicit consultation/proposal only, not yet applying. Applies only to additions, never replacement/deletion.')
+    preserve_existing_places: bool | None = Field(None,description='True only when the user explicitly requires keeping every current stop while adding an experience. Then do not rebuild by replacing stops.')
     replacement_query: str | None = Field(None,max_length=2000,description='Only a replacement explicitly requested now; null for pure deletion or addition. Never carry a replacement from an earlier turn.')
 
     @field_validator('remove_text','add_text','replacement_query',mode='before')
     @classmethod
     def empty_edit_is_unspecified(cls,value):
+        if isinstance(value,str):
+            # Some native function responses double-escape Unicode inside args.
+            # Decode BMP text only; do not run a general escape decoder on user text.
+            value=re.sub(r'\\u([0-9a-fA-F]{4})',lambda m:chr(int(m[1],16)) if not 0xD800<=int(m[1],16)<=0xDFFF else m[0],value)
         return None if isinstance(value,str) and not value.strip() else value
 
 
@@ -180,6 +188,9 @@ class RequirementExtractor:
             fields['max_daily_activity_minutes']=int(match[1])*60
         if (match:=re.search(r'(?:tham quan|hoat dong)\s*(?:khoang|toi da)?\s*(\d{1,2})\s*(?:tieng|gio)',text)):
             fields['max_daily_activity_minutes']=int(match[1])*60
+        if not strict_fields_override:
+            pace_match=re.search(r'\b(?:nhip do(?: du lich)?|di|chuyen di)\s+(thu tha|can bang|kham pha toi da|tuy chinh)\b',text)
+            if pace_match:fields['travel_pace']={'thu tha':'relaxed','can bang':'balanced','kham pha toi da':'explore','tuy chinh':'custom'}[pace_match[1]]
         from .time_parser import parse_daily_window,parse_clock_ranges,MISSING_WINDOW_CONSTRAINT
         # Exact clocks need user evidence; a vague period or "later" is not one.
         # folded() removes punctuation, including the colon in HH:MM. Inspect
@@ -248,6 +259,8 @@ class RequirementExtractor:
         if 'duration_focus' in fields and 'visit_duration_mode' not in fields:
             fields['visit_duration_mode']='adaptive'
         if 'max_daily_activity_minutes' in fields and 'activity_budget_mode' not in fields:fields['activity_budget_mode']='explicit'
+        from .travel_pace import apply_pace
+        apply_pace(fields,context)
         allowed=set(TripRequest.model_fields)-{"user_id"}
         draft={k:v for k,v in (context or {}).items() if k in allowed}
         resolved=fields.get('resolved_constraints',[])

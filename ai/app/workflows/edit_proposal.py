@@ -43,12 +43,28 @@ def handle(rec,body,conversation,fields,readonly,mode=None):
             conversation.pop('edit_proposal',None)
             return {'status':'needs_clarification','message':'Lịch đã thay đổi từ lúc đề xuất. Mình cần kiểm tra lại phương án trước khi áp dụng; lịch hiện tại được giữ nguyên.'}
         # Do not let new user/model fields alter the exact proposal being confirmed.
-        changed=ToolRegistry(rec,body.user_id).execute('modify_itinerary',{'draft_id':draft_id,'day':pending['day'],'edit':pending['edit']})
+        if 'request' in pending and 'result' in pending:
+            # This snapshot was computed server-side in read-only proposal mode.
+            # Apply exactly that validated alternative, not a different rerun.
+            request=TripRequest.model_validate(pending['request'])
+            if request.user_id!=body.user_id:raise ValueError('Proposal owner mismatch')
+            assert_plan_valid(rec.store,request,pending['result'])
+            changed=repo.put(request,pending['result'],draft_id,old['version'])
+        else:
+            changed=ToolRegistry(rec,body.user_id).execute('modify_itinerary',{'draft_id':draft_id,'day':pending['day'],'edit':pending['edit']})
         conversation.pop('edit_proposal',None)
         conversation['draft']={k:v for k,v in changed['request'].items() if k!='user_id'}
+        if pending.get('kind')=='experience_rebuild':
+            conversation.get('planning_assumptions',{}).pop('preferences',None)
         conversation['trip_summary']=[{'day':d['day'],'places':[a['name'][:70] for a in d['activities'][:4]],'total_places':len(d['activities'])} for d in changed['result']['days']]
-        return {'status':'preview_updated','intent':'replanning','message':f"Mình đã thay {pending['old_name']} bằng {pending['new_name']} trong ngày {pending['day']}; các ngày khác giữ nguyên.",'trip':changed['result']}
+        message=("Mình đã cập nhật lịch theo trải nghiệm bổ sung và phương án bạn xác nhận." if pending.get('kind')=='experience_rebuild' else
+                 f"Mình đã thêm {pending['new_name']} vào ngày {pending['day']}; các ngày khác giữ nguyên." if pending.get('kind')=='addition' else
+                 f"Mình đã thay {pending['old_name']} bằng {pending['new_name']} trong ngày {pending['day']}; các ngày khác giữ nguyên.")
+        return {'status':'preview_updated','intent':'replanning','message':message,'trip':changed['result']}
     if mode=='consult':return None
+    if readonly and mode=='propose' and fields.get('add_text') and not fields.get('remove_text') and not re.search(r'\bthay\b',text):
+        from .addition_proposal import propose_addition
+        return propose_addition(rec,body,conversation,fields)
     if not readonly or not (mode=='propose' or re.search(r'\b(?:de xuat|phuong an|tham khao)\b',text)) or not (fields.get('remove_text') or re.search(r'\bthay\b',text)):return None
     conversation.pop('edit_proposal',None)
     # Invalidate an earlier alternative even if routing/provider work below fails.

@@ -1,0 +1,2 @@
+export const suggestionChipClass =
+  'inline-flex min-h-[54px] max-w-full items-center gap-2 rounded-full border border-[#879c8b] bg-white px-4 py-2.5 text-left text-base font-normal leading-6 text-[#003b1d] transition hover:border-[#003b1d] hover:bg-[#f4f8f4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#008b2b] aria-pressed:border-[#003b1d] aria-pressed:bg-[#f0f5ef] aria-pressed:ring-1 aria-pressed:ring-[#003b1d] disabled:opacity-50'

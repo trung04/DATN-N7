@@ -9,6 +9,17 @@ const action = {id, label: 'Chi tiết địa điểm', kind: 'select', options:
 const envelope = {conversation_id: id, intent: 'view_trip', status: 'answered', message: 'Thông tin', message_source: 'workflow', trip: null, suggested_actions: [action]};
 
 describe('Chat contextual action contracts', () => {
+  it('maps Gemini unavailability without blaming the catalog or exposing raw details', () => {
+    const failed={...envelope,status:'temporarily_unavailable',failure_code:'LLM_UNAVAILABLE',message:'private upstream error'};
+    try {
+      readChat(failed,'trip_planning','owner');
+      throw new Error('Expected Gemini failure');
+    } catch (error) {
+      expect(error).toMatchObject({code:'AI_GEMINI_UNAVAILABLE',category:'service_unavailable'});
+      expect((error as Error).message).toContain('Gemini');
+      expect((error as Error).message).not.toContain('private upstream error');
+    }
+  });
   it('maps routing unavailability to a specific sanitized message', () => {
     const failed={...envelope,status:'temporarily_unavailable',failure_code:'ROUTING_UNAVAILABLE',message:'untrusted upstream detail'};
     try {

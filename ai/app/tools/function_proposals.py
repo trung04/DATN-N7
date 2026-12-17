@@ -9,6 +9,9 @@ from pydantic import TypeAdapter
 
 INSTRUCTION = """Select one declared function as a proposal, never claim execution succeeded.
 create_itinerary collects partial requirements too; backend validates completeness before planning.
+For adding an interest/theme to an active trip, use propose_itinerary_change with add_text and addition_kind=experience; for a named venue use addition_kind=venue. Preserve existing interests. Backend chooses rebuilding within confirmed hours versus retaining stops when hours are provisional. Never claim changes before successful tool execution.
+For actual addition requests set auto_apply_addition=true so the backend validates and applies in one turn without repeated confirmation. Set false only if the user explicitly asks for advice or a proposal without applying. Report success only after the tool returns it.
+Extract travel_pace from requested trip rhythm: relaxed, balanced, explore, custom. Pace changes the activity budget, not the daily clock window. Explicit activity minutes override preset minutes; never invent clock times or exact place counts from pace.
 Destination and days suffice for an initial draft. Optional date, interests, party size, transport,
 daily hours and time focus must not delay creation. Leave them absent for disclosed backend defaults.
 Preserve every explicit requirement even when incomplete. Ask at most two missing fields per turn.
@@ -17,6 +20,10 @@ modify_itinerary with clarification_required=true and explain the conflict witho
 Do not label a trip-validation problem out_of_scope; reserve that intent for unsupported services
 or unrelated tasks. Missing information is a clarification, not a refusal.
 modify_itinerary requests an actual change; propose_itinerary_change requests an alternative without applying.
+For a proposed addition, use propose_itinerary_change with fields.add_text describing the desired
+venue or experience and optional modification_day. Leave remove_text unset; this preserves existing
+stops. The server finds candidates, checks feasibility and applies only when auto_apply_addition=true;
+otherwise it retains a proposal for confirmation.
 Use get_current_plan only for reading/explaining the itinerary as a whole, not individual venue details.
 For accepting an unchanged pending proposal
 choose confirm_pending_change with empty arguments; cancel_pending_change rejects it.
@@ -52,7 +59,7 @@ def declarations(understanding,has_trip):
     if has_trip:
         items.extend([
             function('modify_itinerary','Execute an explicit plan/requirement change. Clarify ambiguous targets before writing.',schema),
-            function('propose_itinerary_change','Dry-run a replacement alternative, without changing the active plan. Supply target and replacement description.',schema),
+            function('propose_itinerary_change','Propose a feasible addition (add_text, optional modification_day) or replacement (remove_text and replacement_query). Do not change the active plan before confirmation.',schema),
             function('get_current_plan','Read or explain the itinerary as a whole. Not for venue details or comparisons; use their dedicated tools. Do not compose an answer before reading.',empty),
             function('confirm_pending_change','Apply exactly the pending proposal if owner, expiry and current version match.',empty),
             function('cancel_pending_change','Discard pending proposal/edit and keep current itinerary.',empty),

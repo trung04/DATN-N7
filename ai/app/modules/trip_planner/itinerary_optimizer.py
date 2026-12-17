@@ -61,7 +61,8 @@ class PlanningEngine:
         return matrix,anchor
 
     def schedule(self,route,day_number,req,candidates,matrix,anchor):
-        return schedule_route(route,day_number,req,candidates,matrix,anchor)
+        from .visit_duration import fit_durations
+        return fit_durations(route,day_number,req,candidates,matrix,anchor,schedule_route)[0]
 
     def rebalance_mornings(self,req,candidates,matrix,anchor,routes,schedules):
         if not (req.fill_day and req.activity_budget_mode=='auto'):return routes,schedules

@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowUp, RotateCcw, Sparkles, X } from 'lucide-react'
+import { ArrowUp, Plus, RotateCcw, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { ChatActionValues, SuggestedChatAction } from '@/types/domain'
 import { ActionSuggestions } from './action-suggestions'
 import { TripAnswers } from './trip-answers'
+import { ItineraryRefinements } from './itinerary-refinements'
+import { displayChatMessage } from './chat-message-display'
+import { ChatResponse } from './chat-response'
+import { suggestionChipClass } from './suggestion-styles'
+import { CommandMenu } from './command-menu'
+import { matchingCommands, resolvePlannerCommand, type PlannerCommand } from './planner-commands'
 import type { AssistantMessage, TripAnswerEntry, TripAnswersHandle } from './types'
 
 interface Props {
+  city?: string
   title?: string
   subtitle?: string
   placeholder?: string
@@ -18,6 +25,7 @@ interface Props {
   emptyGuide?: ReactNode
   footerNote?: ReactNode
   showTripAnswers?: boolean
+  hasItinerary?: boolean
   actionDisabledReason?: string
   onAction?: (action: SuggestedChatAction, values: ChatActionValues) => Promise<void> | void
   onSend: (message: string) => Promise<void> | void
@@ -28,6 +36,7 @@ interface Props {
 }
 
 export function TravelAssistantChatPanel({
+  city,
   title = 'Trợ lý AI',
   subtitle,
   placeholder = 'Hỏi bất cứ điều gì về điểm đến, ẩm thực, trải nghiệm...',
@@ -39,6 +48,7 @@ export function TravelAssistantChatPanel({
   emptyGuide,
   footerNote,
   showTripAnswers = false,
+  hasItinerary = false,
   actionDisabledReason,
   onAction,
   onSend,
@@ -49,9 +59,14 @@ export function TravelAssistantChatPanel({
 }: Props) {
   const [draft, setDraft] = useState('')
   const [resetNotice, setResetNotice] = useState('')
+  const [otherQuestion, setOtherQuestion] = useState('')
+  const [otherIsAddition, setOtherIsAddition] = useState(false)
+  const [composerMenuOpen, setComposerMenuOpen] = useState(false)
+  const [commandError, setCommandError] = useState('')
   const [tripAnswerEntries, setTripAnswerEntries] = useState<TripAnswerEntry[]>([])
   const bottomRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const commandMenuRef = useRef<HTMLDivElement>(null)
   const tripAnswersRef = useRef<TripAnswersHandle>(null)
   const resetTimerRef = useRef<number | null>(null)
 
@@ -69,14 +84,38 @@ export function TravelAssistantChatPanel({
     }
   }, [])
 
-  const submit = async (text: string) => {
+  const submit = async (text: string, includeOtherContext = true) => {
+    const command = resolvePlannerCommand(text, hasItinerary)
+    if (command.kind === 'help') {
+      setDraft('/')
+      setCommandError('')
+      setComposerMenuOpen(true)
+      inputRef.current?.focus()
+      return
+    }
+    if (command.kind === 'error') {
+      setCommandError(command.message)
+      return
+    }
+    const content = command.kind === 'message' ? command.message : text
+    const useOtherContext = includeOtherContext && command.kind === 'plain'
     const selectedAnswers = tripAnswerEntries
-      .filter(entry => !entry.custom)
+      .filter(entry => !entry.custom || entry.key === 'other:pace')
       .map(entry => `${entry.label}: ${entry.value}`)
-    const combined = [selectedAnswers.join(', '), text.trim()].filter(Boolean).join('. ')
+    const typed = useOtherContext && otherQuestion && content.trim()
+      ? otherIsAddition
+        ? `Đề xuất thêm ${otherQuestion.includes('ăn uống') ? 'một quán ăn' : 'một điểm tham quan'} ${content.trim()} vào lịch trình hiện tại, áp dụng nếu phù hợp. Giữ các ràng buộc đã chốt và kiểm tra khung giờ trước khi đề xuất.`
+        : `Về lịch trình hiện tại — ${otherQuestion} Trả lời: ${content.trim()}`
+      : content.trim()
+    const combined = command.kind === 'message'
+      ? [content.trim(), ...(content.startsWith('/plan ') ? selectedAnswers : [])].filter(Boolean).join('. ')
+      : [selectedAnswers.join(', '), typed].filter(Boolean).join('. ')
     if (!combined || busy) return
+    setCommandError('')
+    setComposerMenuOpen(false)
     setDraft('')
     setResetNotice('')
+    setOtherQuestion('')
     tripAnswersRef.current?.clear()
     setTripAnswerEntries([])
     await onSend(combined)
@@ -88,6 +127,9 @@ export function TravelAssistantChatPanel({
   }
 
   const handleReset = () => {
+    setCommandError('')
+    setComposerMenuOpen(false)
+    setOtherQuestion('')
     setDraft('')
     tripAnswersRef.current?.clear()
     setTripAnswerEntries([])
@@ -102,8 +144,23 @@ export function TravelAssistantChatPanel({
     setDraft(current => (current.trim() ? `${current.trim()}, ${clean.toLowerCase()}` : clean))
   }
 
+  const chooseOther = (question = 'Bạn muốn làm gì tiếp với lịch trình?', addition = false) => {
+    setOtherQuestion(question)
+    setOtherIsAddition(addition)
+    inputRef.current?.focus()
+  }
+
+  const chooseCommand = (command: PlannerCommand) => {
+    const content = draft.trimStart().startsWith('/') ? draft.replace(/^\s*\/\S*\s*/, '') : draft.trim()
+    setDraft(`${command.name} ${content}`)
+    setOtherQuestion('')
+    setCommandError('')
+    setComposerMenuOpen(false)
+    inputRef.current?.focus()
+  }
+
   const hasContentToReset =
-    messages.length > 0 || Boolean(draft.trim()) || tripAnswerEntries.length > 0 || busy
+    hasItinerary || messages.length > 0 || Boolean(draft.trim()) || tripAnswerEntries.length > 0 || busy
   const lastAssistantId = [...messages].reverse().find(m => m.role === 'assistant')?.id
 
   return (
@@ -193,17 +250,17 @@ export function TravelAssistantChatPanel({
             )}
             {quickChips.length > 0 && (
               <div>
-                <p className="mb-2 text-xs font-medium text-slate-500">Gợi ý nhanh</p>
-                <div className="flex flex-wrap gap-1.5">
+                <p className="mb-3 text-base font-semibold text-[#003b1d]">Gợi ý nhanh</p>
+                <div className="flex flex-wrap gap-2">
                   {quickChips.map(chip => (
                     <button
                       key={chip}
                       type="button"
                       disabled={busy}
                       onClick={() => appendChip(chip)}
-                      className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-[#1E3A5F] hover:bg-[#EAF0F6] hover:text-[#1E3A5F] disabled:opacity-50"
+                      className={suggestionChipClass}
                     >
-                      + {chip}
+                      <Plus size={20} strokeWidth={1.3} className="shrink-0" />{chip.replace(/^Lập lịch (.+) (\d+) ngày$/, '$1 · $2 ngày')}
                     </button>
                   ))}
                 </div>
@@ -223,7 +280,7 @@ export function TravelAssistantChatPanel({
                 >
                   {item.role === 'user' ? (
                     <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-slate-100 px-3.5 py-2 text-sm leading-6 text-slate-900">
-                      {item.text}
+                      {displayChatMessage(item.text)}
                     </div>
                   ) : (
                     <div className="space-y-1.5">
@@ -235,7 +292,7 @@ export function TravelAssistantChatPanel({
                             : 'border border-slate-200/80 bg-[#F8FAFC] text-slate-800')
                         }
                       >
-                        <p className="whitespace-pre-wrap break-words">{item.text}</p>
+                        <ChatResponse text={item.text} />
                         {item.degraded && !item.error && (
                           <p className="mt-1.5 text-[11px] text-slate-500">
                             Phản hồi nhanh từ hệ thống gợi ý (AI diễn giải đang tạm bận).
@@ -246,14 +303,25 @@ export function TravelAssistantChatPanel({
                       {item.id === lastAssistantId &&
                         item.suggestedActions &&
                         item.suggestedActions.length > 0 &&
+                        !item.suggestedActions.every(action => ['Chi tiết địa điểm', 'So sánh địa điểm', 'Đổi giờ một ngày', 'Tối ưu lại lịch', 'Hoàn tác lần sửa cuối'].includes(action.label)) &&
                         onAction && (
                           <ActionSuggestions
                             actions={item.suggestedActions}
                             busy={busy}
                             disabledReason={actionDisabledReason}
                             onAction={onAction}
-                            onOther={() => inputRef.current?.focus()}
+                            onOther={question => chooseOther(question)}
                             onFreeText={onSend}
+                          />
+                        )}
+
+                      {item.id === lastAssistantId && hasItinerary && !item.error &&
+                        !item.suggestedActions?.some(action => action.label === 'Áp dụng phương án') && (
+                          <ItineraryRefinements
+                            city={city}
+                            disabled={busy || Boolean(actionDisabledReason)}
+                            onSuggest={message => { void submit(message, false) }}
+                            onOther={question => chooseOther(question, true)}
                           />
                         )}
 
@@ -292,7 +360,7 @@ export function TravelAssistantChatPanel({
 
       <form
         onSubmit={handleSubmit}
-        className="shrink-0 border-t border-slate-200 bg-white p-3"
+        className="shrink-0 bg-white px-3 pt-3 pb-2"
       >
         {tripAnswerEntries.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-1.5">
@@ -316,38 +384,61 @@ export function TravelAssistantChatPanel({
             ))}
           </div>
         )}
-        <div className="rounded-2xl border-2 border-[#1E3A5F]/75 bg-white p-2 shadow-xs focus-within:border-[#1E3A5F]">
+        <div className="relative rounded-[32px] border-2 border-[#008b2b] bg-white p-2.5 shadow-[0_2px_12px_rgba(0,0,0,0.16)]">
+          {otherQuestion && (
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-[#EAF0F6] px-2.5 py-2 text-xs text-[#1E3A5F]">
+              <span>Khác · {otherQuestion}</span>
+              <button type="button" aria-label="Bỏ câu hỏi khác" onClick={() => setOtherQuestion('')}><X size={14} /></button>
+            </div>
+          )}
           <textarea
             ref={inputRef}
-            rows={2}
+            rows={1}
             value={draft}
             maxLength={2000}
             disabled={busy}
-            onChange={event => setDraft(event.target.value)}
+            onChange={event => {
+              setDraft(event.target.value)
+              setCommandError('')
+              setComposerMenuOpen(/^\/\S*$/.test(event.target.value.trimStart()))
+            }}
             onKeyDown={event => {
+              if (event.key === 'Escape') { setComposerMenuOpen(false); return }
+              if (event.key === 'ArrowDown' && composerMenuOpen) {
+                event.preventDefault()
+                commandMenuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
+                return
+              }
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault()
                 void submit(draft)
               }
             }}
-            placeholder={placeholder}
+            placeholder={otherQuestion ? 'Nhập điều bạn muốn bổ sung hoặc chỉnh sửa trong lịch...' : placeholder}
             aria-label="Nhập câu hỏi cho trợ lý AI"
-            className="!mt-0 !min-h-[42px] !w-full resize-none !border-0 !bg-transparent !p-1 text-sm leading-5 text-slate-900 placeholder:text-slate-400 focus:!outline-none focus:!ring-0"
+            className="!mt-0 !min-h-[28px] !w-full resize-none !border-0 !bg-transparent !px-1 !py-0.5 !text-[18px] leading-6 text-[#183a26] placeholder:text-[#949b96] focus:!outline-none focus:!ring-0"
           />
-          <div className="mt-1 flex items-center justify-between gap-2">
-            <span className="text-[11px] text-slate-500">
-              Enter để gửi · Shift+Enter xuống dòng
-            </span>
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <button type="button" disabled={busy} aria-label="Thêm yêu cầu" aria-haspopup="menu" aria-expanded={composerMenuOpen}
+              onClick={() => setComposerMenuOpen(current => !current)}
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#003b1d] text-white disabled:opacity-50">
+              <Plus size={27} strokeWidth={1.5} />
+            </button>
+            {composerMenuOpen && (
+              <CommandMenu commands={matchingCommands(draft)} hasPlan={hasItinerary} menuRef={commandMenuRef}
+                onChoose={chooseCommand} onClose={() => { setComposerMenuOpen(false); inputRef.current?.focus() }} />
+            )}
             <button
               type="submit"
               disabled={busy || (!draft.trim() && !tripAnswerEntries.some(e => !e.custom))}
               aria-label="Gửi tin nhắn"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1E3A5F] text-white transition hover:bg-[#294E7B] disabled:cursor-not-allowed disabled:bg-slate-300"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#003b1d] text-white transition hover:bg-[#07542c] disabled:cursor-not-allowed disabled:bg-[#bdbdbd] disabled:text-[#858585]"
             >
-              <ArrowUp size={16} />
+              <ArrowUp size={27} strokeWidth={1.6} />
             </button>
           </div>
         </div>
+        {commandError && <p role="alert" className="mt-2 px-2 text-xs leading-5 text-red-700">{commandError}</p>}
         {footerNote && <div className="mt-2">{footerNote}</div>}
       </form>
     </aside>

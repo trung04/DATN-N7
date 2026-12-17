@@ -77,6 +77,18 @@ def execute(rec, user_id, name, args):
         mode = {'propose_itinerary_change':'propose', 'confirm_pending_change':'confirm',
                 'cancel_pending_change':'cancel'}[name]
         result = handle(rec, body, conversation, fields, mode == 'propose', mode)
+        pending=conversation.get('edit_proposal') or {}
+        if (name=='propose_itinerary_change' and fields.get('auto_apply_addition') is True
+                and result and result.get('status')=='proposal_ready'
+                and pending.get('kind') in ('addition','experience_rebuild')):
+            # Reuse the owner/version/expiry/validator gate; apply only the exact
+            # server-computed addition authorized by this request.
+            result=handle(rec,body,conversation,{},False,'confirm')
+            if result and result.get('status')=='preview_updated':
+                if pending.get('kind')=='experience_rebuild':
+                    result['message']='Mình đã cập nhật lịch theo trải nghiệm bạn bổ sung, giữ các ràng buộc đã chốt.'
+                else:
+                    result['message']=f"Mình đã thêm {pending['new_name']} vào ngày {pending['day']} và phân bổ lại thời gian trong khung giờ hợp lệ; các ngày khác giữ nguyên."
         if result is None:
             result = {'status':'needs_clarification',
                       'message':'Bạn nêu rõ điểm muốn thay và phương án thay thế nhé; lịch chưa thay đổi.'}

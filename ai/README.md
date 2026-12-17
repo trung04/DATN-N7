@@ -1,5 +1,7 @@
 > Native Gemini tool proposals: [NATIVE_TOOL_CALLING.md](NATIVE_TOOL_CALLING.md). Enable GEMINI_TOOL_CALLING=true.
 
+> Slash commands, validated tool routing and grounded Search/Recommendation responses: [CHAT_COMMANDS.md](CHAT_COMMANDS.md).
+
 > Qdrant Cloud configuration and migration prerequisites: [QDRANT_CLOUD.md](QDRANT_CLOUD.md).
 
 > Cloud Top-N retrieval (standalone PostgreSQL + Qdrant vector storage): [QDRANT_TOPN.md](QDRANT_TOPN.md). Dense search runs in Qdrant; Recommendation/MMR fetch vectors only for candidate/history IDs. Live latency remeasurement is pending the AI database host coming online.

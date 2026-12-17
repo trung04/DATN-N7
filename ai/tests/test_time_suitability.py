@@ -52,7 +52,7 @@ class TimeSuitabilityTests(unittest.TestCase):
     def test_long_day_can_schedule_real_evening_candidates(self):
         cs=[self.candidate(str(i),'Điểm '+str(i),60) for i in range(12)]
         cs.append(self.candidate('market','Chợ đêm',60))
-        engine=PlanningEngine(None);engine.candidates=lambda req:copy.deepcopy(cs)
+        engine=PlanningEngine(None,routing=object());engine.candidates=lambda req:copy.deepcopy(cs)
         engine.prepare=lambda *args:(self.matrix(len(cs)),None)
         auto=engine.build(self.req(activity_budget_mode='auto'))
         limited=engine.build(self.req(max_daily_activity_minutes=480))
@@ -70,7 +70,7 @@ class TimeSuitabilityTests(unittest.TestCase):
         cs += [self.candidate('day'+str(i),'Điểm văn hóa '+str(i),tags=['văn hóa']) for i in range(15)]
         cs += [self.candidate('night'+str(i),'Chợ đêm '+str(i)) for i in range(3)]
         prepare_durations(req,cs)
-        engine=PlanningEngine(None);engine.candidates=lambda req:copy.deepcopy(cs)
+        engine=PlanningEngine(None,routing=object());engine.candidates=lambda req:copy.deepcopy(cs)
         engine.prepare=lambda *args:(self.matrix(len(cs)),None)
         plan=engine.build(req)
         for day in plan['days']:
@@ -98,7 +98,7 @@ class TimeSuitabilityTests(unittest.TestCase):
             update={'daily_window':self.req().daily_window.model_copy(update={'start':'17:00'})})
         cs=[self.candidate('food','Nhà hàng',60,place_type='Restaurant'),self.candidate('night','Chợ đêm',50)]
         cs[1]['score']=.9;prepare_durations(req,cs)
-        engine=PlanningEngine(None);engine.candidates=lambda req:copy.deepcopy(cs)
+        engine=PlanningEngine(None,routing=object());engine.candidates=lambda req:copy.deepcopy(cs)
         engine.prepare=lambda *args:(self.matrix(2),None)
         day=engine.build(req)['days'][0]
         self.assertEqual(day['activities'][0]['place_id'],'food')
@@ -114,7 +114,7 @@ class TimeSuitabilityTests(unittest.TestCase):
         req=self.req(activity_budget_mode='auto').model_copy(update={'days':2})
         cs=[self.candidate(str(i),'Điểm '+str(i),tags=['văn hóa']) for i in range(2)]
         cs += [self.candidate('food'+str(i),'Nhà hàng '+str(i),60,place_type='Restaurant') for i in range(2)]
-        routes=[[0,1,2],[3]];matrix=self.matrix(4);engine=PlanningEngine(None)
+        routes=[[0,1,2],[3]];matrix=self.matrix(4);engine=PlanningEngine(None,routing=object())
         schedules=[schedule_route(route,day+1,req,cs,matrix,None) for day,route in enumerate(routes)]
         self.assertEqual(schedules[1]['activities'][0]['start_time'][11:16],'11:30')
         routes,schedules=engine.rebalance_mornings(req,cs,matrix,None,routes,schedules)

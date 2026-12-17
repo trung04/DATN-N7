@@ -13,6 +13,123 @@ from tests import test_recommendation as fixtures
 
 
 class ItineraryEditAcceptance(unittest.TestCase):
+    def test_addition_can_apply_in_one_turn_without_pending_confirmation(self):
+        self.plan();before=self.snapshot()
+        with patch('app.tools.tool_registry.recommend',return_value={'recommendations':[{'place_id':'9'}]}):
+            data=self.native_turn('propose_itinerary_change',{'fields':{'add_text':'tâm linh','addition_kind':'experience','preserve_existing_places':True,'auto_apply_addition':True}})
+        self.assertEqual(data['status'],'preview_updated',data)
+        self.assertEqual(self.snapshot()['version'],before['version']+1)
+        self.assertIn('9',{a['place_id'] for d in data['trip']['days'] for a in d['activities']})
+        self.assertNotIn('edit_proposal',self.state())
+        self.assertNotIn('xác nhận',data['message'])
+
+    def test_ui_addition_applies_without_llm_or_confirmation(self):
+        self.plan();before=self.snapshot()
+        message='Đề xuất thêm một điểm tham quan về tâm linh vào lịch trình hiện tại, áp dụng nếu phù hợp. Giữ các ràng buộc đã chốt và kiểm tra khung giờ trước khi đề xuất.'
+        with patch('app.llm.client.GeminiClient.generate',side_effect=AssertionError('No LLM')) as llm, \
+             patch('app.llm.client.GeminiClient.propose_tool',side_effect=AssertionError('No LLM')) as proposal, \
+             patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=self.matrix), \
+             patch('app.tools.tool_registry.recommend',return_value={'recommendations':[{'place_id':'9'}]}):
+            response=self.client.post('/api/v1/chat',json={'user_id':'u','message':message,'use_llm':True,'preview_only':True,
+                'conversation_id':self.conv['conversation_id'],'draft_id':self.old['draft_id'],'expected_version':self.old['version']})
+        data=response.json();self.assertEqual(data['status'],'preview_updated',data)
+        self.assertEqual(self.snapshot()['version'],before['version']+1)
+        self.assertNotIn('edit_proposal',self.state())
+        llm.assert_not_called();proposal.assert_not_called()
+
+    def test_experience_with_confirmed_hours_rebuilds_only_after_confirmation(self):
+        self.plan();before=self.snapshot()
+        with patch('app.tools.tool_registry.recommend',return_value={'recommendations':[{'place_id':'9'}]}):
+            data=self.native_turn('propose_itinerary_change',{'fields':{'add_text':'tâm linh','addition_kind':'experience'}})
+        self.assertEqual(data['status'],'proposal_ready',data)
+        self.assertEqual(self.snapshot(),before)
+        pending=self.state()['edit_proposal']
+        self.assertEqual(pending['kind'],'experience_rebuild')
+        self.assertEqual(pending['request']['daily_window'],before['request']['daily_window'])
+        self.assertEqual(pending['request']['days'],3)
+        self.assertIn('văn hóa',pending['request']['preferences'])
+        self.assertIn('tâm linh',pending['request']['preferences'])
+        self.assertIn('9',{a['place_id'] for d in pending['result']['days'] for a in d['activities']})
+        data=self.native_turn('confirm_pending_change')
+        self.assertEqual(data['status'],'preview_updated',data)
+        self.assertEqual(self.snapshot()['version'],before['version']+1)
+        self.assertEqual(self.snapshot()['result']['days'],pending['result']['days'])
+
+    def test_provisional_hours_preserve_stops_and_do_not_rebuild(self):
+        self.plan();before=self.snapshot()
+        memory=ConversationStore(self.app.state.recommendation.store)
+        conv=self.state();conv['planning_assumptions']={'daily_window':before['request']['daily_window']}
+        memory.save('u',conv)
+        with patch('app.tools.tool_registry.recommend',return_value={'recommendations':[{'place_id':'9'}]}), \
+             patch('app.modules.trip_planner.itinerary_optimizer.PlanningEngine.build',side_effect=AssertionError('Do not rebuild provisional schedule')):
+            data=self.native_turn('propose_itinerary_change',{'fields':{'add_text':'tâm linh','addition_kind':'experience'}})
+        self.assertEqual(data['status'],'proposal_ready',data)
+        pending=self.state()['edit_proposal']
+        self.assertEqual(pending['kind'],'addition')
+        before_ids={a['place_id'] for d in before['result']['days'] for a in d['activities']}
+        after_ids={a['place_id'] for d in pending['result']['days'] for a in d['activities']}
+        self.assertEqual(after_ids,before_ids|{'9'})
+        self.assertEqual(self.snapshot(),before)
+
+    def test_explicit_keep_all_overrides_experience_rebuild(self):
+        self.plan();before=self.snapshot()
+        with patch('app.tools.tool_registry.recommend',return_value={'recommendations':[{'place_id':'9'}]}), \
+             patch('app.modules.trip_planner.itinerary_optimizer.PlanningEngine.build',side_effect=AssertionError('Must preserve stops')):
+            data=self.native_turn('propose_itinerary_change',{'fields':{'add_text':'tâm linh','addition_kind':'experience','preserve_existing_places':True}})
+        self.assertEqual(data['status'],'proposal_ready',data)
+        self.assertEqual(self.state()['edit_proposal']['kind'],'addition')
+        self.assertEqual(self.snapshot(),before)
+
+    def test_new_trip_control_hands_off_to_creation_without_editing_old_plan(self):
+        self.plan();before=self.snapshot()
+        def create(workflow,body,**kwargs):
+            preview=ToolRegistry(workflow.rec,body.user_id).execute('create_itinerary',{'request':self.old['request']})
+            return {'conversation_id':body.conversation_id,'status':'preview_created','message':'Created','trip':preview['result']}
+        with patch('app.workflows.draft_planning_workflow.DraftPlanningWorkflow.chat',autospec=True,side_effect=create), \
+             patch.dict(os.environ,{'GEMINI_TOOL_CALLING':'true'}), \
+             patch('app.llm.client.GeminiClient.propose_tool',return_value={'name':'continue_conversation','args':{'intent':'new_trip'}}):
+            data=self.turn('Bắt đầu chuyến đi mới Đà Nẵng 2 ngày')
+        self.assertEqual(data['status'],'preview_created',data)
+        self.assertEqual(self.snapshot(),before)
+
+    def test_first_turn_conflict_preserves_a_valid_conversation_identifier(self):
+        from app.core.exceptions import Conflict
+        from app.workflows.chat_workflow import ChatWorkflow
+        with patch.object(ChatWorkflow,'_run',side_effect=Conflict('fixture conflict')):
+            response=self.client.post('/api/v1/chat',json={'user_id':'u','message':'Lập lịch Đà Nẵng 2 ngày','use_llm':False,'preview_only':True})
+        data=response.json()
+        self.assertEqual(data['status'],'needs_clarification')
+        self.assertTrue(data['conversation_id'])
+        ConversationStore(self.app.state.recommendation.store).get(data['conversation_id'],'u')
+
+    def test_ui_refinement_proposes_without_any_gemini_call(self):
+        self.plan();before=self.snapshot()
+        message='Đề xuất thêm một điểm tham quan về chùa, tâm linh vào lịch trình hiện tại, chưa áp dụng. Giữ các địa điểm đang có và kiểm tra khung giờ trước khi đề xuất.'
+        with patch('app.llm.client.GeminiClient.generate',side_effect=AssertionError('No LLM for explicit refinement')) as generate, \
+             patch('app.llm.client.GeminiClient.propose_tool',side_effect=AssertionError('No LLM for explicit refinement')) as propose, \
+             patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=self.matrix), \
+             patch('app.tools.tool_registry.recommend',return_value={'recommendations':[{'place_id':'9'}]}):
+            response=self.client.post('/api/v1/chat',json={'user_id':'u','message':message,'use_llm':True,'preview_only':True,
+                'conversation_id':self.conv['conversation_id'],'draft_id':self.old['draft_id'],'expected_version':self.old['version']})
+        self.assertEqual(response.status_code,200)
+        data=response.json();self.assertEqual(data['status'],'proposal_ready',data.get('message'))
+        self.assertEqual(self.snapshot(),before)
+        generate.assert_not_called();propose.assert_not_called()
+
+    def test_addition_proposal_preserves_plan_until_confirmed(self):
+        self.plan()
+        before=self.snapshot()
+        with patch('app.tools.tool_registry.recommend',return_value={'recommendations':[{'place_id':'9'}]}):
+            data=self.native_turn('propose_itinerary_change',{'fields':{'add_text':'điểm tham quan Chùa Nam Hải','modification_day':1}})
+        self.assertEqual(data['status'],'proposal_ready',data)
+        self.assertEqual(self.snapshot(),before)
+        self.assertEqual(self.state()['edit_proposal']['kind'],'addition')
+        data=self.native_turn('confirm_pending_change')
+        self.unchanged_except(data,1)
+        self.assertIn('9',{a['place_id'] for a in data['trip']['days'][0]['activities']})
+        self.assertTrue({a['place_id'] for a in before['result']['days'][0]['activities']} <=
+                        {a['place_id'] for a in data['trip']['days'][0]['activities']})
+
     setUp=fixtures.APITests.setUp
     tearDown=fixtures.APITests.tearDown
     seed=fixtures.APITests.seed
@@ -96,7 +213,7 @@ class ItineraryEditAcceptance(unittest.TestCase):
         decision=Understanding(intent=intent,fields=fields or {},answer=kwargs.pop('answer',''),**kwargs.pop('understanding',{}))
         self.calls=[];original=ToolRegistry.execute
         def execute(reg,name,args):self.calls.append(name);return original(reg,name,args)
-        def generate(client,system,payload,schema):
+        def generate(client,system,payload,schema,**kwargs):
             if schema is Understanding:return decision
             if schema is GroundedResponse:return GroundedResponse(answer='Bạn xem bản lịch đã kiểm tra bên cạnh nhé.')
             raise AssertionError('Unexpected schema')

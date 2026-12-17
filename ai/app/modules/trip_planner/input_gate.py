@@ -79,6 +79,9 @@ def check_inputs(message,draft,conversation):
     missing=[k for k in labels if not draft.get(k)]
     conversation['pending_fields']=missing
     if missing:return 'Bạn cho mình biết thêm '+ ' và '.join(labels[k] for k in missing[:2])+' nhé?'
+    if draft.get('travel_pace')=='custom' and not draft.get('max_daily_activity_minutes'):
+        conversation['pending_fields']=['max_daily_activity_minutes']
+        return 'Bạn muốn dành tối đa bao nhiêu giờ hoạt động mỗi ngày? Ví dụ: 5 giờ hoạt động/ngày.'
     apply_preview_defaults(draft, conversation)
     if str(draft['start_date'])<datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date().isoformat():
         conversation['pending_fields']=['start_date']
@@ -93,6 +96,10 @@ def check_inputs(message,draft,conversation):
     draft.setdefault('fill_day','stops_per_day' not in draft)
     draft.setdefault('breaks',[{'start':'12:00','end':'13:00'}])
     draft.setdefault('meal_break_is_rest',False)
+    if 'max_daily_activity_minutes' not in draft and 'activity_budget_mode' not in draft:
+        draft.setdefault('travel_pace','balanced')
+        from .travel_pace import apply_pace
+        apply_pace(draft)
     draft.setdefault('activity_budget_mode','explicit' if 'max_daily_activity_minutes' in draft else 'auto')
     if draft['activity_budget_mode']=='auto':
         start,end=minutes(draft['daily_window']['start']),minutes(draft['daily_window']['end'])

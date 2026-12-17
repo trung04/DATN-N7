@@ -1,24 +1,23 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
 import { Check, Plus } from 'lucide-react'
 import type { TripAnswerEntry, TripAnswersHandle } from './types'
+import { experienceOptions } from './experience-options'
+import { suggestionChipClass } from './suggestion-styles'
 
 const groups = [
   { key: 'city', question: 'Bạn muốn đi đâu?', label: 'Điểm đến', options: ['Đà Nẵng', 'Hội An', 'Huế'] },
   { key: 'days', question: 'Bạn muốn đi trong mấy ngày?', label: 'Số ngày đi', options: ['1 ngày', '2 ngày', '3 ngày'] },
-  { key: 'party', question: 'Chuyến đi có bao nhiêu người?', label: 'Số người', options: ['1 người', '2 người', '4 người'] },
-  { key: 'window', question: 'Mỗi ngày bạn đi chơi từ mấy giờ?', label: 'Khung giờ', options: ['08:00–18:00', '08:00–22:00', '09:00–20:00'] },
   {
     key: 'interests',
     question: 'Bạn thích những trải nghiệm nào?',
     label: 'Sở thích',
-    options: ['Biển', 'Ẩm thực, hải sản', 'Chùa, tâm linh', 'Di tích, văn hóa', 'Ngắm cảnh, hoàng hôn', 'Yên tĩnh, nghỉ ngơi'],
+    options: experienceOptions(),
     multi: true,
   },
-  { key: 'focus', question: 'Bạn muốn phân bổ thời gian thế nào?', label: 'Phân bổ thời gian', options: ['Tự phân bổ thời gian'] },
+  { key: 'pace', question: 'Bạn muốn chuyến đi có nhịp độ như thế nào?', label: 'Nhịp độ du lịch', options: ['Thư thả', 'Cân bằng', 'Khám phá tối đa'] },
 ]
 
-const chip =
-  'inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-left text-xs font-medium leading-5 text-[#1E3A5F] transition hover:border-[#1E3A5F] hover:bg-[#EAF0F6] aria-pressed:border-[#1E3A5F] aria-pressed:bg-[#EAF0F6] disabled:opacity-50'
+const chip = suggestionChipClass
 
 export const TripAnswers = forwardRef<
   TripAnswersHandle,
@@ -26,6 +25,7 @@ export const TripAnswers = forwardRef<
 >(function TripAnswers({ busy, onChange, onOther }, ref) {
   const [answers, setAnswers] = useState<Record<string, string[]>>({})
   const [other, setOther] = useState<Record<string, boolean>>({})
+  const [showAllExperiences, setShowAllExperiences] = useState(false)
 
   const choose = (key: string, value: string, multi = false) =>
     setAnswers(current => ({
@@ -45,7 +45,7 @@ export const TripAnswers = forwardRef<
       .map(key => ({
         key: `other:${key}`,
         label: groups.find(group => group.key === key)!.label,
-        value: 'Khác',
+        value: key === 'pace' ? 'Tùy chỉnh' : 'Khác',
         custom: true,
       })),
     ...groups.flatMap(group => {
@@ -63,6 +63,7 @@ export const TripAnswers = forwardRef<
     clear: () => {
       setAnswers({})
       setOther({})
+      setShowAllExperiences(false)
     },
     remove: key => {
       if (key.startsWith('other:')) {
@@ -74,18 +75,12 @@ export const TripAnswers = forwardRef<
   }))
 
   return (
-    <div aria-label="Câu hỏi cho chuyến đi" className="space-y-4 rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-3">
-      <div>
-        <h3 className="text-sm font-semibold text-[#1E3A5F]">Cùng chuẩn bị chuyến đi của bạn</h3>
-        <p className="mt-1 text-xs leading-5 text-slate-500">
-          Chọn nhanh các mục bạn đã biết rồi gửi một lần, hoặc nhập trực tiếp bên dưới.
-        </p>
-      </div>
+    <div aria-label="Câu hỏi cho chuyến đi" className="space-y-5 bg-white py-1">
       {groups.map(group => (
-        <section key={group.key} className="space-y-2">
-          <h4 className="text-xs font-semibold text-slate-700">{group.question}</h4>
-          <div className="flex flex-wrap gap-1.5">
-            {group.options.map(option => {
+        <section key={group.key} className="space-y-3">
+          <h4 className="text-base font-semibold leading-6 text-[#003b1d]">{group.question}</h4>
+          <div className="flex flex-wrap gap-x-2.5 gap-y-2">
+            {(group.key === 'interests' ? experienceOptions(answers.city?.[0]).filter((option, index) => showAllExperiences || index < 5 || answers.interests?.includes(option)) : group.options).map(option => {
               const pressed = answers[group.key]?.includes(option) ?? false
               return (
                 <button
@@ -99,7 +94,7 @@ export const TripAnswers = forwardRef<
                     if (!group.multi) setOther(current => ({ ...current, [group.key]: false }))
                   }}
                 >
-                  {pressed ? <Check size={13} className="shrink-0" /> : <Plus size={13} className="shrink-0" />}
+                  {pressed ? <Check size={22} strokeWidth={1.5} className="shrink-0" /> : <Plus size={24} strokeWidth={1.3} className="shrink-0" />}
                   {option}
                 </button>
               )
@@ -117,11 +112,23 @@ export const TripAnswers = forwardRef<
                 }
               }}
             >
-              {other[group.key] ? <Check size={13} /> : <Plus size={13} />}
-              Khác
+              {other[group.key] ? <Check size={22} strokeWidth={1.5} /> : <Plus size={24} strokeWidth={1.3} />}
+              {group.key === 'pace' ? 'Tùy chỉnh' : 'Khác'}
               <span className="sr-only">: {group.question}</span>
             </button>
           </div>
+          {group.key === 'pace' && (
+            <p className="text-xs leading-5 text-slate-500">
+              Thư thả: 3–4 giờ · Cân bằng: 5–6 giờ · Khám phá tối đa: 7–8 giờ hoạt động/ngày, gồm di chuyển. Tùy chỉnh: nhập số giờ bạn muốn vào ô chat.
+            </p>
+          )}
+          {group.key === 'interests' && (
+            <button type="button" disabled={busy} aria-expanded={showAllExperiences}
+              className="text-xs font-medium text-[#1E3A5F] underline underline-offset-2"
+              onClick={() => setShowAllExperiences(current => !current)}>
+              {showAllExperiences ? 'Thu gọn' : 'Xem thêm trải nghiệm'}
+            </button>
+          )}
         </section>
       ))}
     </div>
