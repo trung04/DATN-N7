@@ -545,7 +545,12 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
       return null
     }
     if (!trip.city.trim() || stops.length === 0) {
-      showToast('Hãy chat với Trợ lý AI để tạo lịch trình hoặc chọn điểm đến trước khi lưu.', 'error')
+      showToast(
+        trip.source === 'manual'
+          ? 'Hãy chọn điểm đến và thêm ít nhất một điểm dừng trước khi lưu.'
+          : 'Hãy chat với Trợ lý AI để tạo lịch trình hoặc chọn điểm đến trước khi lưu.',
+        'error',
+      )
       return null
     }
     setSavingPlan(true)
@@ -774,7 +779,10 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
 
   if (embeddedChat) return <div className="flex h-full min-h-[540px] flex-col lg:min-h-0">{assistantChat}</div>
 
-  const desktopGridClass = chatOpen
+  const isManualTrip = !embeddedChat && trip.source === 'manual'
+  const showChatPane = !isManualTrip && chatOpen
+  const effectiveMobileTab = isManualTrip && mobileTab === 'chat' ? 'tray' : mobileTab
+  const desktopGridClass = showChatPane
     ? 'lg:grid-cols-[56px_clamp(340px,28vw,410px)_minmax(0,0.95fr)_minmax(390px,1fr)]'
     : 'lg:grid-cols-[56px_minmax(0,0.95fr)_minmax(400px,1fr)]'
 
@@ -793,33 +801,39 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
       {/* Thanh chuyển tab cho màn hình nhỏ */}
       <WorkspaceMobileTabs
         tabs={[
-          { key: 'chat', label: 'Trợ lý AI', Icon: MessageSquareText },
+          ...(!isManualTrip ? [{ key: 'chat' as const, label: 'Trợ lý AI', Icon: MessageSquareText }] : []),
           { key: 'map', label: 'Bản đồ', Icon: MapIcon },
           { key: 'tray', label: `Lịch trình (${stops.length})`, Icon: List },
         ]}
-        activeTab={mobileTab}
+        activeTab={effectiveMobileTab}
         onChange={setMobileTab}
       />
 
       <WorkspaceGrid desktopGridClass={desktopGridClass}>
         {/* Thanh điều hướng dọc tối giản bên trái màn hình + nút bật/tắt Trợ lý AI */}
-        <WorkspaceNavRail chatOpen={chatOpen} onToggleChat={() => setChatOpen(!chatOpen)} />
+        <WorkspaceNavRail
+          chatOpen={chatOpen}
+          onToggleChat={() => setChatOpen(!chatOpen)}
+          showAiToggle={!isManualTrip}
+        />
 
-        {/* Cột trái: Chatbot chỉnh sửa bản nháp (bật/tắt qua thanh điều hướng bên trái) */}
-        <div
-          className={workspacePaneClass({
-            mobileActive: mobileTab === 'chat',
-            desktopOpen: chatOpen,
-          })}
-        >
-          {assistantChat}
-        </div>
+        {/* Cột trái: Chatbot chỉnh sửa bản nháp (ẩn ở luồng lập lịch trình thủ công) */}
+        {!isManualTrip && (
+          <div
+            className={workspacePaneClass({
+              mobileActive: effectiveMobileTab === 'chat',
+              desktopOpen: chatOpen,
+            })}
+          >
+            {assistantChat}
+          </div>
+        )}
 
         {/* Cột giữa: Bản đồ tương tác */}
         <section
           aria-label="Bản đồ lịch trình"
           className={workspacePaneClass({
-            mobileActive: mobileTab === 'map',
+            mobileActive: effectiveMobileTab === 'map',
             className:
               'relative min-h-[560px] min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm lg:h-full lg:min-h-0',
           })}
@@ -848,7 +862,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
         </section>
 
         {/* Cột phải: Lịch trình và các điểm dừng */}
-        <div className={workspacePaneClass({ mobileActive: mobileTab === 'tray', display: 'flex', className: '@container min-h-0 flex-col overflow-hidden rounded-2xl bg-white' })}>
+        <div className={workspacePaneClass({ mobileActive: effectiveMobileTab === 'tray', display: 'flex', className: '@container min-h-0 flex-col overflow-hidden rounded-2xl bg-white' })}>
           {!discoveryVisible && activeDiscovery && <header className="flex shrink-0 items-center gap-2 bg-white px-3 py-3 sm:px-4" aria-label="Chuyển trang lịch trình và kết quả">
             <Button variant="ghost" size="icon" aria-label="Trang trước" disabled><ChevronLeft size={18} /></Button>
             <span className="shrink-0 text-sm font-semibold">1 / {discovery.turns.length + 1}</span>

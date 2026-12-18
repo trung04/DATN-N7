@@ -448,7 +448,11 @@ export function ItineraryTray({
                 ) : (
                   <EmptyState
                     title="Chưa có điểm dừng"
-                    description="Chọn địa điểm trên bản đồ, nhấp đúp lên bản đồ để ghim điểm tùy chỉnh hoặc nhờ Trợ lý AI tạo lịch."
+                    description={
+                      trip.source === 'manual'
+                        ? 'Chọn địa điểm trên bản đồ, nhấp đúp lên bản đồ để ghim điểm tùy chỉnh hoặc bấm nút Thêm điểm dừng bên dưới.'
+                        : 'Chọn địa điểm trên bản đồ, nhấp đúp lên bản đồ để ghim điểm tùy chỉnh hoặc nhờ Trợ lý AI tạo lịch.'
+                    }
                   />
                 )}
               </div>

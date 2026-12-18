@@ -69,7 +69,7 @@ export function TripFormPage() {
         description={
           id
             ? 'Cập nhật tên, điểm đến, thời gian và ngân sách cho chuyến đi.'
-            : 'Điền thông tin cơ bản rồi chuyển sang bản nháp để thêm điểm dừng trên bản đồ hoặc nhờ trợ lý AI gợi ý. Chuyến đi chỉ được lưu khi bạn bấm Lưu.'
+            : 'Điền thông tin cơ bản rồi chuyển sang bản nháp để tìm và thêm điểm dừng trên bản đồ. Chuyến đi chỉ được lưu khi bạn bấm Lưu.'
         }
       />
       <Card className="max-w-2xl p-6">
