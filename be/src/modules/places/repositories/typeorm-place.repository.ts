@@ -124,10 +124,23 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
       query.andWhere('place.id IN (:...ids)', { ids: options.ids });
     }
     if (options.search) {
-      query.andWhere(
-        `("place"."search_document" @@ websearch_to_tsquery('simple', :search) OR "place"."search_document" @@ websearch_to_tsquery('simple', public.immutable_unaccent_vi(:search)))`,
-        { search: options.search },
-      );
+      const trimmedSearch = options.search.trim();
+      if (trimmedSearch) {
+        const searchPattern = `%${trimmedSearch.replace(/[\\%_]/g, '\\$&')}%`;
+        const useTrigramFuzzy = trimmedSearch.length >= 3;
+        const fuzzyClause = useTrigramFuzzy
+          ? ` OR lower(public.immutable_unaccent_vi(:search)) <% lower(public.immutable_unaccent_vi("place"."name"))`
+          : '';
+        query.andWhere(
+          `("place"."search_document" @@ websearch_to_tsquery('simple', :search)` +
+            ` OR "place"."search_document" @@ websearch_to_tsquery('simple', public.immutable_unaccent_vi(:search))` +
+            ` OR lower(public.immutable_unaccent_vi("place"."name")) LIKE lower(public.immutable_unaccent_vi(:searchPattern)) ESCAPE '\\'` +
+            ` OR lower(public.immutable_unaccent_vi(coalesce("place"."city", ''))) LIKE lower(public.immutable_unaccent_vi(:searchPattern)) ESCAPE '\\'` +
+            ` OR lower(public.immutable_unaccent_vi(coalesce("place"."address", ''))) LIKE lower(public.immutable_unaccent_vi(:searchPattern)) ESCAPE '\\'` +
+            `${fuzzyClause})`,
+          { search: trimmedSearch, searchPattern },
+        );
+      }
     }
     if (options.city) {
       query.andWhere('place.city = :city', { city: options.city });
