@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router'
-import { BarChart3, BedDouble, Bell, CalendarDays, Compass, CreditCard, Heart, Hotel, LayoutDashboard, LogOut, Map, MapPin, Menu, MessageSquareText, ReceiptText, ScrollText, Settings, ShieldCheck, Tags, UserRound, UsersRound, X } from 'lucide-react'
+import { BarChart3, BedDouble, CalendarDays, Compass, CreditCard, Heart, Hotel, LayoutDashboard, LogOut, Map, MapPin, Menu, MessageSquareText, ReceiptText, ScrollText, Settings, ShieldCheck, Tags, UserRound, UsersRound, X } from 'lucide-react'
 import { Brand } from '@/components/shared/brand'
 import { Button } from '@/components/ui/button'
+import { NotificationBell } from '@/features/notifications/notification-bell'
 import { useSession } from '@/stores/session'
-import { api } from '@/services/api/client'
 import { isMock, repo } from '@/services'
-import { queryKeys } from '@/services/query-keys'
 import { errorMessage } from '@/lib/utils'
 import { heroImage } from '@/lib/travel-images'
 
@@ -45,21 +43,6 @@ const adminNav = [
   { to: '/admin/places', label: 'Điểm đến', icon: MapPin },
   ...(!isMock ? [{ to: '/admin/settings', label: 'Cấu hình', icon: Settings }] : []),
 ]
-function NotificationBell() {
-  const user = useSession(s => s.user)
-  const query = useQuery({
-    queryKey: queryKeys.notifications(user?.id),
-    queryFn: () => api.notifications(1, 1),
-    enabled: user?.role === 'tourist' && !isMock,
-    refetchInterval: 30_000,
-  })
-  if (user?.role !== 'tourist' || isMock) return null
-  const unreadCount = query.data?.meta.unreadCount ?? 0
-  return <Link to="/notifications" aria-label={unreadCount ? `Thông báo, ${unreadCount} chưa đọc` : 'Thông báo'} className="relative flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#1E3A5F]">
-    <Bell size={19} />
-    {unreadCount > 0 && <span className="absolute -right-1 -top-1 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white">{unreadCount > 99 ? '99+' : unreadCount}</span>}
-  </Link>
-}
 
 export function TouristLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
