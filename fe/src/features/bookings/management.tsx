@@ -31,7 +31,11 @@ const extraFilters = ['paymentStatus', 'refundStatus', 'settlementStatus', 'crea
 export function BookingManagementPage({ admin = false }: { admin?: boolean }) {
   const [params, setParams] = useSearchParams()
   const queryClient = useQueryClient()
-  const hotels = useQuery({ queryKey: [admin ? 'admin' : 'partner', 'booking-hotels'], queryFn: () => loadHotelOptions(admin) })
+  const hotels = useQuery({
+    queryKey: [admin ? 'admin' : 'partner', 'booking-hotels'],
+    queryFn: () => loadHotelOptions(admin),
+    staleTime: 5 * 60 * 1000,
+  })
   const selectedHotelId = params.get('hotelId') || (admin ? '' : (hotels.data?.find(hotel => hotel.status === 'ACTIVE') ?? hotels.data?.[0])?.id || '')
   const selectedHotel = hotels.data?.find(hotel => hotel.id === selectedHotelId)
   const page = readPage(params)
@@ -132,7 +136,7 @@ export function BookingManagementPage({ admin = false }: { admin?: boolean }) {
   if (hotels.isPending) return <LoadingState />
   if (hotels.isError) return <ErrorState message={errorMessage(hotels.error)} retry={() => { void hotels.refetch() }} />
   if (!admin && hotels.data.length === 0) return <EmptyState title="Bạn chưa có khách sạn" description="Tạo hồ sơ khách sạn trước khi quản lý đặt phòng." />
-  const hotelName = (id: string) => hotels.data.find(hotel => hotel.id === id)?.name ?? id
+  const hotelName = (id: string, fallback?: string | null) => fallback || hotels.data.find(hotel => hotel.id === id)?.name || id
   const statusFilter = ([key, title, values]: typeof statuses[number]) => <FormField key={key} label={`Trạng thái ${title.toLocaleLowerCase('vi-VN')}`}><select value={filters[key]} onChange={event => changeFilters({ [key]: event.target.value })}><option value="">Tất cả</option>{values.map(value => <option key={value} value={value}>{labels[value] ?? value}</option>)}</select></FormField>
   const canConfirmManualRefund = admin && booking?.manualRefund && booking.paymentStatus === 'PAID' &&
     booking.refundStatus === 'PENDING' && booking.settlementStatus === 'PENDING' && (booking.refundAmount ?? 0) > 0
@@ -180,7 +184,7 @@ export function BookingManagementPage({ admin = false }: { admin?: boolean }) {
     {!admin && selectedHotel && selectedHotel.status !== 'ACTIVE' && <HotelManagementLocked hotel={selectedHotel} />}
     <Feedback message={notice} />
     {bookings.isPending ? <LoadingState /> : bookings.isError ? <ErrorState message={errorMessage(bookings.error)} retry={() => { void bookings.refetch() }} /> : bookings.data.data.length ? <>
-      <Card className="table-scroll"><table className="management-booking-table"><thead><tr><th>Mã đặt phòng</th>{admin && <th className="management-booking-secondary">Khách sạn</th>}<th>Khách đặt</th><th className="management-booking-secondary">Ngày lưu trú</th><th className="management-booking-secondary">Tổng tiền</th><th>Đơn đặt phòng</th><th className="management-booking-secondary">Thanh toán</th><th className="management-actions">Chi tiết</th></tr></thead><tbody>{bookings.data.data.map(booking => <tr key={booking.id}><td className="font-mono text-sm"><span className="management-booking-text" title={booking.bookingCode}>{booking.bookingCode}</span><span className="management-booking-secondary block font-sans text-xs text-slate-500">Đặt {day(booking.createdAt)}</span></td>{admin && <td className="management-booking-secondary"><span className="management-booking-text" title={hotelName(booking.hotelId)}>{hotelName(booking.hotelId)}</span></td>}<td><strong className="management-booking-text" title={booking.guestName}>{booking.guestName}</strong><span className="management-booking-text text-xs text-slate-500" title={booking.guestEmail}>{booking.guestEmail}</span></td><td className="management-booking-secondary"><span className="block">{day(booking.checkInDate)}</span><span className="block text-xs text-slate-500">đến {day(booking.checkOutDate)}</span></td><td className="management-booking-secondary">{currency(booking.amount)}</td><td><StatusBadge status={booking.bookingStatus} /><span className="management-booking-mobile"><StatusBadge status={booking.paymentStatus} /></span></td><td className="management-booking-secondary"><StatusBadge status={booking.paymentStatus} />{booking.refundStatus !== 'NONE' && <small className="mt-1 block text-xs text-slate-500">Hoàn tiền · {labels[booking.refundStatus]}</small>}</td><td><Button variant="secondary" size="sm" aria-label={'Mở đơn đặt phòng ' + booking.bookingCode} onClick={() => { setSelectedId(booking.id); setAction(null); setError(''); setNotice('') }}><Eye size={15} aria-hidden="true" /><span className="hidden md:inline">Mở</span></Button></td></tr>)}</tbody></table></Card>
+      <Card className="table-scroll"><table className="management-booking-table"><thead><tr><th>Mã đặt phòng</th>{admin && <th className="management-booking-secondary">Khách sạn</th>}<th>Khách đặt</th><th className="management-booking-secondary">Ngày lưu trú</th><th className="management-booking-secondary">Tổng tiền</th><th>Đơn đặt phòng</th><th className="management-booking-secondary">Thanh toán</th><th className="management-actions">Chi tiết</th></tr></thead><tbody>{bookings.data.data.map(booking => <tr key={booking.id}><td className="font-mono text-sm"><span className="management-booking-text" title={booking.bookingCode}>{booking.bookingCode}</span><span className="management-booking-secondary block font-sans text-xs text-slate-500">Đặt {day(booking.createdAt)}</span></td>{admin && <td className="management-booking-secondary"><span className="management-booking-text" title={hotelName(booking.hotelId, booking.hotelName)}>{hotelName(booking.hotelId, booking.hotelName)}</span></td>}<td><strong className="management-booking-text" title={booking.guestName}>{booking.guestName}</strong><span className="management-booking-text text-xs text-slate-500" title={booking.guestEmail}>{booking.guestEmail}</span></td><td className="management-booking-secondary"><span className="block">{day(booking.checkInDate)}</span><span className="block text-xs text-slate-500">đến {day(booking.checkOutDate)}</span></td><td className="management-booking-secondary">{currency(booking.amount)}</td><td><StatusBadge status={booking.bookingStatus} /><span className="management-booking-mobile"><StatusBadge status={booking.paymentStatus} /></span></td><td className="management-booking-secondary"><StatusBadge status={booking.paymentStatus} />{booking.refundStatus !== 'NONE' && <small className="mt-1 block text-xs text-slate-500">Hoàn tiền · {labels[booking.refundStatus]}</small>}</td><td><Button variant="secondary" size="sm" aria-label={'Mở đơn đặt phòng ' + booking.bookingCode} onClick={() => { setSelectedId(booking.id); setAction(null); setError(''); setNotice('') }}><Eye size={15} aria-hidden="true" /><span className="hidden md:inline">Mở</span></Button></td></tr>)}</tbody></table></Card>
 
     </> : <EmptyState title="Không có đơn đặt phòng phù hợp" description="Thử đổi khách sạn, khoảng ngày hoặc bộ lọc trạng thái." />}
 
@@ -201,7 +205,7 @@ export function BookingManagementPage({ admin = false }: { admin?: boolean }) {
                 <FormField label="Lý do hoàn tiền"><textarea required maxLength={5000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>
               </div>
             </>}
-          </form> : <BookingDetails booking={booking} hotelName={hotelName(booking.hotelId)} />}
+          </form> : <BookingDetails booking={booking} hotelName={hotelName(booking.hotelId, booking.hotelName)} />}
           <Feedback message={error} kind="error" />
           <Feedback message={notice} />
         </div>}

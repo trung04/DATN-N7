@@ -77,7 +77,12 @@ export function hotelMatchesPlace(hotel: Hotel, place: Destination): boolean {
       && normalizeHotelSearch(place.region).includes(normalizeHotelSearch(hotel.area)))
 }
 
-export function buildHotelSearchOptions(hotels: Hotel[], destinations: Destination[], query: string): HotelSearchOption[] {
+export function buildHotelSearchOptions(
+  hotels: Hotel[],
+  destinations: Destination[],
+  query: string,
+  trustServerPlaces = false,
+): HotelSearchOption[] {
   const cities = new Map<string, { name: string; count: number }>()
   const areas = new Map<string, { city: string; area: string; count: number }>()
   for (const hotel of hotels) {
@@ -123,7 +128,9 @@ export function buildHotelSearchOptions(hotels: Hotel[], destinations: Destinati
   })
 
   const phrase = words.join(' ')
-  const matchingOptions = options.filter(option => words.every(word => option.searchText.includes(word)))
+  const matchingOptions = options.filter(option =>
+    (trustServerPlaces && Boolean(option.place))
+    || words.every(word => option.searchText.includes(word)))
     .sort((a, b) => Number(b.searchText.startsWith(phrase)) - Number(a.searchText.startsWith(phrase)))
 
   // Count hotels only for matching places that could make the visible list.

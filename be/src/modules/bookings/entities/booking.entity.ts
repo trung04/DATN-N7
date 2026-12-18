@@ -381,4 +381,6 @@ export class BookingEntity {
   @OneToMany(() => BookingRoomEntity, (item) => item.booking)
   roomItems: BookingRoomEntity[];
 
+  hotelName?: string | null;
+
 }

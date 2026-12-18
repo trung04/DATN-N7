@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { MapPin } from 'lucide-react'
@@ -6,22 +7,35 @@ import { CancellationPolicyTerms } from '@/components/cancellation-policy-terms'
 import { EmptyState, ErrorState, Feedback, LoadingState, PageHeader } from '@/components/common'
 import { BackLink } from '@/components/shared/back-link'
 import { Button } from '@/components/ui/button'
-import { useCatalog } from '@/hooks/data'
+import { usePublicHotel, usePublicHotelRooms } from '@/hooks/data'
 import { findMatchingRoomGroups, readChildAges, readRequestedRoomCount } from '@/lib/room-occupancy'
 import { errorMessage, nights, todayPlus } from '@/lib/utils'
-import { isMock } from '@/services'
+import { isMock, repo } from '@/services'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { FavoriteButton } from '../components/favorite-button'
 import { HotelImage } from '../components/hotel-card'
 import { hotelDisplayName, MAX_SEARCH_CHILDREN } from '../components/hotel-display'
-import { DestinationMap } from '../destination-map'
 import { HotelReviews } from '../HotelReviews'
 import { RoomTypePicker } from '../RoomTypePicker'
+
+const LazyDestinationMap = lazy(() =>
+  import('../destination-map').then(module => ({ default: module.DestinationMap })),
+)
 
 export function HotelDetailPage() {
   const { id } = useParams()
   const [params] = useSearchParams()
-  const { data, isLoading, error } = useCatalog()
+  const hotelQuery = usePublicHotel(id)
+  const roomsQuery = usePublicHotelRooms(id)
+  const mockCatalogQuery = useQuery({
+    queryKey: queryKeys.catalog,
+    queryFn: repo.publicData,
+    enabled: isMock && Boolean(id),
+  })
+  const isLoading = Boolean(id) && (hotelQuery.isPending || roomsQuery.isPending || (isMock && mockCatalogQuery.isPending))
+  const isNotFound = (hotelQuery.error as { status?: number } | null)?.status === 404
+  const error = isNotFound ? null : (hotelQuery.error ?? roomsQuery.error ?? (isMock ? mockCatalogQuery.error : null))
   const reviewSummary = useQuery({
     queryKey: ['public-review-summary', id],
     queryFn: () => api.publicReviewSummary(id!),
@@ -73,8 +87,8 @@ export function HotelDetailPage() {
     )
   }
 
-  const hotel = data?.hotels.find(x => x.id === id)
-  if (!hotel || !data) {
+  const hotelRecord = hotelQuery.data
+  if (!hotelRecord) {
     return (
       <div className="container-app section-pad">
         <EmptyState title="Không tìm thấy khách sạn" action={<Button asChild><Link to="/hotels">Về danh sách</Link></Button>} />
@@ -82,16 +96,20 @@ export function HotelDetailPage() {
     )
   }
 
+  const hotelRooms = roomsQuery.data ?? []
+  const hotel = hotelRecord.amenities.length
+    ? hotelRecord
+    : { ...hotelRecord, amenities: [...new Set(hotelRooms.flatMap(room => room.amenities))] }
   const guestPolicies = guestPoliciesQuery.data ?? []
   const matchingGroups = findMatchingRoomGroups(
-    data.rooms.filter(room => room.hotelId === hotel.id),
+    hotelRooms,
     isMock
-      ? { checkIn, checkOut, inventory: data.availability }
+      ? { checkIn, checkOut, inventory: mockCatalogQuery.data?.availability ?? [] }
       : { roomIds: availabilityQuery.data?.availableRoomIds ?? [] },
     { requestedRooms, adults, childAges },
     guestPolicies,
   )
-  const mockReviews = isMock ? data.reviews.filter(review => review.hotelId === id && review.status === 'VISIBLE') : []
+  const mockReviews = isMock ? (mockCatalogQuery.data?.reviews ?? []).filter(review => review.hotelId === id && review.status === 'VISIBLE') : []
 
   return (
     <div className="container-app section-pad">
@@ -142,10 +160,12 @@ export function HotelDetailPage() {
         </div>
       </div>
       <AppErrorBoundary compact title="Không thể hiển thị bản đồ khách sạn">
-        <DestinationMap
-          emptyMessage="Khách sạn chưa xác nhận vị trí trên bản đồ."
-          place={{ id: hotel.id, name: hotelDisplayName(hotel), city: hotel.city, region: hotel.address, lat: hotel.lat, lng: hotel.lng }}
-        />
+        <Suspense fallback={<div className="mt-8 h-72 animate-pulse rounded-2xl bg-slate-100" />}>
+          <LazyDestinationMap
+            emptyMessage="Khách sạn chưa xác nhận vị trí trên bản đồ."
+            place={{ id: hotel.id, name: hotelDisplayName(hotel), city: hotel.city, region: hotel.address, lat: hotel.lat, lng: hotel.lng }}
+          />
+        </Suspense>
       </AppErrorBoundary>
       <div className="mt-12">
         <PageHeader

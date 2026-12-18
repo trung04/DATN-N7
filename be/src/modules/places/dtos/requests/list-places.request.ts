@@ -1,10 +1,13 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsEnum,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -79,6 +82,17 @@ export class ListPlacesRequest {
   @Min(0)
   @Max(5)
   minRating?: number;
+
+  @Transform(({ value }) =>
+    typeof value === 'string'
+      ? value.split(',').map((item) => item.trim()).filter(Boolean)
+      : value,
+  )
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsUUID('4', { each: true })
+  ids?: string[];
 
   @IsEnum(PlaceSortFieldQuery)
   sortBy: PlaceSortField = PlaceSortFieldQuery.NAME;

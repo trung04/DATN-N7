@@ -1,4 +1,4 @@
-import type { AdminUserQuery, MapPlaceQuery, PartnerHotelQuery, SettlementPreviewDetailsInput } from '@/types/domain'
+import type { AdminUserQuery, MapPlaceQuery, PartnerHotelQuery, SettlementPreviewDetailsInput, TouristBookingQuery } from '@/types/domain'
 import type { PublicPlaceQuery } from './api/client'
 
 export const queryKeys = {
@@ -26,6 +26,12 @@ export const queryKeys = {
     excludePlaceIds: [...(input.excludePlaceIds ?? [])].sort(),
   }] as const,
   favorites: (userId: string | undefined) => ['favorites', userId] as const,
+  hydratedFavorites: (userId: string | undefined, signature: string) => ['favorites', userId, 'hydrated', signature] as const,
+  publicAmenities: ['public-amenities'] as const,
+  featuredHotels: (limit: number) => ['public-hotels', 'featured', limit] as const,
+  publicHotelsCatalog: ['public-hotels', 'catalog'] as const,
+  publicRoomsCatalog: ['public-rooms', 'catalog'] as const,
+  publicHotelSearchCatalog: ['public-hotels', 'search-options'] as const,
   myItineraries: (userId: string | undefined) => ['my-itineraries', userId] as const,
   myProfile: (userId: string | undefined) => ['my-profile', userId] as const,
   myPreference: (userId: string | undefined) => ['my-preference', userId] as const,
@@ -35,8 +41,12 @@ export const queryKeys = {
   settlementBatches: ['settlement-batches'] as const,
   settlementPreviewDetails: (hotelId: string, input: SettlementPreviewDetailsInput) => ['settlement-preview-details', hotelId, input] as const,
   touristBookings: (userId: string | undefined) => ['tourist-bookings', userId] as const,
+  touristBookingsPage: (userId: string | undefined, query: TouristBookingQuery) =>
+    ['tourist-bookings', userId, 'page', query] as const,
   touristBooking: (userId: string | undefined, bookingId: string | undefined) =>
     ['tourist-booking', userId, bookingId] as const,
+  publicHotel: (hotelId: string | undefined) => ['public-hotel', hotelId] as const,
+  publicHotelRooms: (hotelId: string | undefined) => ['public-hotel-rooms', hotelId] as const,
   partner: {
     data: (userId: string | undefined) => ['partner', userId] as const,
     hotelsOverview: (page: number, size: number) => ['partner-hotels', 'overview', page, size] as const,

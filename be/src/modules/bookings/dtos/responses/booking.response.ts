@@ -30,6 +30,7 @@ export class BookingRoomResponse {
 export class BookingResponse {
   id: string;
   hotelId: string;
+  hotelName?: string | null;
   touristId: string;
   bookingCode: string;
   createdAt: string;

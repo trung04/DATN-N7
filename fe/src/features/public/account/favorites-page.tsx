@@ -1,13 +1,12 @@
 import { Link } from 'react-router'
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/common'
 import { Button } from '@/components/ui/button'
-import { useCatalog, useFavorites } from '@/hooks/data'
+import { useHydratedFavorites } from '@/hooks/data'
 import { errorMessage } from '@/lib/utils'
 import { DestinationCard, HotelCard } from '../catalog'
 
 export function FavoritesPage() {
-  const { data: favorites, isLoading, error } = useFavorites()
-  const { data: catalog } = useCatalog()
+  const { data, isLoading, error } = useHydratedFavorites()
 
   if (isLoading) return <LoadingState />
   if (error) {
@@ -18,12 +17,8 @@ export function FavoritesPage() {
     )
   }
 
-  const destinations = catalog?.destinations.filter(item =>
-    favorites?.some(favorite => favorite.targetType === 'PLACE' && favorite.targetId === item.id),
-  ) ?? []
-  const hotels = catalog?.hotels.filter(item =>
-    favorites?.some(favorite => favorite.targetType === 'HOTEL' && favorite.targetId === item.id),
-  ) ?? []
+  const destinations = data?.destinations ?? []
+  const hotels = data?.hotels ?? []
 
   return (
     <div className="container-app section-pad">
@@ -38,11 +33,7 @@ export function FavoritesPage() {
             <HotelCard
               key={hotel.id}
               item={hotel}
-              price={Math.min(
-                ...(catalog?.rooms
-                  .filter(room => room.hotelId === hotel.id)
-                  .map(room => room.basePrice) ?? [0]),
-              )}
+              price={hotel.minPrice ?? 0}
             />
           ))}
         </div>

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, QueryFailedError, Repository } from 'typeorm';
+import { DataSource, In, QueryFailedError, Repository, SelectQueryBuilder } from 'typeorm';
 import { PlaceEntity, PlaceStatus, type PlaceOpeningHours } from '../entities/place.entity';
 import {
   ExternalProviderConflictException,
@@ -116,14 +116,31 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
     return rows.map((row) => row.id);
   }
 
-  async findPage(options: FindPlacesOptions): Promise<PlacePage> {
-    const query = this.repository.createQueryBuilder('place');
-
+  private applyPlaceFilters(
+    query: SelectQueryBuilder<PlaceEntity>,
+    options: FindPlacesOptions,
+  ): SelectQueryBuilder<PlaceEntity> {
+    if (options.ids?.length) {
+      query.andWhere('place.id IN (:...ids)', { ids: options.ids });
+    }
     if (options.search) {
-      query.andWhere(
-        `("place"."search_document" @@ websearch_to_tsquery('simple', :search) OR "place"."search_document" @@ websearch_to_tsquery('simple', public.immutable_unaccent_vi(:search)))`,
-        { search: options.search },
-      );
+      const trimmedSearch = options.search.trim();
+      if (trimmedSearch) {
+        const searchPattern = `%${trimmedSearch.replace(/[\\%_]/g, '\\$&')}%`;
+        const useTrigramFuzzy = trimmedSearch.length >= 3;
+        const fuzzyClause = useTrigramFuzzy
+          ? ` OR lower(public.immutable_unaccent_vi(:search)) <% lower(public.immutable_unaccent_vi("place"."name"))`
+          : '';
+        query.andWhere(
+          `("place"."search_document" @@ websearch_to_tsquery('simple', :search)` +
+            ` OR "place"."search_document" @@ websearch_to_tsquery('simple', public.immutable_unaccent_vi(:search))` +
+            ` OR lower(public.immutable_unaccent_vi("place"."name")) LIKE lower(public.immutable_unaccent_vi(:searchPattern)) ESCAPE '\\'` +
+            ` OR lower(public.immutable_unaccent_vi(coalesce("place"."city", ''))) LIKE lower(public.immutable_unaccent_vi(:searchPattern)) ESCAPE '\\'` +
+            ` OR lower(public.immutable_unaccent_vi(coalesce("place"."address", ''))) LIKE lower(public.immutable_unaccent_vi(:searchPattern)) ESCAPE '\\'` +
+            `${fuzzyClause})`,
+          { search: trimmedSearch, searchPattern },
+        );
+      }
     }
     if (options.city) {
       query.andWhere('place.city = :city', { city: options.city });
@@ -180,31 +197,68 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
         minRating: options.minRating,
       });
     }
+    if (options.rankedIds) {
+      query.andWhere('place.id = ANY(CAST(:rankedIds AS uuid[]))', {
+        rankedIds: options.rankedIds,
+      });
+    }
+    return query;
+  }
+
+  async findPage(options: FindPlacesOptions): Promise<PlacePage> {
+    if (options.ids && options.ids.length === 0) {
+      return { items: [], total: 0 };
+    }
 
     const sortColumns: Record<FindPlacesOptions['sortBy'], string> = {
       name: 'place.name',
       averageRating: 'place.averageRating',
       status: 'place.status',
     };
+    const offset = (options.page - 1) * options.limit;
+
+    const countQb = this.applyPlaceFilters(
+      this.repository.createQueryBuilder('place'),
+      options,
+    )
+      .select('COUNT(*)::int', 'total')
+      .getRawOne<{ total: number }>();
+
+    const idQuery = this.applyPlaceFilters(
+      this.repository.createQueryBuilder('place'),
+      options,
+    ).select('place.id', 'id');
 
     if (options.rankedIds) {
-      query
-        .andWhere('place.id = ANY(CAST(:rankedIds AS uuid[]))', {
-          rankedIds: options.rankedIds,
-        })
-        .orderBy('array_position(CAST(:rankedIds AS uuid[]), place.id)', 'ASC');
+      idQuery.orderBy(
+        'array_position(CAST(:rankedIds AS uuid[]), place.id)',
+        'ASC',
+      );
     } else {
-      query.orderBy(sortColumns[options.sortBy], options.sortOrder);
+      idQuery.orderBy(sortColumns[options.sortBy], options.sortOrder);
     }
 
-    const [places, total] = await query
+    const idQb = idQuery
       .addOrderBy('place.id', 'ASC')
-      .skip((options.page - 1) * options.limit)
-      .take(options.limit)
-      .getManyAndCount();
-    const catalog = await this.catalogRows(places.map((place) => place.id));
+      .offset(offset)
+      .limit(options.limit)
+      .getRawMany<{ id: string }>();
+
+    const [countRow, idRows] = await Promise.all([countQb, idQb]);
+    const total = Number(countRow?.total ?? 0);
+    if (!idRows.length) return { items: [], total };
+
+    const ids = idRows.map((row) => row.id);
+    const [places, catalog] = await Promise.all([
+      this.repository.find({ where: { id: In(ids) } }),
+      this.catalogRows(ids),
+    ]);
+    const byId = new Map(places.map((place) => [place.id, place]));
     return {
-      items: places.map((place) => this.toSummary(place, catalog.get(place.id))),
+      items: ids
+        .map((id) => byId.get(id))
+        .filter((place): place is PlaceEntity => Boolean(place))
+        .map((place) => this.toSummary(place, catalog.get(place.id))),
       total,
     };
   }
@@ -548,9 +602,10 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
   async findCatalogOptions(): Promise<PlaceCatalogOptions> {
     const [cityRows, categories, topics] = (await Promise.all([
       this.repository.query(
-        `SELECT DISTINCT city FROM places
+        `SELECT city, COUNT(*)::int AS count FROM places
          WHERE deleted_at IS NULL AND status = 'ACTIVE'
            AND city IS NOT NULL AND btrim(city) <> ''
+         GROUP BY city
          ORDER BY city`,
       ),
       this.repository.query(
@@ -559,8 +614,15 @@ export class TypeOrmPlaceRepository implements PlaceRepository {
       this.repository.query(
         `SELECT code, name FROM topics WHERE deleted_at IS NULL ORDER BY name`,
       ),
-    ])) as [Array<{ city: string }>, PlaceCatalogOptions['categories'], PlaceCatalogOptions['topics']];
-    return { cities: cityRows.map((row) => row.city), categories, topics };
+    ])) as [Array<{ city: string; count: number }>, PlaceCatalogOptions['categories'], PlaceCatalogOptions['topics']];
+    return {
+      cities: cityRows.map((row) => row.city),
+      cityCounts: Object.fromEntries(
+        cityRows.map((row) => [row.city, Number(row.count)]),
+      ),
+      categories,
+      topics,
+    };
   }
 
   async findPreferenceOptions(): Promise<PlaceCatalogOptions> {

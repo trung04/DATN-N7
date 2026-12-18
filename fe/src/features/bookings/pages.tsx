@@ -1,7 +1,7 @@
 import { PaginatedList } from '@/components/paginated-list'
 import { ManagementSearch, SearchButton } from '@/components/management-search'
 import { Pagination } from '@/components/pagination'
-import { pageItems, PAGE_SIZE } from '@/lib/pagination'
+import { PAGE_SIZE, readPage, readPageSize } from '@/lib/pagination'
 import { usePagination } from '@/lib/use-pagination'
 import { useSearchFilters } from '@/lib/use-search-filters'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
@@ -14,7 +14,7 @@ import { Card, EmptyState, ErrorState, Feedback, FormField, LoadingState, PageHe
 import { repo, isMock } from '@/services'
 import { currency, day, dateTime, errorMessage, formatStatus } from '@/lib/utils'
 import { useSession } from '@/stores/session'
-import { useBooking, useBookings, useCatalog } from '@/hooks/data'
+import { useBooking, useBookingsPage } from '@/hooks/data'
 import { api } from '@/services/api/client'
 import type { Booking, PaymentStatus } from '@/types/domain'
 import { BookingCancellationDialog } from './BookingCancellationDialog'
@@ -70,22 +70,24 @@ function BookingReviewForm({ bookingId, userId, alreadyReviewed }: { bookingId: 
 export { BookingCheckoutPage as BookingNewPage } from './BookingCheckoutPage'
 
 export function BookingsPage() {
-  const { data, isLoading, error, refetch } = useBookings()
-  const { data: catalog, isLoading: catalogLoading } = useCatalog()
   const [params, setParams] = useSearchParams()
   const query = params.get('q') ?? ''
-  const q = query.toLowerCase()
   const status = params.get('status') ?? ''
+  const page = readPage(params)
+  const size = readPageSize(params)
   const { filters, changeFilters, applyFilters } = useSearchFilters(params, setParams, { q: query, status })
-  const hotelNames = new Map(catalog?.hotels.map(hotel => [hotel.id, hotel.name]))
-  const roomNames = new Map(catalog?.rooms.map(room => [room.id, room.name]))
-  const bookings = (data?.bookings ?? [])
-    .filter(booking => (!q || (booking.bookingCode ?? booking.id).toLowerCase().includes(q) ||
-      hotelNames.get(booking.hotelId)?.toLowerCase().includes(q)) && (!status || booking.status === status))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
-  const pagination = usePagination(data && !catalogLoading ? bookings.length : undefined)
+  const { data, isPending, isPlaceholderData, error, refetch } = useBookingsPage({
+    page,
+    limit: size,
+    ...(query.trim() ? { search: query.trim() } : {}),
+    ...(status ? { status: status as Booking['status'] } : {}),
+    sortBy: 'createdAt',
+    sortOrder: 'DESC',
+  })
+  const pagination = usePagination(isPlaceholderData ? undefined : data?.meta.total)
+  const bookings = data?.data ?? []
 
-  if (isLoading || catalogLoading) return <LoadingState />
+  if (isPending) return <LoadingState />
   if (error) return <div className="container-app section-pad"><ErrorState message={errorMessage(error)} retry={() => { void refetch() }} /></div>
 
   return <div className="container-app section-pad">
@@ -99,19 +101,19 @@ export function BookingsPage() {
       <SearchButton className="h-[42px]" />
     </form>
     {bookings.length ? <>
-      <div className="grid gap-3">{pageItems(bookings, pagination.page, pagination.size).map(booking => {
-        const types = [...new Set((booking.roomIds ?? [booking.roomId]).map(id => roomNames.get(id)).filter(Boolean))]
+      <div className="grid gap-3">{bookings.map(booking => {
+        const types = booking.roomTypes ?? []
         return <Card className="flex flex-wrap items-center justify-between gap-3 p-4" key={booking.id}>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">{hotelNames.get(booking.hotelId) ?? booking.hotelId}</h2><StatusBadge status={booking.status} /></div>
+            <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">{booking.hotelName ?? booking.hotelId}</h2><StatusBadge status={booking.status} /></div>
             <p className="mt-1 text-sm text-slate-500">{booking.bookingCode ?? booking.id} · {day(booking.checkIn)} – {day(booking.checkOut)}</p>
             <p className="mt-1 text-sm">{[booking.rooms + ' phòng', ...types, currency(booking.total)].join(' · ')}</p>
           </div>
           <Button asChild variant="secondary" size="sm"><Link to={'/bookings/' + booking.id}>Xem chi tiết</Link></Button>
         </Card>
       })}</div>
-      {bookings.length > PAGE_SIZE && <Pagination label="Phân trang đơn đặt phòng" page={pagination.page} size={pagination.size}
-        total={bookings.length} onPageChange={pagination.setPage} onSizeChange={pagination.setSize} />}
+      {((data?.meta.total ?? 0) > PAGE_SIZE || page > 1) && <Pagination label="Phân trang đơn đặt phòng" page={page} size={size}
+        total={data?.meta.total ?? 0} onPageChange={pagination.setPage} onSizeChange={pagination.setSize} />}
     </> : <EmptyState title="Không có đơn đặt phòng phù hợp" description="Thử đổi bộ lọc hoặc tìm khách sạn để đặt phòng." action={<Button asChild><Link to="/hotels">Tìm khách sạn</Link></Button>} />}
   </div>
 }
@@ -159,7 +161,6 @@ export function BookingDetailPage() {
   const { id } = useParams()
   const user = useSession(s => s.user)
   const { data, isLoading, error, refetch } = useBooking(id)
-  const { data: catalog } = useCatalog()
   const queryClient = useQueryClient()
   const [cancelOpen, setCancelOpen] = useState(false)
   const [cancelledBookingId, setCancelledBookingId] = useState<string>()
@@ -169,10 +170,11 @@ export function BookingDetailPage() {
   if (isLoading) return <LoadingState />
   if (error) return <div className="container-app section-pad"><ErrorState message={errorMessage(error)} /></div>
   if (!booking) return <div className="container-app section-pad"><EmptyState title="Không tìm thấy đơn đặt phòng" /></div>
-  const hotel = catalog?.hotels.find(h => h.id === booking.hotelId)
-  const bookedRoomIds = booking.roomIds?.length ? booking.roomIds : Array.from({ length: booking.rooms }, () => booking.roomId)
-  const bookedRoomTypes = [...bookedRoomIds.reduce((groups, roomId) => {
-    const name = catalog?.rooms.find(item => item.id === roomId)?.name ?? 'Phòng'
+  const hotelName = booking.hotelName ?? booking.hotelId
+  const bookedRoomNames = booking.bookedRooms?.length
+    ? booking.bookedRooms.map(room => room.name)
+    : Array.from({ length: booking.rooms }, () => 'Phòng')
+  const bookedRoomTypes = [...bookedRoomNames.reduce((groups, name) => {
     groups.set(name, (groups.get(name) ?? 0) + 1)
     return groups
   }, new Map<string, number>()).entries()]
@@ -198,11 +200,11 @@ export function BookingDetailPage() {
     REFUNDED: 'Khoản hoàn đã được xác nhận là đã chuyển.',
     FAILED: refund?.failureReason ? `Chưa hoàn được tiền${refund.failedAt ? ` (${day(refund.failedAt)})` : ''}: ${refund.failureReason}` : 'Yêu cầu hoàn tiền chưa thành công. Bộ phận hỗ trợ có thể tạo lại yêu cầu.',
   }
-  return <div className="container-app section-pad"><Link className="text-sm text-[#1E3A5F]" to="/bookings">← Đơn đặt phòng của tôi</Link><div className="mt-5"><PageHeader title={'Đơn đặt phòng ' + (booking.bookingCode ?? booking.id)} description={hotel?.name ?? booking.hotelId} actions={<StatusBadge status={booking.status} />} /></div><div className="grid gap-6 lg:grid-cols-[1fr_340px]"><div className="grid gap-5"><Card className="p-6"><h2 className="text-lg font-semibold">Thông tin lưu trú</h2><dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2"><div><dt className="text-slate-500">Khách sạn</dt><dd>{hotel?.name}</dd></div><div><dt className="text-slate-500">Loại phòng</dt><dd>{bookedRoomTypes.map(([name, quantity]) => <span key={name} className="block">{quantity} × {name}</span>)}</dd></div><div><dt className="text-slate-500">Ngày nhận phòng</dt><dd>{day(booking.checkIn)}</dd></div><div><dt className="text-slate-500">Ngày trả phòng</dt><dd>{day(booking.checkOut)}</dd></div><div><dt className="text-slate-500">Số lượng</dt><dd>{booking.rooms} phòng · {booking.adults + booking.children} khách</dd></div>{booking.roomGuests?.map((allocation, index) => <div className="text-xs text-slate-500" key={allocation.roomId}>{'Ph\u00f2ng ' + (index + 1) + ': ' + allocation.adultCount + ' ng\u01b0\u1eddi l\u1edbn · ' + (allocation.childAges.length ? 'tr\u1ebb em: ' + allocation.childAges.join(', ') + ' tu\u1ed5i' : 'kh\u00f4ng c\u00f3 tr\u1ebb em')}</div>)}<div><dt className="text-slate-500">Người đặt</dt><dd>{booking.guestName} · {booking.guestPhone}</dd></div></dl>{!booking.cancellationPolicySnapshot?.inclusiveHourLimits && <p className="mt-5 text-sm text-slate-600"><strong>Chính sách hủy:</strong> {booking.policySnapshot}</p>}<CancellationSnapshot booking={booking} /></Card><Card className="p-6"><h2 className="text-lg font-semibold">Thanh toán và hoàn tiền</h2><div className="mt-4 flex flex-wrap items-center gap-3 text-sm">Trạng thái thanh toán: {payment && <StatusBadge status={payment.status} />}</div>{holdingRoom && <p className="mt-3 text-sm text-amber-800">Giữ phòng đến {dateTime(booking.holdExpiresAt)}.</p>}{refund && <div className="mt-4 rounded-lg border border-slate-200 p-4 text-sm"><p><strong>Hoàn tiền:</strong> <StatusBadge status={refund.status} /></p><p className="mt-2">Số tiền: {currency(refund.amount)}</p><p className="mt-1 text-slate-600">{refundProgress[refund.status] ?? 'Trạng thái hoàn tiền đang được cập nhật.'}</p>{refund.reference && <p className="mt-2 text-slate-500">Mã giao dịch hoàn: {refund.reference}</p>}</div>}{booking.status === 'CANCELLED' && !refund && <p className="mt-3 text-sm text-slate-500">Đơn đặt phòng này không phát sinh khoản hoàn tiền.</p>}</Card>{booking.status === 'COMPLETED' && <Card className="p-6"><h2 className="text-lg font-semibold">Đánh giá khách sạn</h2><BookingReviewForm bookingId={booking.id} userId={user?.id ?? ''} alreadyReviewed={reviewed} /></Card>}</div><Card className="h-fit p-5"><h2 className="font-semibold">Chi phí</h2><PaginatedList key={booking.id} items={booking.nightlyPrices} label="Phân trang giá theo đêm">{(visible, offset) => <div className="mt-4 grid gap-2 text-sm">{visible.map((price, index) => <div key={offset + index} className="flex justify-between"><span>Đêm {offset + index + 1} × {booking.rooms} phòng</span><span>{currency(price)}</span></div>)}</div>}</PaginatedList><div className="mt-4 flex justify-between border-t border-slate-200 pt-4 font-semibold"><span>Tổng thanh toán</span><span>{currency(booking.total)}</span></div><div className="mt-5 grid gap-2">{canPay && <Button asChild><Link to={'/bookings/' + booking.id + '/payment?auto=1'}>Tiếp tục thanh toán</Link></Button>}{booking.status === 'CANCELLED' && <Button asChild><Link to={'/hotels/' + booking.hotelId}>Đặt lại</Link></Button>}{canCancel && <Button variant="danger" onClick={() => setCancelOpen(true)}>{holdingRoom ? 'Hủy đơn' : 'Hủy đơn đặt phòng'}</Button>}{booking.status === 'CONFIRMED' && !canCancel && <p className="text-sm text-amber-900">{booking.cancellationUnavailableReason || 'Chính sách đã lưu không cho phép hủy đơn đặt phòng tại thời điểm này.'}</p>}</div><div className="mt-4"><Feedback message={cancelledBookingId === booking.id ? 'Hủy đặt phòng thành công.' : undefined} /></div></Card></div>
+  return <div className="container-app section-pad"><Link className="text-sm text-[#1E3A5F]" to="/bookings">← Đơn đặt phòng của tôi</Link><div className="mt-5"><PageHeader title={'Đơn đặt phòng ' + (booking.bookingCode ?? booking.id)} description={hotelName} actions={<StatusBadge status={booking.status} />} /></div><div className="grid gap-6 lg:grid-cols-[1fr_340px]"><div className="grid gap-5"><Card className="p-6"><h2 className="text-lg font-semibold">Thông tin lưu trú</h2><dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2"><div><dt className="text-slate-500">Khách sạn</dt><dd>{booking.hotelName ?? 'Khách sạn'}</dd></div><div><dt className="text-slate-500">Loại phòng</dt><dd>{bookedRoomTypes.map(([name, quantity]) => <span key={name} className="block">{quantity} × {name}</span>)}</dd></div><div><dt className="text-slate-500">Ngày nhận phòng</dt><dd>{day(booking.checkIn)}</dd></div><div><dt className="text-slate-500">Ngày trả phòng</dt><dd>{day(booking.checkOut)}</dd></div><div><dt className="text-slate-500">Số lượng</dt><dd>{booking.rooms} phòng · {booking.adults + booking.children} khách</dd></div>{booking.roomGuests?.map((allocation, index) => <div className="text-xs text-slate-500" key={allocation.roomId}>{'Ph\u00f2ng ' + (index + 1) + ': ' + allocation.adultCount + ' ng\u01b0\u1eddi l\u1edbn · ' + (allocation.childAges.length ? 'tr\u1ebb em: ' + allocation.childAges.join(', ') + ' tu\u1ed5i' : 'kh\u00f4ng c\u00f3 tr\u1ebb em')}</div>)}<div><dt className="text-slate-500">Người đặt</dt><dd>{booking.guestName} · {booking.guestPhone}</dd></div></dl>{!booking.cancellationPolicySnapshot?.inclusiveHourLimits && <p className="mt-5 text-sm text-slate-600"><strong>Chính sách hủy:</strong> {booking.policySnapshot}</p>}<CancellationSnapshot booking={booking} /></Card><Card className="p-6"><h2 className="text-lg font-semibold">Thanh toán và hoàn tiền</h2><div className="mt-4 flex flex-wrap items-center gap-3 text-sm">Trạng thái thanh toán: {payment && <StatusBadge status={payment.status} />}</div>{holdingRoom && <p className="mt-3 text-sm text-amber-800">Giữ phòng đến {dateTime(booking.holdExpiresAt)}.</p>}{refund && <div className="mt-4 rounded-lg border border-slate-200 p-4 text-sm"><p><strong>Hoàn tiền:</strong> <StatusBadge status={refund.status} /></p><p className="mt-2">Số tiền: {currency(refund.amount)}</p><p className="mt-1 text-slate-600">{refundProgress[refund.status] ?? 'Trạng thái hoàn tiền đang được cập nhật.'}</p>{refund.reference && <p className="mt-2 text-slate-500">Mã giao dịch hoàn: {refund.reference}</p>}</div>}{booking.status === 'CANCELLED' && !refund && <p className="mt-3 text-sm text-slate-500">Đơn đặt phòng này không phát sinh khoản hoàn tiền.</p>}</Card>{booking.status === 'COMPLETED' && <Card className="p-6"><h2 className="text-lg font-semibold">Đánh giá khách sạn</h2><BookingReviewForm bookingId={booking.id} userId={user?.id ?? ''} alreadyReviewed={reviewed} /></Card>}</div><Card className="h-fit p-5"><h2 className="font-semibold">Chi phí</h2><PaginatedList key={booking.id} items={booking.nightlyPrices} label="Phân trang giá theo đêm">{(visible, offset) => <div className="mt-4 grid gap-2 text-sm">{visible.map((price, index) => <div key={offset + index} className="flex justify-between"><span>Đêm {offset + index + 1} × {booking.rooms} phòng</span><span>{currency(price)}</span></div>)}</div>}</PaginatedList><div className="mt-4 flex justify-between border-t border-slate-200 pt-4 font-semibold"><span>Tổng thanh toán</span><span>{currency(booking.total)}</span></div><div className="mt-5 grid gap-2">{canPay && <Button asChild><Link to={'/bookings/' + booking.id + '/payment?auto=1'}>Tiếp tục thanh toán</Link></Button>}{booking.status === 'CANCELLED' && <Button asChild><Link to={'/hotels/' + booking.hotelId}>Đặt lại</Link></Button>}{canCancel && <Button variant="danger" onClick={() => setCancelOpen(true)}>{holdingRoom ? 'Hủy đơn' : 'Hủy đơn đặt phòng'}</Button>}{booking.status === 'CONFIRMED' && !canCancel && <p className="text-sm text-amber-900">{booking.cancellationUnavailableReason || 'Chính sách đã lưu không cho phép hủy đơn đặt phòng tại thời điểm này.'}</p>}</div><div className="mt-4"><Feedback message={cancelledBookingId === booking.id ? 'Hủy đặt phòng thành công.' : undefined} /></div></Card></div>
     {cancelOpen && <BookingCancellationDialog
       bookingId={booking.id}
       bookingCode={booking.bookingCode ?? booking.id}
-      hotelName={hotel?.name ?? 'Khách sạn'}
+      hotelName={booking.hotelName ?? 'Khách sạn'}
       userId={user?.id ?? ''}
       policyTerms={booking.cancellationPolicySnapshot && <CancellationSnapshot booking={booking} />}
       onClose={() => setCancelOpen(false)}

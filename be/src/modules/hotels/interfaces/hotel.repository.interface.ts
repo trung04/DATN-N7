@@ -18,8 +18,10 @@ export interface FindHotelsOptions {
   search?: string;
   ownerUserId?: string;
   placeId?: string;
+  ids?: readonly string[];
   status?: HotelStatus;
   excludedStatus?: HotelStatus;
+  view?: 'full' | 'options';
   sortBy: HotelSortField;
   sortOrder: 'ASC' | 'DESC';
 }
@@ -66,6 +68,7 @@ export interface CreateHotelReviewData {
 export interface HotelRepository {
   findIdsByOwner(ownerUserId: string): Promise<string[]>;
   findIdsByName(search: string, hotelIds?: string[]): Promise<string[]>;
+  findNamesByIds(ids: string[]): Promise<Map<string, string>>;
   findById(id: string): Promise<HotelEntity | null>;
   findByTaxCode(taxCode: string): Promise<HotelEntity | null>;
   findPage(options: FindHotelsOptions): Promise<HotelPage>;

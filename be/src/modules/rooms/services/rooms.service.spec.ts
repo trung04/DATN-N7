@@ -64,6 +64,7 @@ describe('RoomsService', () => {
       findByIds: jest.fn(),
       findByHotelAndNumber: jest.fn(),
       findPage: jest.fn(),
+      findHotelSummaries: jest.fn(),
       create: createRoom,
       createBatch: jest.fn(),
       copyBatch: jest.fn(),
@@ -253,5 +254,41 @@ describe('RoomsService', () => {
     await service.delete(existing.id, ownerActor);
 
     expect(deleteRoom).toHaveBeenCalledWith(existing);
+  });
+
+  it('aggregates hotel minimum prices and sorted amenity names', async () => {
+    const wifi = amenity();
+    const otherHotelId = '99999999-9999-4999-8999-999999999998';
+    repository.findHotelSummaries!.mockResolvedValue([
+      {
+        hotelId: room().hotelId,
+        minPricePerNight: 750_000,
+        amenityIds: [wifi.id],
+      },
+    ]);
+    amenitiesService.findExistingByIds.mockResolvedValue([wifi]);
+
+    const summaries = await service.findHotelSummaries([
+      room().hotelId,
+      otherHotelId,
+      room().hotelId,
+    ]);
+
+    expect(repository.findHotelSummaries).toHaveBeenCalledWith([
+      room().hotelId,
+      otherHotelId,
+    ]);
+    expect(summaries).toEqual([
+      {
+        hotelId: room().hotelId,
+        minPricePerNight: 750_000,
+        amenities: ['Free Wi-Fi'],
+      },
+      {
+        hotelId: otherHotelId,
+        minPricePerNight: null,
+        amenities: [],
+      },
+    ]);
   });
 });

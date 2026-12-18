@@ -11,8 +11,9 @@ import { repo, isMock } from '@/services'
 import { addDay, currency, day, errorMessage, nights, stayDays, todayPlus } from '@/lib/utils'
 import { allocateGuestsToRooms, readChildAges, roomGuestLimits } from '@/lib/room-occupancy'
 import { useSession } from '@/stores/session'
-import { useCatalog } from '@/hooks/data'
+import { usePublicHotel, usePublicHotelRooms } from '@/hooks/data'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import type { BookingInput, RoomType } from '@/types/domain'
 import { normalizeVietnamesePhone } from './booking-phone'
 
@@ -44,7 +45,6 @@ export function BookingCheckoutPage() {
   const user = useSession(state => state.user)
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const { data, isLoading, error } = useCatalog()
   const [step, setStep] = useState(1)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -65,6 +65,16 @@ export function BookingCheckoutPage() {
     guestPhone: user?.phone ?? '',
     specialRequest: '',
   })
+  const hotelQuery = usePublicHotel(form.hotelId || undefined)
+  const roomsQuery = usePublicHotelRooms(form.hotelId || undefined)
+  const mockCatalogQuery = useQuery({
+    queryKey: queryKeys.catalog,
+    queryFn: repo.publicData,
+    enabled: isMock && Boolean(form.hotelId),
+  })
+  const isLoading = Boolean(form.hotelId) && (hotelQuery.isPending || roomsQuery.isPending || (isMock && mockCatalogQuery.isPending))
+  const error = hotelQuery.error ?? roomsQuery.error ?? (isMock ? mockCatalogQuery.error : null)
+  const data = mockCatalogQuery.data
   const bookingPhone = normalizeVietnamesePhone(form.guestPhone)
   const firstBookableDay = todayPlus(0)
   const earliestCheckout = addDay(Number.isFinite(nights(form.checkIn, form.checkIn)) ? form.checkIn : firstBookableDay, 1)
@@ -85,11 +95,11 @@ export function BookingCheckoutPage() {
     enabled: !isMock && Boolean(form.hotelId),
   })
 
-  const hotel = data?.hotels.find(item => item.id === form.hotelId)
+  const hotel = hotelQuery.data
 
   const dates = stayIsValid ? stayDays(form.checkIn, form.checkOut) : []
   const apiAvailableIds = new Set(availabilityQuery.data?.availableRoomIds ?? [])
-  const hotelRooms = (data?.rooms ?? []).filter(room => room.hotelId === form.hotelId)
+  const hotelRooms = roomsQuery.data ?? []
   const guestPolicies = guestPoliciesQuery.data ?? []
   const roomsById = new Map(hotelRooms.map(room => [room.id, room]))
   const availableQuantity = (room: RoomType) => isMock
@@ -197,7 +207,7 @@ export function BookingCheckoutPage() {
 
   if (isLoading) return <LoadingState />
   if (error) return <div className="container-app section-pad"><ErrorState message={errorMessage(error)} /></div>
-  if (!hotel || !data) return <div className="container-app section-pad"><EmptyState title="Không tìm thấy khách sạn" action={<Button asChild><Link to="/hotels">Tìm khách sạn</Link></Button>} /></div>
+  if (!hotel) return <div className="container-app section-pad"><EmptyState title="Không tìm thấy khách sạn" action={<Button asChild><Link to="/hotels">Tìm khách sạn</Link></Button>} /></div>
 
   const roomPickerUrl = `/hotels/${hotel.id}?${new URLSearchParams({
     checkIn: form.checkIn, checkOut: form.checkOut, adults: String(form.adults),

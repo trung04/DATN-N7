@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight } from 'lucide-react'
 import { Card, EmptyState, Feedback, FormField, LoadingState, PageHeader } from '@/components/common'
 import { Button } from '@/components/ui/button'
-import { useCatalog, useMyItineraries } from '@/hooks/data'
+import { useMyItineraries, usePublicPlace, usePublicPlaceOptions } from '@/hooks/data'
 import { errorMessage, todayPlus } from '@/lib/utils'
 import { repo } from '@/services'
 import { queryKeys } from '@/services/query-keys'
@@ -34,11 +34,12 @@ export function TripFormPage() {
   const initFromManualForm = useTripDraftStore(state => state.initFromManualForm)
   const navigate = useNavigate()
   const { data, isLoading } = useMyItineraries()
-  const { data: catalog } = useCatalog()
+  const { data: placeOptions } = usePublicPlaceOptions()
+  const initialPlaceId = id ? null : searchParams.get('placeId')
+  const { data: selectedPlace, isLoading: selectedPlaceLoading } = usePublicPlace(initialPlaceId ?? undefined)
   const queryClient = useQueryClient()
   const [formDraft, setFormDraft] = useState<{ routeId?: string; form: Itinerary } | null>(null)
   const [message, setMessage] = useState('')
-  const initialPlaceId = id ? null : searchParams.get('placeId')
   const initialCity = searchParams.get('city') ?? 'Đà Nẵng'
   const initialPlaceName = searchParams.get('placeName')
   const form =
@@ -47,7 +48,7 @@ export function TripFormPage() {
       : data?.trips.find(item => item.id === id)
         ?? blankTrip(initialCity, initialPlaceName ? `Chuyến đi ${initialPlaceName}` : '')
 
-  if (isLoading) return <LoadingState />
+  if (isLoading || (Boolean(initialPlaceId) && selectedPlaceLoading)) return <LoadingState />
   if (id && !data?.trips.some(item => item.id === id)) {
     return (
       <div className="container-app section-pad">
@@ -59,7 +60,7 @@ export function TripFormPage() {
   const set = <K extends keyof Itinerary>(key: K, value: Itinerary[K]) =>
     setFormDraft({ routeId: id, form: { ...form, [key]: value } })
   const cityOptions = [
-    ...new Set([form.city, ...(catalog?.destinations.map(place => place.city) ?? [])].filter(Boolean)),
+    ...new Set([form.city, ...(placeOptions?.cities ?? [])].filter(Boolean)),
   ]
 
   return (
@@ -87,9 +88,6 @@ export function TripFormPage() {
               ) {
                 throw new Error('Vui lòng kiểm tra tên, điểm đến, thời gian, số khách và ngân sách.')
               }
-              const selectedPlace = initialPlaceId
-                ? catalog?.destinations.find(place => place.id === initialPlaceId)
-                : undefined
               if (initialPlaceId && !selectedPlace) {
                 throw new Error('Không tìm thấy địa điểm đã chọn. Hãy quay lại Khám phá và thử lại.')
               }

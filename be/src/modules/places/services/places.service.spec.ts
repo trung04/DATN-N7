@@ -384,4 +384,20 @@ describe('PlacesService', () => {
       isAnonymous: true,
     });
   });
+
+  it('forwards ids filter on findPage', async () => {
+    const ids = ['11111111-1111-4111-8111-111111111111'];
+    repository.findPage.mockResolvedValue({ items: [], total: 0 });
+    const query = Object.assign(new ListPlacesRequest(), {
+      page: 1,
+      limit: 20,
+      ids,
+    });
+
+    await service.findPage(query);
+
+    expect(repository.findPage).toHaveBeenCalledWith(
+      expect.objectContaining({ ids }),
+    );
+  });
 });

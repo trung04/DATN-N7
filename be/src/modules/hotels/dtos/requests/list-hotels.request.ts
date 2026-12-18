@@ -1,5 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsEnum,
   IsInt,
   IsOptional,
@@ -24,6 +26,11 @@ export enum HotelSortFieldQuery {
 export enum HotelSortOrderQuery {
   ASC = 'ASC',
   DESC = 'DESC',
+}
+
+export enum HotelListViewQuery {
+  FULL = 'full',
+  OPTIONS = 'options',
 }
 
 export class ListHotelsRequest {
@@ -52,9 +59,24 @@ export class ListHotelsRequest {
   @IsUUID('4')
   placeId?: string;
 
+  @Transform(({ value }) =>
+    typeof value === 'string'
+      ? value.split(',').map((item) => item.trim()).filter(Boolean)
+      : value,
+  )
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsUUID('4', { each: true })
+  ids?: string[];
+
   @IsOptional()
   @IsEnum(HotelStatus)
   status?: HotelStatus;
+
+  @IsOptional()
+  @IsEnum(HotelListViewQuery)
+  view?: 'full' | 'options';
 
   @IsEnum(HotelSortFieldQuery)
   sortBy: HotelSortField = HotelSortFieldQuery.CREATED_AT;
