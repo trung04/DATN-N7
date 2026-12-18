@@ -7,6 +7,7 @@ import {
   IsNull,
   QueryFailedError,
   Repository,
+  SelectQueryBuilder,
 } from 'typeorm';
 import { RoomAmenityEntity } from '../entities/room-amenity.entity';
 import { RoomEntity, RoomOperationalStatus } from '../entities/room.entity';
@@ -20,6 +21,7 @@ import type {
   CreateRoomBatchData,
   CreateRoomData,
   FindRoomsOptions,
+  HotelRoomSummaryData,
   RoomPage,
   RoomRepository,
   RoomWithAmenityIds,
@@ -72,19 +74,22 @@ export class TypeOrmRoomRepository implements RoomRepository {
     return this.roomRepository.findOneBy({ hotelId, roomNumber });
   }
 
-  async findPage(options: FindRoomsOptions): Promise<RoomPage> {
-    if (options.hotelIds?.length === 0) return { items: [], total: 0 };
-    const query = this.roomRepository.createQueryBuilder('room');
-
+  private applyFilters(
+    query: SelectQueryBuilder<RoomEntity>,
+    options: FindRoomsOptions,
+  ): SelectQueryBuilder<RoomEntity> {
     if (options.hotelIds) {
       query.andWhere('room.hotelId IN (:...hotelIds)', { hotelIds: options.hotelIds });
     }
-
     if (options.search) {
       const escapedSearch = options.search.replace(/[\\%_]/g, '\\$&');
-      const hotelMatch = options.matchingHotelIds?.length ? ' OR room.hotelId IN (:...matchingHotelIds)' : '';
+      const hotelMatch = options.matchingHotelIds?.length
+        ? ' OR room.hotelId IN (:...matchingHotelIds)'
+        : '';
       query.andWhere(
-        "(room.roomNumber ILIKE :search ESCAPE '\\' OR room.roomType ILIKE :search ESCAPE '\\'" + hotelMatch + ')',
+        "(room.roomNumber ILIKE :search ESCAPE '\\' OR room.roomType ILIKE :search ESCAPE '\\'" +
+          hotelMatch +
+          ')',
         { search: `%${escapedSearch}%`, matchingHotelIds: options.matchingHotelIds },
       );
     }
@@ -92,15 +97,23 @@ export class TypeOrmRoomRepository implements RoomRepository {
       query.andWhere('room.hotelId = :hotelId', { hotelId: options.hotelId });
     }
     if (options.roomType) {
-      query.andWhere("lower(regexp_replace(btrim(room.roomType), '[[:space:]]+', ' ', 'g')) = lower(:roomType)", {
-        roomType: options.roomType.trim().replace(/\s+/g, ' '),
-      });
+      query.andWhere(
+        "lower(regexp_replace(btrim(room.roomType), '[[:space:]]+', ' ', 'g')) = lower(:roomType)",
+        {
+          roomType: options.roomType.trim().replace(/\s+/g, ' '),
+        },
+      );
     }
     if (options.operationalStatus) {
       query.andWhere('room.operationalStatus = :operationalStatus', {
         operationalStatus: options.operationalStatus,
       });
     }
+    return query;
+  }
+
+  async findPage(options: FindRoomsOptions): Promise<RoomPage> {
+    if (options.hotelIds?.length === 0) return { items: [], total: 0 };
 
     const sortColumns: Record<FindRoomsOptions['sortBy'], string> = {
       roomNumber: 'room.roomNumber',
@@ -109,28 +122,77 @@ export class TypeOrmRoomRepository implements RoomRepository {
       createdAt: 'room.createdAt',
       updatedAt: 'room.updatedAt',
     };
+    const offset = (options.page - 1) * options.limit;
 
-    const [rooms, total] = await query
-      .orderBy(sortColumns[options.sortBy], options.sortOrder)
-      .addOrderBy('room.id', 'ASC')
-      .skip((options.page - 1) * options.limit)
-      .take(options.limit)
-      .getManyAndCount();
+    const [countRow, idRows] = await Promise.all([
+      this.applyFilters(this.roomRepository.createQueryBuilder('room'), options)
+        .select('COUNT(*)::int', 'total')
+        .getRawOne<{ total: number }>(),
+      this.applyFilters(this.roomRepository.createQueryBuilder('room'), options)
+        .select('room.id', 'id')
+        .orderBy(sortColumns[options.sortBy], options.sortOrder)
+        .addOrderBy('room.id', 'ASC')
+        .offset(offset)
+        .limit(options.limit)
+        .getRawMany<{ id: string }>(),
+    ]);
 
-    const amenityIdsByRoom = await this.findAmenityIds(
-      rooms.map((room) => room.id),
-    );
-    const imageIdsByRoom = await this.findPrimaryImageIds(
-      rooms.map((room) => room.id),
-    );
+    const total = Number(countRow?.total ?? 0);
+    const ids = idRows.map((row) => row.id);
+    if (!ids.length) return { items: [], total };
+
+    const [rooms, amenityIdsByRoom, imageIdsByRoom] = await Promise.all([
+      this.findByIds(ids),
+      this.findAmenityIds(ids),
+      this.findPrimaryImageIds(ids),
+    ]);
+    const byId = new Map(rooms.map((room) => [room.id, room]));
     return {
-      items: rooms.map((room) => ({
-        room,
-        amenityIds: amenityIdsByRoom.get(room.id) ?? [],
-        roomImageId: imageIdsByRoom.get(room.id) ?? null,
-      })),
+      items: ids
+        .map((id) => byId.get(id))
+        .filter((room): room is RoomEntity => Boolean(room))
+        .map((room) => ({
+          room,
+          amenityIds: amenityIdsByRoom.get(room.id) ?? [],
+          roomImageId: imageIdsByRoom.get(room.id) ?? null,
+        })),
       total,
     };
+  }
+
+  async findHotelSummaries(hotelIds: string[]): Promise<HotelRoomSummaryData[]> {
+    const uniqueIds = [...new Set(hotelIds)];
+    if (!uniqueIds.length) return [];
+    const rows = (await this.roomRepository.query(
+      `
+        SELECT
+          r.hotel_id AS "hotelId",
+          MIN(r.price_per_night)::float8 AS "minPricePerNight",
+          COALESCE(
+            array_agg(DISTINCT ra.amenity_id) FILTER (WHERE ra.amenity_id IS NOT NULL),
+            '{}'
+          ) AS "amenityIds"
+        FROM rooms r
+        LEFT JOIN room_amenities ra
+          ON ra.room_id = r.id
+         AND ra.deleted_at IS NULL
+        WHERE r.deleted_at IS NULL
+          AND r.hotel_id = ANY($1::uuid[])
+        GROUP BY r.hotel_id
+      `,
+      [uniqueIds],
+    )) as Array<{
+      hotelId: string;
+      minPricePerNight: number | string | null;
+      amenityIds: string[] | null;
+    }>;
+
+    return rows.map((row) => ({
+      hotelId: row.hotelId,
+      minPricePerNight:
+        row.minPricePerNight === null ? null : Number(row.minPricePerNight),
+      amenityIds: Array.isArray(row.amenityIds) ? row.amenityIds : [],
+    }));
   }
 
   async create(

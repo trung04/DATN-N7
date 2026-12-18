@@ -45,6 +45,7 @@ describe('Rooms API (e2e)', () => {
     createBatch: jest.fn(),
     copyBatch: jest.fn(),
     findPage: jest.fn(),
+    findHotelSummaries: jest.fn(),
     findById: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
@@ -176,5 +177,24 @@ describe('Rooms API (e2e)', () => {
       .expect(({ body }) => {
         expect(body.code).toBe('ROOM_NOT_FOUND');
       });
+  });
+
+  it('lists batch hotel room summaries and validates hotelIds', async () => {
+    service.findHotelSummaries.mockResolvedValue([
+      { hotelId, minPricePerNight: 750_000, amenities: ['Free Wi-Fi'] },
+    ]);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/rooms/summaries?hotelIds=${hotelId}`)
+      .expect(200)
+      .expect([
+        { hotelId, minPricePerNight: 750_000, amenities: ['Free Wi-Fi'] },
+      ]);
+
+    expect(service.findHotelSummaries).toHaveBeenCalledWith([hotelId]);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/rooms/summaries?hotelIds=not-a-uuid')
+      .expect(400);
   });
 });

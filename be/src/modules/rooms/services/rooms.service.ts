@@ -9,6 +9,7 @@ import { UserRole } from '../../users/entities/user.entity';
 import { CreateRoomRequest } from '../dtos/requests/create-room.request';
 import { CopyRoomsRequest, CreateRoomsBatchRequest } from '../dtos/requests/create-rooms-batch.request';
 import { ListRoomsRequest } from '../dtos/requests/list-rooms.request';
+import { HotelRoomSummaryResponse } from '../dtos/responses/room-summary.response';
 import { UpdateRoomRequest } from '../dtos/requests/update-room.request';
 import { RoomEntity } from '../entities/room.entity';
 import { RoomGuestPolicyEntity } from '../entities/room-guest-policy.entity';
@@ -233,6 +234,36 @@ export class RoomsService {
       })),
       total: page.total,
     };
+  }
+
+  async findHotelSummaries(hotelIds: string[]): Promise<HotelRoomSummaryResponse[]> {
+    const uniqueIds = [...new Set(hotelIds)];
+    if (!uniqueIds.length) return [];
+    const summaries = this.repository.findHotelSummaries
+      ? await this.repository.findHotelSummaries(uniqueIds)
+      : [];
+    const byHotelId = new Map(summaries.map((row) => [row.hotelId, row]));
+    const allAmenityIds = [
+      ...new Set(summaries.flatMap((row) => row.amenityIds)),
+    ];
+    const amenities = allAmenityIds.length
+      ? await this.amenitiesService.findExistingByIds(allAmenityIds)
+      : [];
+    const nameById = new Map(
+      amenities.map((amenity) => [amenity.id, amenity.name]),
+    );
+    return uniqueIds.map((hotelId) => {
+      const row = byHotelId.get(hotelId);
+      const amenityNames = (row?.amenityIds ?? [])
+        .map((id) => nameById.get(id))
+        .filter((name): name is string => Boolean(name))
+        .sort((a, b) => a.localeCompare(b, 'vi'));
+      return {
+        hotelId,
+        minPricePerNight: row?.minPricePerNight ?? null,
+        amenities: amenityNames,
+      };
+    });
   }
 
   async findById(id: string): Promise<RoomWithAmenities> {

@@ -16,6 +16,12 @@ export interface RoomPage {
   total: number;
 }
 
+export interface HotelRoomSummaryData {
+  hotelId: string;
+  minPricePerNight: number | null;
+  amenityIds: string[];
+}
+
 export interface FindRoomsOptions {
   page: number;
   limit: number;
@@ -55,6 +61,7 @@ export interface RoomRepository {
     roomNumber: string,
   ): Promise<RoomEntity | null>;
   findPage(options: FindRoomsOptions): Promise<RoomPage>;
+  findHotelSummaries?(hotelIds: string[]): Promise<HotelRoomSummaryData[]>;
   create(
     data: CreateRoomData,
     amenityIds: string[],

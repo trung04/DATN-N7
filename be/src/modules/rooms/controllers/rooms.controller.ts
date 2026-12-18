@@ -33,7 +33,9 @@ import {
   RoomGuestPolicyResponse,
   UpsertRoomGuestPolicyRequest,
 } from '../dtos/requests/upsert-room-guest-policy.request';
+import { ListRoomSummariesRequest } from '../dtos/requests/list-room-summaries.request';
 import { ListRoomsRequest } from '../dtos/requests/list-rooms.request';
+import { HotelRoomSummaryResponse } from '../dtos/responses/room-summary.response';
 import { UpdateRoomRequest } from '../dtos/requests/update-room.request';
 import {
   RoomListResponse,
@@ -103,6 +105,16 @@ export class RoomsController {
   ): Promise<RoomListResponse> {
     const page = await this.roomsService.findManagedPage(query, user);
     return RoomMapper.toListResponse(page, query.page, query.limit);
+  }
+
+  @Get('summaries')
+  @Public()
+  @ApiOperation({ summary: 'Get minimum room prices and amenities grouped by hotel' })
+  @ApiCreatedResponse({ type: HotelRoomSummaryResponse, isArray: true })
+  listHotelSummaries(
+    @Query() query: ListRoomSummariesRequest,
+  ): Promise<HotelRoomSummaryResponse[]> {
+    return this.roomsService.findHotelSummaries(query.hotelIds);
   }
 
   @Get('guest-policies')
