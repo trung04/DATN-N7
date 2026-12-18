@@ -51,6 +51,7 @@ function stopCoordinates(stop: Stopover): Coordinates | null {
 }
 
 const emptyMapPlaces = mapPlacesToGeoJson([])
+const SHOW_LIVE_TRACKING_CONTROL = false
 
 export function ItineraryMap({
   city,
@@ -100,7 +101,6 @@ export function ItineraryMap({
   const centeredOnLiveLocationRef = useRef(false)
   const fittedInitialStopsRef = useRef(false)
   const viewportTimerRef = useRef<number | null>(null)
-  const hoverCloseTimerRef = useRef<number | null>(null)
   const pendingCustomStopNameRef = useRef<string | null>(null)
   const onMapClickEvent = useEffectEvent(onMapClick)
   const onSelectStopEvent = useEffectEvent(onSelectStop)
@@ -111,8 +111,8 @@ export function ItineraryMap({
   const [resolvingPickedAddress, setResolvingPickedAddress] = useState(false)
   const pickedCoordinatesRef = useRef<Coordinates | null>(null)
 
-  const [hoveredPoiId, setHoveredPoiId] = useState<string | null>(null)
-  const [hoverCardPos, setHoverCardPos] = useState<{ x: number; y: number } | null>(null)
+  const [popoverPoiId, setPopoverPoiId] = useState<string | null>(null)
+  const [popoverCardPos, setPopoverCardPos] = useState<{ x: number; y: number } | null>(null)
 
   const [searchQuery, setSearchQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
@@ -169,22 +169,7 @@ export function ItineraryMap({
         : null,
     [city, selectedMapboxPoi],
   )
-  const selectedFeatureId = selectedMapboxPoi?.id ?? selectedPlaceId
-
-  const cancelHoverClose = () => {
-    if (hoverCloseTimerRef.current !== null) {
-      window.clearTimeout(hoverCloseTimerRef.current)
-      hoverCloseTimerRef.current = null
-    }
-  }
-
-  const scheduleHoverClose = () => {
-    cancelHoverClose()
-    hoverCloseTimerRef.current = window.setTimeout(() => {
-      setHoveredPoiId(null)
-    }, 350)
-  }
-  const scheduleHoverCloseEvent = useEffectEvent(scheduleHoverClose)
+  const selectedFeatureId = popoverPoiId ?? selectedMapboxPoi?.id ?? selectedPlaceId
 
   const projectPointForCard = useEffectEvent((coords: Coordinates, offsetY = 26) => {
     const map = mapRef.current
@@ -199,28 +184,31 @@ export function ItineraryMap({
     }
   })
 
-  const openPoiHover = useEffectEvent((placeId: string) => {
-    cancelHoverClose()
-    if (placeId === hoveredPoiId) return
+  const openPoiPopover = useEffectEvent((placeId: string) => {
     const place = visiblePlaces.find(item => item.id === placeId)
     if (!place) return
-    setHoveredPoiId(place.id)
-    setHoverCardPos(projectPointForCard([place.lng, place.lat], 20))
+    pickedCoordinatesRef.current = null
+    pickedMarkerRef.current?.remove()
+    pickedMarkerRef.current = null
+    setPickedPoint(null)
+    setSelectedMapboxResult(null)
+    searchMarkerRef.current?.remove()
+    searchMarkerRef.current = null
+    setSelectedMapboxPoi(null)
+    onCloseSelectedPlace()
+    setPopoverPoiId(current => (current === place.id ? null : place.id))
+    setPopoverCardPos(projectPointForCard([place.lng, place.lat], 24))
   })
 
-  const syncHoverCardPosition = useEffectEvent(() => {
-    if (!hoveredPoiId) return
-    const place = visiblePlaces.find(item => item.id === hoveredPoiId)
+  const syncPopoverCardPosition = useEffectEvent(() => {
+    if (!popoverPoiId) return
+    const place = visiblePlaces.find(item => item.id === popoverPoiId)
     if (!place) {
-      setHoveredPoiId(null)
+      setPopoverPoiId(null)
       return
     }
-    setHoverCardPos(projectPointForCard([place.lng, place.lat], 20))
+    setPopoverCardPos(projectPointForCard([place.lng, place.lat], 24))
   })
-
-  useEffect(() => {
-    return () => cancelHoverClose()
-  }, [])
 
   const resolveAddressAndAddCustomStop = async (
     coords: Coordinates,
@@ -246,8 +234,8 @@ export function ItineraryMap({
     onMapClick(coords, finalName || 'Điểm dừng tùy chỉnh', finalAddress || undefined)
   }
 
-  const handleAddHoverOrMapPlace = (place: MapPlacePoint) => {
-    setHoveredPoiId(null)
+  const handleAddPopoverPlace = (place: MapPlacePoint) => {
+    setPopoverPoiId(null)
     if (place.source === 'MAPBOX') {
       void resolveAddressAndAddCustomStop([place.lng, place.lat], place.name, place.address ?? undefined)
       return
@@ -270,26 +258,6 @@ export function ItineraryMap({
       lng: place.lng,
     })
   }
-
-  const chooseMapPoint = (placeId: string) => {
-    const place = visiblePlaces.find(item => item.id === placeId)
-    if (!place) {
-      onChoosePlaceId(placeId)
-      return
-    }
-    setHoveredPoiId(null)
-    setSelectedMapboxResult(null)
-    searchMarkerRef.current?.remove()
-    searchMarkerRef.current = null
-    if (place.source === 'MAPBOX') {
-      setSelectedMapboxPoi(place)
-      onCloseSelectedPlace()
-      return
-    }
-    setSelectedMapboxPoi(null)
-    onChoosePlaceId(place.id)
-  }
-  const chooseMapPointEvent = useEffectEvent(chooseMapPoint)
 
   // Local viewport substring filter + full-city Web DB search results (deduplicated)
   const effectiveDbSearchResults = useMemo(
@@ -366,7 +334,7 @@ export function ItineraryMap({
   const openPickedPoint = useEffectEvent((coords: Coordinates) => {
     const map = mapRef.current
     if (!map) return
-    setHoveredPoiId(null)
+    setPopoverPoiId(null)
     pickedCoordinatesRef.current = coords
     pickedMarkerRef.current?.remove()
     pickedMarkerRef.current = new mapboxgl.Marker({ color: '#EA580C' })
@@ -543,106 +511,105 @@ export function ItineraryMap({
     resizeObserver.observe(containerRef.current)
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right')
     let loaded = false
+    let disposed = false
     map.on('load', () => {
       loaded = true
       window.clearTimeout(loadTimer)
       setMapError('')
       map.resize()
-      registerPoiPinIcons(map)
 
-      // Route polylines drawn beneath POI pins and numbered stopover markers
-      map.addSource('itinerary-routes', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      })
-      map.addLayer({
-        id: 'itinerary-routes-casing',
-        type: 'line',
-        source: 'itinerary-routes',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: {
-          'line-color': '#FFFFFF',
-          'line-width': ['case', ['get', 'active'], 7.5, 5.5],
-          'line-opacity': 0.9,
-        },
-      })
-      map.addLayer({
-        id: 'itinerary-routes-line',
-        type: 'line',
-        source: 'itinerary-routes',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: {
-          'line-color': ['get', 'color'],
-          'line-width': ['case', ['get', 'active'], 4.5, 3],
-          'line-opacity': ['case', ['get', 'active'], 0.95, 0.72],
-        },
-      })
+      void registerPoiPinIcons(map).then(() => {
+        if (disposed || mapRef.current !== map) return
 
-      // No clustering: use Google Maps-style progressive collision detection via symbol-sort-key
-      map.addSource('discovery-places', {
-        type: 'geojson',
-        data: emptyMapPlaces,
-      })
-      map.addLayer({
-        id: 'place-points',
-        type: 'symbol',
-        source: 'discovery-places',
-        layout: {
-          'icon-image': ['case', ['get', 'selected'], 'poi-pin-selected', 'poi-pin-default'],
-          'icon-size': [
-            'interpolate', ['linear'], ['zoom'],
-            9, 0.72,
-            13, 0.92,
-            16, 1.08,
-          ],
-          'icon-anchor': 'bottom',
-          'icon-allow-overlap': false,
-          'icon-padding': 4,
-          'symbol-sort-key': ['get', 'sortKey'],
-          'text-field': ['step', ['zoom'], '', 12, ['get', 'name']],
-          'text-size': 11,
-          'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'],
-          'text-offset': [0, 0.35],
-          'text-anchor': 'top',
-          'text-max-width': 10,
-          'text-optional': true,
-          'text-allow-overlap': false,
-        },
-        paint: {
-          'text-color': '#1E3A5F',
-          'text-halo-color': '#FFFFFF',
-          'text-halo-width': 1.5,
-        },
-      })
+        // Route polylines drawn beneath POI pins and numbered stopover markers
+        map.addSource('itinerary-routes', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] },
+        })
+        map.addLayer({
+          id: 'itinerary-routes-casing',
+          type: 'line',
+          source: 'itinerary-routes',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: {
+            'line-color': '#FFFFFF',
+            'line-width': ['case', ['get', 'active'], 7.5, 5.5],
+            'line-opacity': 0.9,
+          },
+        })
+        map.addLayer({
+          id: 'itinerary-routes-line',
+          type: 'line',
+          source: 'itinerary-routes',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: {
+            'line-color': ['get', 'color'],
+            'line-width': ['case', ['get', 'active'], 4.5, 3],
+            'line-opacity': ['case', ['get', 'active'], 0.95, 0.72],
+          },
+        })
 
-      map.on('click', 'place-points', event => {
-        const placeId = event.features?.[0]?.properties?.id as string | undefined
-        if (placeId) chooseMapPointEvent(placeId)
-      })
-      map.on('mouseenter', 'place-points', event => {
-        map.getCanvas().style.cursor = 'pointer'
-        const placeId = event.features?.[0]?.properties?.id as string | undefined
-        if (placeId) openPoiHover(placeId)
-      })
-      map.on('mousemove', 'place-points', event => {
-        const placeId = event.features?.[0]?.properties?.id as string | undefined
-        if (placeId) openPoiHover(placeId)
-      })
-      map.on('mouseleave', 'place-points', () => {
-        map.getCanvas().style.cursor = ''
-        scheduleHoverCloseEvent()
-      })
+        // No clustering: use Google Maps-style progressive collision detection via symbol-sort-key
+        map.addSource('discovery-places', {
+          type: 'geojson',
+          data: emptyMapPlaces,
+        })
+        map.addLayer({
+          id: 'place-points',
+          type: 'symbol',
+          source: 'discovery-places',
+          layout: {
+            'icon-image': [
+              'concat',
+              'poi-pin-',
+              ['coalesce', ['get', 'markerCategory'], 'default'],
+              ['case', ['boolean', ['get', 'selected'], false], '-selected', ''],
+            ],
+            'icon-size': [
+              'interpolate', ['linear'], ['zoom'],
+              9, 0.72,
+              13, 0.92,
+              16, 1.08,
+            ],
+            'icon-anchor': 'bottom',
+            'icon-allow-overlap': false,
+            'icon-padding': 4,
+            'symbol-sort-key': ['get', 'sortKey'],
+            'text-field': ['step', ['zoom'], '', 12, ['get', 'name']],
+            'text-size': 11,
+            'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'],
+            'text-offset': [0, 0.35],
+            'text-anchor': 'top',
+            'text-max-width': 10,
+            'text-optional': true,
+            'text-allow-overlap': false,
+          },
+          paint: {
+            'text-color': '#1E3A5F',
+            'text-halo-color': '#FFFFFF',
+            'text-halo-width': 1.5,
+          },
+        })
 
-      captureViewport()
-      setMapReady(true)
+        map.on('click', 'place-points', event => {
+          const placeId = event.features?.[0]?.properties?.id as string | undefined
+          if (placeId) openPoiPopover(placeId)
+        })
+        map.on('mouseenter', 'place-points', () => {
+          map.getCanvas().style.cursor = 'pointer'
+        })
+        map.on('mouseleave', 'place-points', () => {
+          map.getCanvas().style.cursor = ''
+        })
+
+        captureViewport()
+        setMapReady(true)
+      })
     })
 
-    map.on('dragstart', () => {
-      setHoveredPoiId(null)
-    })
     map.on('move', () => {
       syncPickedPointPosition()
-      syncHoverCardPosition()
+      syncPopoverCardPosition()
     })
     map.on('moveend', scheduleViewport)
     map.on('error', event => {
@@ -662,6 +629,7 @@ export function ItineraryMap({
     })
     map.on('click', event => {
       if (map.queryRenderedFeatures(event.point, { layers: ['place-points'] }).length) return
+      setPopoverPoiId(null)
       const customStopName = pendingCustomStopNameRef.current
       if (customStopName) {
         pendingCustomStopNameRef.current = null
@@ -672,6 +640,7 @@ export function ItineraryMap({
     })
     requestAnimationFrame(() => map.resize())
     return () => {
+      disposed = true
       window.clearTimeout(loadTimer)
       if (viewportTimerRef.current !== null) window.clearTimeout(viewportTimerRef.current)
       resizeObserver.disconnect()
@@ -852,8 +821,8 @@ export function ItineraryMap({
   }
 
   const completedDayStops = dayStops.filter(stop => completedStopIds.includes(stop.id)).length
-  const hoveredPlace = hoveredPoiId
-    ? visiblePlaces.find(item => item.id === hoveredPoiId) ?? null
+  const popoverPlace = popoverPoiId
+    ? visiblePlaces.find(item => item.id === popoverPoiId) ?? null
     : null
 
   if (!token) {
@@ -1155,106 +1124,106 @@ export function ItineraryMap({
         </div>
       )}
 
-      <div className="absolute right-3 top-28 z-20 w-[min(20rem,calc(100%-1.5rem))]">
-        {!liveTracking ? (
-          <button
-            type="button"
-            className="ml-auto flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white/95 px-3 text-sm font-semibold text-[#1E3A5F] shadow-lg hover:bg-white"
-            onClick={startLiveTracking}
-          >
-            <Navigation size={16} />
-            Theo dõi trực tiếp
-          </button>
-        ) : (
-          <div className="rounded-xl border border-slate-200 bg-white/95 p-3 text-sm shadow-xl backdrop-blur">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="font-semibold text-[#1E3A5F]">Đang theo dõi vị trí</p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {completedDayStops}/{dayStops.length} điểm của ngày đã hoàn thành
-                </p>
-              </div>
-              <button
-                type="button"
-                className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100"
-                aria-label="Dừng theo dõi vị trí"
-                title="Dừng theo dõi"
-                onClick={stopLiveTracking}
-              >
-                <Square size={15} />
-              </button>
-            </div>
-            {liveTarget ? (
-              <div className="mt-3 border-t border-slate-100 pt-3">
-                <p className="text-xs text-slate-500">Điểm tiếp theo</p>
-                <button
-                  type="button"
-                  className="mt-0.5 block max-w-full truncate text-left font-semibold text-slate-800 hover:underline"
-                  onClick={() => onSelectStop(liveTarget.id)}
-                >
-                  {liveTarget.name}
-                </button>
-                {liveDistance !== null && (
-                  <p className="mt-1 text-xs text-slate-600">
-                    Cách khoảng{' '}
-                    {liveDistance < 1
-                      ? `${Math.round(liveDistance * 1000)} m`
-                      : `${liveDistance.toFixed(1)} km`}{' '}
-                    theo đường thẳng
+      {SHOW_LIVE_TRACKING_CONTROL && (
+        <div className="absolute right-3 top-28 z-20 w-[min(20rem,calc(100%-1.5rem))]">
+          {!liveTracking ? (
+            <button
+              type="button"
+              className="ml-auto flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white/95 px-3 text-sm font-semibold text-[#1E3A5F] shadow-lg hover:bg-white"
+              onClick={startLiveTracking}
+            >
+              <Navigation size={16} />
+              Theo dõi trực tiếp
+            </button>
+          ) : (
+            <div className="rounded-xl border border-slate-200 bg-white/95 p-3 text-sm shadow-xl backdrop-blur">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-semibold text-[#1E3A5F]">Đang theo dõi vị trí</p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {completedDayStops}/{dayStops.length} điểm của ngày đã hoàn thành
                   </p>
-                )}
+                </div>
                 <button
                   type="button"
-                  className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-[#1E3A5F] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#294e7b]"
+                  className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100"
+                  aria-label="Dừng theo dõi vị trí"
+                  title="Dừng theo dõi"
+                  onClick={stopLiveTracking}
+                >
+                  <Square size={15} />
+                </button>
+              </div>
+              {liveTarget ? (
+                <div className="mt-3 border-t border-slate-100 pt-3">
+                  <p className="text-xs text-slate-500">Điểm tiếp theo</p>
+                  <button
+                    type="button"
+                    className="mt-0.5 block max-w-full truncate text-left font-semibold text-slate-800 hover:underline"
+                    onClick={() => onSelectStop(liveTarget.id)}
+                  >
+                    {liveTarget.name}
+                  </button>
+                  {liveDistance !== null && (
+                    <p className="mt-1 text-xs text-slate-600">
+                      Cách khoảng{' '}
+                      {liveDistance < 1
+                        ? `${Math.round(liveDistance * 1000)} m`
+                        : `${liveDistance.toFixed(1)} km`}{' '}
+                      theo đường thẳng
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-[#1E3A5F] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#294e7b]"
+                    onClick={() =>
+                      setCompletedStopIds(previous =>
+                        previous.includes(liveTarget.id) ? previous : [...previous, liveTarget.id],
+                      )
+                    }
+                  >
+                    <Check size={13} />
+                    Đánh dấu đã đến
+                  </button>
+                </div>
+              ) : (
+                <p className="mt-3 border-t border-slate-100 pt-3 text-xs font-medium text-emerald-700">
+                  Đã hoàn thành các điểm dừng của ngày này.
+                </p>
+              )}
+              {liveLocation && (
+                <button
+                  type="button"
+                  className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E3A5F] hover:underline"
                   onClick={() =>
-                    setCompletedStopIds(previous =>
-                      previous.includes(liveTarget.id) ? previous : [...previous, liveTarget.id],
-                    )
+                    mapRef.current?.flyTo({ center: liveLocation.coordinates, zoom: 15, duration: 500 })
                   }
                 >
-                  <Check size={13} />
-                  Đánh dấu đã đến
+                  <LocateFixed size={13} />
+                  Đưa bản đồ về vị trí của tôi
                 </button>
-              </div>
-            ) : (
-              <p className="mt-3 border-t border-slate-100 pt-3 text-xs font-medium text-emerald-700">
-                Đã hoàn thành các điểm dừng của ngày này.
-              </p>
-            )}
-            {liveLocation && (
-              <button
-                type="button"
-                className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E3A5F] hover:underline"
-                onClick={() =>
-                  mapRef.current?.flyTo({ center: liveLocation.coordinates, zoom: 15, duration: 500 })
-                }
-              >
-                <LocateFixed size={13} />
-                Đưa bản đồ về vị trí của tôi
-              </button>
-            )}
-          </div>
-        )}
-        {liveLocationError && (
-          <div
-            role="alert"
-            className="mt-2 rounded-lg border border-amber-200 bg-white/95 px-3 py-2 text-xs text-amber-800 shadow"
-          >
-            {liveLocationError}
-          </div>
-        )}
-      </div>
+              )}
+            </div>
+          )}
+          {liveLocationError && (
+            <div
+              role="alert"
+              className="mt-2 rounded-lg border border-amber-200 bg-white/95 px-3 py-2 text-xs text-amber-800 shadow"
+            >
+              {liveLocationError}
+            </div>
+          )}
+        </div>
+      )}
 
-      {hoveredPlace && hoverCardPos && !pickedPoint && (
+      {popoverPlace && popoverCardPos && !pickedPoint && (
         <ItineraryPoiHoverCard
-          key={hoveredPlace.id}
-          place={hoveredPlace}
+          key={popoverPlace.id}
+          place={popoverPlace}
           city={city}
-          position={hoverCardPos}
-          onMouseEnter={cancelHoverClose}
-          onMouseLeave={scheduleHoverClose}
-          onAdd={handleAddHoverOrMapPlace}
-          onClose={() => setHoveredPoiId(null)}
+          position={popoverCardPos}
+          onAdd={handleAddPopoverPlace}
+          onClose={() => setPopoverPoiId(null)}
         />
       )}
 
@@ -1354,7 +1323,7 @@ export function ItineraryMap({
         </div>
       )}
       <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded-full bg-white/95 px-3 py-1.5 text-[11px] text-slate-600 shadow ring-1 ring-slate-200/70 sm:block">
-        Rê chuột vào marker xem nhanh · Nhấp đúp bản đồ để thêm điểm dừng · © Mapbox
+        Bấm vào marker xem nhanh · Nhấp đúp bản đồ để thêm điểm dừng · © Mapbox
       </div>
     </div>
   )

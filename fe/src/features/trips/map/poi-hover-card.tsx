@@ -18,8 +18,8 @@ export function ItineraryPoiHoverCard({
   place: MapPlacePoint
   city: string
   position: { x: number; y: number }
-  onMouseEnter: () => void
-  onMouseLeave: () => void
+  onMouseEnter?: () => void
+  onMouseLeave?: () => void
   onAdd: (place: MapPlacePoint) => void
   onClose: () => void
 }) {

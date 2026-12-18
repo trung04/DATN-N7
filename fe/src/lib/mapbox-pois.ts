@@ -39,9 +39,19 @@ function classify(properties: Record<string, unknown>): { code: string | null; n
   const broadClass = text(properties, 'class')?.toLowerCase() ?? ''
   const type = text(properties, 'type') ?? text(properties, 'category_en') ?? ''
   const normalizedType = type.toLowerCase()
-  if (broadClass === 'lodging' || /hotel|hostel|motel|resort/.test(normalizedType)) return { code: 'HOTEL', name: 'Khách sạn' }
-  if (broadClass === 'food_and_drink' || /restaurant|cafe|coffee|bar|food/.test(normalizedType)) return { code: 'RESTAURANT', name: 'Nhà hàng' }
-  if (['arts_and_entertainment', 'historic', 'landmark', 'park_like', 'sport_and_leisure', 'visitor_amenities'].includes(broadClass)) return { code: 'ATTRACTION', name: 'Điểm tham quan' }
+  if (broadClass === 'lodging' || /hotel|hostel|motel|resort|guest_house/.test(normalizedType)) {
+    return { code: 'HOTEL', name: 'Khách sạn' }
+  }
+  if (broadClass === 'food_and_drink' || /restaurant|cafe|coffee|bar|pub|bakery|tea|food/.test(normalizedType)) {
+    const isCafe = /cafe|coffee|tea|bakery/.test(normalizedType)
+    return { code: 'RESTAURANT', name: isCafe ? 'Quán cà phê' : 'Nhà hàng' }
+  }
+  if (['arts_and_entertainment', 'historic', 'landmark', 'park_like', 'sport_and_leisure', 'visitor_amenities'].includes(broadClass)) {
+    return { code: 'ATTRACTION', name: 'Điểm tham quan' }
+  }
+  if (broadClass === 'store_like' || broadClass === 'food_and_drink_stores') {
+    return { code: null, name: type || 'Mua sắm' }
+  }
   return { code: null, name: type || null }
 }
 
