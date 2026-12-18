@@ -360,6 +360,35 @@ describe('Bookings API (e2e)', () => {
       });
   });
 
+  it('accepts touristStatus and serializes hotelName in the booking list response', async () => {
+    service.findPageForActor.mockResolvedValue({
+      items: [entity({ hotelName: 'Sun Hotel' })],
+      total: 1,
+    });
+
+    await request(app.getHttpServer())
+      .get('/api/v1/bookings?page=1&limit=12&touristStatus=PENDING_PAYMENT')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.meta).toEqual({ page: 1, limit: 12, total: 1 });
+        expect(body.data).toHaveLength(1);
+        expect(body.data[0]).toMatchObject({
+          id: bookingId,
+          hotelId,
+          hotelName: 'Sun Hotel',
+        });
+      });
+
+    expect(service.findPageForActor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        page: 1,
+        limit: 12,
+        touristStatus: 'PENDING_PAYMENT',
+      }),
+      { id: touristId, role: UserRole.TOURIST },
+    );
+  });
+
   it('does not expose a hard-delete booking endpoint', async () => {
     await request(app.getHttpServer())
       .delete(`/api/v1/bookings/${bookingId}`)

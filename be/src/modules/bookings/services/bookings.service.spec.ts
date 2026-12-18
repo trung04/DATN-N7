@@ -13,6 +13,7 @@ import {
 } from '../../rooms/entities/room.entity';
 import { RoomsService } from '../../rooms/services/rooms.service';
 import type { CreateBookingRequest } from '../dtos/requests/create-booking.request';
+import { ListBookingsRequest } from '../dtos/requests/list-bookings.request';
 import {
   BookingEntity,
   BookingStatus,
@@ -143,7 +144,7 @@ describe('BookingsService', () => {
   >;
   let roomsService: jest.Mocked<Pick<RoomsService, 'findEntitiesByIds' | 'listGuestPolicies'>>;
   let hotelsService: jest.Mocked<
-    Pick<HotelsService, 'assertActive' | 'assertManagedBy' | 'findById'>
+    Pick<HotelsService, 'assertActive' | 'assertManagedBy' | 'findById' | 'findIdsByName' | 'findNamesByIds'>
   >;
   let notificationsService: jest.Mocked<Pick<NotificationsService, 'createOnce'>>;
   let bookingSettingsRepository: jest.Mocked<BookingSettingsRepository>;
@@ -186,9 +187,11 @@ describe('BookingsService', () => {
       listGuestPolicies: jest.fn().mockResolvedValue([]),
     };
     hotelsService = {
-      assertActive: jest.fn().mockResolvedValue({ id: hotelId, checkInTime: '14:00' }),
-      assertManagedBy: jest.fn().mockResolvedValue({ id: hotelId, checkOutTime: '12:00:00' }),
-      findById: jest.fn().mockResolvedValue({ id: hotelId, checkOutTime: '12:00:00' }),
+      assertActive: jest.fn().mockResolvedValue({ id: hotelId, name: 'Sun Hotel', checkInTime: '14:00' }),
+      assertManagedBy: jest.fn().mockResolvedValue({ id: hotelId, name: 'Sun Hotel', checkOutTime: '12:00:00' }),
+      findById: jest.fn().mockResolvedValue({ id: hotelId, name: 'Sun Hotel', checkOutTime: '12:00:00' }),
+      findIdsByName: jest.fn().mockResolvedValue([]),
+      findNamesByIds: jest.fn().mockResolvedValue(new Map([[hotelId, 'Sun Hotel']])),
     };
     cancellationPoliciesService.getCompleteScheduleForBooking.mockResolvedValue({
       hotelId,
@@ -856,6 +859,35 @@ describe('BookingsService', () => {
       { refundAmount: 2_000, refundTransactionId: 'FT-MB-2000' },
       { id: touristId, role: UserRole.ADMIN },
     )).rejects.toThrow('in its current state');
+  });
+
+  it('hydrates hotelName on findById and forwards touristStatus and matchingHotelIds on findPage', async () => {
+    const item = booking();
+    repository.findById.mockResolvedValue(item);
+    const loaded = await service.findByIdForActor(bookingId, { id: touristId, role: UserRole.TOURIST });
+    expect(loaded.hotelName).toBe('Sun Hotel');
+    expect(hotelsService.findNamesByIds).toHaveBeenCalledWith([hotelId]);
+
+    hotelsService.findIdsByName.mockResolvedValue([hotelId]);
+    repository.findPage.mockResolvedValue({ items: [booking()], total: 1 });
+    const query = Object.assign(new ListBookingsRequest(), {
+      page: 1,
+      limit: 12,
+      search: 'Sun',
+      touristStatus: 'PENDING_PAYMENT' as const,
+    });
+    const page = await service.findPageForActor(query, { id: touristId, role: UserRole.TOURIST });
+
+    expect(hotelsService.findIdsByName).toHaveBeenCalledWith('Sun', undefined);
+    expect(repository.findPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        touristId,
+        search: 'Sun',
+        matchingHotelIds: [hotelId],
+        touristStatus: 'PENDING_PAYMENT',
+      }),
+    );
+    expect(page.items[0]?.hotelName).toBe('Sun Hotel');
   });
 
 });

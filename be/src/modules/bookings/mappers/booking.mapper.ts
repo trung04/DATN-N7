@@ -11,6 +11,7 @@ export class BookingMapper {
     return {
       id: booking.id,
       hotelId: booking.hotelId,
+      hotelName: booking.hotelName ?? null,
       touristId: booking.touristId,
       bookingCode: booking.bookingCode,
       createdAt: booking.createdAt.toISOString(),

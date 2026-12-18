@@ -16,10 +16,21 @@ import {
   RefundStatus,
   SettlementStatus,
 } from '../../entities/booking.entity';
-import type { BookingSortField } from '../../interfaces/booking.repository.interface';
+import type {
+  BookingSortField,
+  TouristBookingStatus,
+} from '../../interfaces/booking.repository.interface';
 
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
+
+export enum TouristBookingStatusQuery {
+  PENDING_PAYMENT = 'PENDING_PAYMENT',
+  CONFIRMED = 'CONFIRMED',
+  COMPLETED = 'COMPLETED',
+  CANCELLED = 'CANCELLED',
+  EXPIRED = 'EXPIRED',
+}
 
 export enum BookingSortFieldQuery {
   CREATED_AT = 'createdAt',
@@ -62,6 +73,10 @@ export class ListBookingsRequest {
   @IsOptional()
   @IsEnum(BookingStatus)
   bookingStatus?: BookingStatus;
+
+  @IsOptional()
+  @IsEnum(TouristBookingStatusQuery)
+  touristStatus?: TouristBookingStatus;
 
   @IsOptional()
   @IsEnum(PaymentStatus)

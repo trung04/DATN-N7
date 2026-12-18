@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
+import { In, QueryFailedError, Repository, SelectQueryBuilder } from 'typeorm';
 import { BookingEntity, BookingStatus, PaymentProvider, PaymentStatus, RefundStatus, SettlementStatus } from '../entities/booking.entity';
 import { BookingIdempotencyKeyEntity } from '../entities/booking-idempotency-key.entity';
 import { BookingRoomEntity } from '../entities/booking-room.entity';
@@ -111,18 +111,25 @@ export class TypeOrmBookingRepository implements BookingRepository {
     return this.findById(record.bookingId);
   }
 
-  async findPage(options: FindBookingsOptions): Promise<BookingPage> {
-    const query = this.repository
-      .createQueryBuilder('booking')
-      .leftJoinAndSelect('booking.roomItems', 'roomItem')
-      .leftJoinAndSelect('roomItem.childGuests', 'childGuest');
-
+  private applyFilters(
+    query: SelectQueryBuilder<BookingEntity>,
+    options: FindBookingsOptions,
+  ): SelectQueryBuilder<BookingEntity> {
     if (options.search) {
       const escapedSearch = options.search.replace(/[\\%_]/g, '\\$&');
+      const hotelMatch = options.matchingHotelIds?.length
+        ? ' OR booking.hotelId IN (:...matchingHotelIds)'
+        : '';
       query.andWhere(
         `(booking.bookingCode ILIKE :search ESCAPE '\\'
-          OR booking.guestName ILIKE :search ESCAPE '\\')`,
-        { search: `%${escapedSearch}%` },
+          OR booking.guestName ILIKE :search ESCAPE '\\'
+          OR booking.guestEmail ILIKE :search ESCAPE '\\'${hotelMatch})`,
+        {
+          search: `%${escapedSearch}%`,
+          ...(options.matchingHotelIds?.length
+            ? { matchingHotelIds: options.matchingHotelIds }
+            : {}),
+        },
       );
     }
     if (options.hotelId) {
@@ -139,6 +146,33 @@ export class TypeOrmBookingRepository implements BookingRepository {
       query.andWhere('booking.bookingStatus = :bookingStatus', {
         bookingStatus: options.bookingStatus,
       });
+    }
+    if (options.touristStatus) {
+      if (
+        options.touristStatus === 'CONFIRMED' ||
+        options.touristStatus === 'COMPLETED' ||
+        options.touristStatus === 'CANCELLED'
+      ) {
+        query.andWhere('booking.bookingStatus = :touristBookingStatus', {
+          touristBookingStatus: options.touristStatus,
+        });
+      } else if (options.touristStatus === 'EXPIRED') {
+        query.andWhere(
+          '(booking.bookingStatus = :pendingStatus AND (booking.paymentStatus = :expiredPayment OR booking.reservationExpiresAt <= now()))',
+          {
+            pendingStatus: BookingStatus.PENDING,
+            expiredPayment: PaymentStatus.EXPIRED,
+          },
+        );
+      } else if (options.touristStatus === 'PENDING_PAYMENT') {
+        query.andWhere(
+          '(booking.bookingStatus = :pendingStatus AND booking.paymentStatus <> :expiredPayment AND booking.reservationExpiresAt > now())',
+          {
+            pendingStatus: BookingStatus.PENDING,
+            expiredPayment: PaymentStatus.EXPIRED,
+          },
+        );
+      }
     }
     if (options.paymentStatus) {
       query.andWhere('booking.paymentStatus = :paymentStatus', {
@@ -165,20 +199,42 @@ export class TypeOrmBookingRepository implements BookingRepository {
         createdTo: options.createdTo,
       });
     }
+    return query;
+  }
 
+  async findPage(options: FindBookingsOptions): Promise<BookingPage> {
     const sortColumns: Record<FindBookingsOptions['sortBy'], string> = {
       createdAt: 'booking.createdAt',
       bookingCode: 'booking.bookingCode',
       totalAmount: 'booking.totalAmount',
       amount: 'booking.amount',
     };
+    const offset = (options.page - 1) * options.limit;
 
-    const [items, total] = await query
-      .orderBy(sortColumns[options.sortBy], options.sortOrder)
-      .addOrderBy('booking.id', 'ASC')
-      .skip((options.page - 1) * options.limit)
-      .take(options.limit)
-      .getManyAndCount();
+    const [countRow, idRows] = await Promise.all([
+      this.applyFilters(this.repository.createQueryBuilder('booking'), options)
+        .select('COUNT(*)::int', 'total')
+        .getRawOne<{ total: number }>(),
+      this.applyFilters(this.repository.createQueryBuilder('booking'), options)
+        .select('booking.id', 'id')
+        .orderBy(sortColumns[options.sortBy], options.sortOrder)
+        .addOrderBy('booking.id', 'ASC')
+        .offset(offset)
+        .limit(options.limit)
+        .getRawMany<{ id: string }>(),
+    ]);
+
+    const total = Number(countRow?.total ?? 0);
+    const ids = idRows.map((row) => row.id);
+    if (!ids.length) return { items: [], total };
+
+    const detailed = await this.repository.find({
+      where: { id: In(ids) },
+      relations: { roomItems: { childGuests: true } },
+      relationLoadStrategy: 'query',
+    });
+    const byId = new Map(detailed.map((booking) => [booking.id, booking]));
+    const items = ids.map((id) => byId.get(id)!).filter(Boolean);
     for (const booking of items) this.sortRoomItems(booking);
     return { items, total };
   }

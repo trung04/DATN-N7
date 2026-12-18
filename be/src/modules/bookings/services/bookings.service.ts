@@ -281,6 +281,7 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
         expiresAt: new Date(Date.now() + idempotencyTtlHours * 3_600_000),
       },
     );
+    created.booking.hotelName = hotel.name;
     if (!created.replayed) {
       await this.notify(
         created.booking,
@@ -431,7 +432,7 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
     return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi-VN');
   }
 
-  findPage(input: ListBookingsRequest): Promise<BookingPage> {
+  async findPage(input: ListBookingsRequest): Promise<BookingPage> {
     if (
       input.createdFrom &&
       input.createdTo &&
@@ -439,13 +440,22 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
     ) {
       throw new InvalidBookingDateRangeException();
     }
-    return this.repository.findPage({
+    const matchingHotelIds =
+      input.search && this.hotelsService.findIdsByName
+        ? await this.hotelsService.findIdsByName(
+            input.search,
+            input.hotelId ? [input.hotelId] : undefined,
+          )
+        : undefined;
+    const page = await this.repository.findPage({
       page: input.page,
       limit: input.limit,
       search: input.search,
+      matchingHotelIds,
       hotelId: input.hotelId,
       touristId: input.touristId,
       bookingStatus: input.bookingStatus,
+      touristStatus: input.touristStatus,
       paymentStatus: input.paymentStatus,
       settlementStatus: input.settlementStatus,
       refundStatus: input.refundStatus,
@@ -454,6 +464,8 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
       sortBy: input.sortBy,
       sortOrder: input.sortOrder,
     });
+    await this.hydrateHotelNames(page.items);
+    return page;
   }
 
   async findPageForActor(
@@ -478,7 +490,25 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
   async findById(id: string): Promise<BookingEntity> {
     const booking = await this.repository.findById(id);
     if (!booking) throw new BookingNotFoundException(id);
+    await this.hydrateHotelNames([booking]);
     return booking;
+  }
+
+  private async hydrateHotelNames(bookings: BookingEntity[]): Promise<void> {
+    const hotelIds = [
+      ...new Set(
+        bookings
+          .filter((booking) => !booking.hotelName)
+          .map((booking) => booking.hotelId),
+      ),
+    ];
+    if (!hotelIds.length || !this.hotelsService.findNamesByIds) return;
+    const names = await this.hotelsService.findNamesByIds(hotelIds);
+    for (const booking of bookings) {
+      if (!booking.hotelName) {
+        booking.hotelName = names.get(booking.hotelId) ?? null;
+      }
+    }
   }
 
   async findByIdForActor(

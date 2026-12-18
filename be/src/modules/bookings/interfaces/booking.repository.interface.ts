@@ -14,13 +14,22 @@ export const BOOKING_REPOSITORY = Symbol('BOOKING_REPOSITORY');
 export type BookingSortField =
   'createdAt' | 'bookingCode' | 'totalAmount' | 'amount';
 
+export type TouristBookingStatus =
+  | 'PENDING_PAYMENT'
+  | 'CONFIRMED'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'EXPIRED';
+
 export interface FindBookingsOptions {
   page: number;
   limit: number;
   search?: string;
+  matchingHotelIds?: string[];
   hotelId?: string;
   touristId?: string;
   bookingStatus?: BookingStatus;
+  touristStatus?: TouristBookingStatus;
   paymentStatus?: PaymentStatus;
   settlementStatus?: SettlementStatus;
   refundStatus?: RefundStatus;
