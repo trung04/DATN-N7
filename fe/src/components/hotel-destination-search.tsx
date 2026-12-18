@@ -55,7 +55,12 @@ export function HotelDestinationSearch({ value, onChange, onSelect, hotels, dest
   const options = useMemo(() => {
     const resolvedHotels = hotels ?? lazyHotelsData ?? []
     const resolvedDestinations = destinations ?? (activeQuery ? lazyPlacesData ?? [] : [])
-    return buildHotelSearchOptions(resolvedHotels, resolvedDestinations, value === 'Gần tôi' ? '' : value)
+    return buildHotelSearchOptions(
+      resolvedHotels,
+      resolvedDestinations,
+      value === 'Gần tôi' ? '' : value,
+      destinations === undefined,
+    )
   }, [hotels, lazyHotelsData, destinations, activeQuery, lazyPlacesData, value])
   const heading = value.trim() && value !== 'Gần tôi' ? 'Gợi ý phù hợp' : 'Điểm đến phổ biến'
   const optionCount = options.length + 1
