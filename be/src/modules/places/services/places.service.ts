@@ -155,6 +155,7 @@ export class PlacesService {
       minRating: input.minRating,
       sortBy: input.sortBy,
       sortOrder: input.sortOrder,
+      ...(input.ids && { ids: input.ids }),
       ...(rankedIds && { rankedIds }),
     });
   }

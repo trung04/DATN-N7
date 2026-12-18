@@ -398,4 +398,19 @@ describe('HotelsService', () => {
     await expect(service.findNamesByIds([hotelId])).resolves.toBe(names);
     expect(repository.findNamesByIds).toHaveBeenCalledWith([hotelId]);
   });
+
+  it('forwards ids filter when listing public hotels', async () => {
+    repository.findPage.mockResolvedValue({ items: [hotel()], total: 1 });
+    const query = Object.assign(new ListHotelsRequest(), {
+      page: 1,
+      limit: 20,
+      ids: [hotelId],
+    });
+
+    await service.findPublicPage(query);
+
+    expect(repository.findPage).toHaveBeenCalledWith(
+      expect.objectContaining({ ids: [hotelId], status: HotelStatus.ACTIVE }),
+    );
+  });
 });

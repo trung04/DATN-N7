@@ -92,6 +92,7 @@ export class HotelsService {
       search: input.search,
       ownerUserId: input.ownerUserId,
       placeId: input.placeId,
+      ...(input.ids && { ids: input.ids }),
       status: input.status,
       excludedStatus,
       view: input.view,

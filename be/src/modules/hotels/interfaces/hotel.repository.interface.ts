@@ -18,6 +18,7 @@ export interface FindHotelsOptions {
   search?: string;
   ownerUserId?: string;
   placeId?: string;
+  ids?: readonly string[];
   status?: HotelStatus;
   excludedStatus?: HotelStatus;
   view?: 'full' | 'options';

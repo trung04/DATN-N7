@@ -98,6 +98,9 @@ export class TypeOrmHotelRepository implements HotelRepository {
         ownerUserId: options.ownerUserId,
       });
     }
+    if (options.ids?.length) {
+      query.andWhere('hotel.id IN (:...ids)', { ids: options.ids });
+    }
     if (options.placeId) {
       query.andWhere('hotel.placeId = :placeId', { placeId: options.placeId });
     }
@@ -113,6 +116,9 @@ export class TypeOrmHotelRepository implements HotelRepository {
   }
 
   async findPage(options: FindHotelsOptions): Promise<HotelPage> {
+    if (options.ids && options.ids.length === 0) {
+      return { items: [], total: 0 };
+    }
     const sortColumns: Record<FindHotelsOptions['sortBy'], string> = {
       createdAt: 'hotel.createdAt',
       name: 'hotel.name',

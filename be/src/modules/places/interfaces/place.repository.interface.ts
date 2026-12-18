@@ -21,6 +21,7 @@ export interface FindPlacesOptions {
   minRating?: number;
   sortBy: PlaceSortField;
   sortOrder: 'ASC' | 'DESC';
+  ids?: readonly string[];
   rankedIds?: readonly string[];
 }
 
@@ -144,6 +145,7 @@ export interface PlaceReviewsPageData {
 
 export interface PlaceCatalogOptions {
   cities: string[];
+  cityCounts?: Record<string, number>;
   categories: PlaceCategoryData[];
   topics: PlaceCategoryData[];
 }
