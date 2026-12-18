@@ -3,9 +3,9 @@ import { api } from '@/services/api/client'
 import { isMock, repo } from '@/services'
 import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
-import type { Booking, Destination, MapPlaceQuery, Payment, PreferenceOptions, Refund, TouristBookingQuery, TravelPreference } from '@/types/domain'
+import type { Booking, Destination, Hotel, MapPlaceQuery, Payment, PreferenceOptions, Refund, TouristBookingQuery, TravelPreference } from '@/types/domain'
 import type { PublicPlacePage, PublicPlaceQuery } from '@/services/api/client'
-import type { DataPage } from '@/lib/pagination'
+import { fetchAllPages, type DataPage } from '@/lib/pagination'
 import { loadMapPois } from '@/lib/mapbox-pois'
 
 async function mockPublicPlaces(query: PublicPlaceQuery): Promise<PublicPlacePage<Destination>> {
@@ -24,10 +24,11 @@ async function mockPublicPlaces(query: PublicPlaceQuery): Promise<PublicPlacePag
 }
 
 export const useCatalog = () => useQuery({ queryKey: queryKeys.catalog, queryFn: repo.publicData })
-export function usePublicPlaces(query: PublicPlaceQuery) {
+export function usePublicPlaces(query: PublicPlaceQuery, enabled = true) {
   return useQuery({
     queryKey: queryKeys.publicPlaces(query),
     queryFn: ({ signal }) => isMock ? mockPublicPlaces(query) : api.publicPlaces(query, signal),
+    enabled,
     placeholderData: previous => previous,
   })
 }
@@ -50,8 +51,13 @@ export function usePublicPlaceOptions() {
     queryFn: async ({ signal }) => {
       if (!isMock) return api.publicPlaceOptions(signal)
       const destinations = (await repo.publicData()).destinations
+      const cityCounts: Record<string, number> = {}
+      for (const place of destinations) {
+        if (place.city) cityCounts[place.city] = (cityCounts[place.city] ?? 0) + 1
+      }
       return {
         cities: [...new Set(destinations.map(place => place.city).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'vi')),
+        cityCounts,
         categories: [...new Set(destinations.map(place => place.category).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'vi')).map(name => ({ code: name, name })),
         topics: [...new Set(destinations.flatMap(place => place.tags).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'vi')).map(name => ({ code: name, name })),
       }
@@ -254,6 +260,96 @@ export function usePublicHotelRooms(hotelId: string | undefined) {
     enabled: Boolean(hotelId),
     staleTime: 2 * 60 * 1000,
   })
+}
+
+export function usePublicAmenities() {
+  return useQuery({
+    queryKey: queryKeys.publicAmenities,
+    queryFn: async () => {
+      if (isMock) {
+        const catalog = await repo.publicData()
+        return [...new Set(catalog.hotels.flatMap(hotel => hotel.amenities))].sort((a, b) => a.localeCompare(b, 'vi'))
+      }
+      const page = await api.amenities(1, 100)
+      return page.data.map(amenity => amenity.name).sort((a, b) => a.localeCompare(b, 'vi'))
+    },
+    staleTime: 10 * 60 * 1000,
+  })
+}
+
+export function useFeaturedHotels(limit = 4) {
+  return useQuery({
+    queryKey: queryKeys.featuredHotels(limit),
+    queryFn: async ({ signal }): Promise<Hotel[]> => {
+      if (!isMock) {
+        const page = await api.publicHotelsPage({ page: 1, limit, sortBy: 'createdAt', sortOrder: 'DESC' }, signal)
+        return page.data
+      }
+      const catalog = await repo.publicData()
+      return catalog.hotels.slice(0, limit).map(hotel => {
+        const prices = catalog.rooms.filter(room => room.hotelId === hotel.id).map(room => room.basePrice)
+        return prices.length ? { ...hotel, minPrice: Math.min(...prices) } : hotel
+      })
+    },
+    staleTime: 2 * 60 * 1000,
+  })
+}
+
+export function usePublicHotelSearchCatalog(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.publicHotelSearchCatalog,
+    queryFn: async ({ signal }): Promise<Hotel[]> => {
+      if (isMock) return (await repo.publicData()).hotels
+      return fetchAllPages(page => api.publicHotelsPage(
+        { page, limit: 100, sortBy: 'name', sortOrder: 'ASC', view: 'options' },
+        signal,
+      ))
+    },
+    enabled,
+    staleTime: 5 * 60 * 1000,
+  })
+}
+
+export function useHydratedFavorites() {
+  const user = useSession(s => s.user)
+  const favoritesQuery = useFavorites()
+  const items = favoritesQuery.data ?? []
+  const placeIds = items.filter(favorite => favorite.targetType === 'PLACE').map(favorite => favorite.targetId)
+  const hotelIds = items.filter(favorite => favorite.targetType === 'HOTEL').map(favorite => favorite.targetId)
+  const signature = [...placeIds].sort().join(',') + '|' + [...hotelIds].sort().join(',')
+
+  const hydratedQuery = useQuery({
+    queryKey: queryKeys.hydratedFavorites(user?.id, signature),
+    queryFn: async ({ signal }): Promise<{ destinations: Destination[]; hotels: Hotel[] }> => {
+      if (!placeIds.length && !hotelIds.length) return { destinations: [], hotels: [] }
+      if (isMock) {
+        const catalog = await repo.publicData()
+        const placeSet = new Set(placeIds)
+        const hotelSet = new Set(hotelIds)
+        return {
+          destinations: catalog.destinations.filter(item => placeSet.has(item.id)),
+          hotels: catalog.hotels
+            .filter(item => hotelSet.has(item.id))
+            .map(hotel => {
+              const prices = catalog.rooms.filter(room => room.hotelId === hotel.id).map(room => room.basePrice)
+              return prices.length ? { ...hotel, minPrice: Math.min(...prices) } : hotel
+            }),
+        }
+      }
+      const [destinations, hotels] = await Promise.all([
+        placeIds.length ? api.publicPlacesByIds(placeIds, signal) : Promise.resolve([]),
+        hotelIds.length ? api.publicHotelsByIds(hotelIds, signal) : Promise.resolve([]),
+      ])
+      return { destinations, hotels }
+    },
+    enabled: user?.role === 'tourist' && Boolean(favoritesQuery.data),
+  })
+
+  return {
+    data: hydratedQuery.data,
+    isLoading: favoritesQuery.isLoading || (Boolean(items.length) && hydratedQuery.isPending),
+    error: favoritesQuery.error ?? hydratedQuery.error,
+  }
 }
 
 export function useBookingsPage(query: TouristBookingQuery) {

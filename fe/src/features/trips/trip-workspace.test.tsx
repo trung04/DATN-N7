@@ -67,7 +67,14 @@ vi.mock('@/hooks/data', () => ({
     isLoading: false,
     error: null,
   }),
-  usePublicPlace: () => ({ data: null, isFetching: false, error: null }),
+  usePublicPlace: (placeId?: string) => ({
+    data: placeId === 'place-1'
+      ? { id: 'place-1', name: 'Bảo tàng Chăm', city: 'Đà Nẵng', region: 'Hải Châu', category: 'Điểm tham quan', description: '', tags: [], price: 0 }
+      : null,
+    isLoading: false,
+    isFetching: false,
+    error: null,
+  }),
   useCatalog: () => ({
     data: { destinations: [{ id: 'place-1', name: 'Bảo tàng Chăm', city: 'Đà Nẵng', region: 'Hải Châu', category: 'Điểm tham quan', description: '', tags: [], price: 0 }] },
     isLoading: false,

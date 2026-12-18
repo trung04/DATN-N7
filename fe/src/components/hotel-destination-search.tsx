@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Building2, LoaderCircle, LocateFixed, MapPin, X } from 'lucide-react'
+import { usePublicHotelSearchCatalog, usePublicPlaces } from '@/hooks/data'
 import { buildHotelSearchOptions, type HotelSearchSelection } from '@/lib/hotel-search'
 import type { Destination, Hotel } from '@/types/domain'
 
@@ -7,8 +8,8 @@ interface HotelDestinationSearchProps {
   value: string
   onChange: (value: string) => void
   onSelect: (selection: HotelSearchSelection) => void
-  hotels: Hotel[]
-  destinations: Destination[]
+  hotels?: Hotel[]
+  destinations?: Destination[]
   isLoading?: boolean
   hasError?: boolean
   onRetry?: () => void
@@ -25,7 +26,37 @@ export function HotelDestinationSearch({ value, onChange, onSelect, hotels, dest
   const [activeIndex, setActiveIndex] = useState(-1)
   const [locating, setLocating] = useState(false)
   const [locationError, setLocationError] = useState('')
-  const options = useMemo(() => buildHotelSearchOptions(hotels, destinations, value === 'Gần tôi' ? '' : value), [hotels, destinations, value])
+  const rawQuery = value === 'Gần tôi' ? '' : value.trim()
+  const [debouncedQuery, setDebouncedQuery] = useState('')
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(rawQuery), 250)
+    return () => window.clearTimeout(timer)
+  }, [rawQuery])
+  const activeQuery = rawQuery ? debouncedQuery : ''
+  const lazyHotels = usePublicHotelSearchCatalog(open && hotels === undefined)
+  const lazyPlaces = usePublicPlaces(
+    { page: 1, limit: 30, search: activeQuery, sortBy: 'averageRating', sortOrder: 'DESC' },
+    open && destinations === undefined && activeQuery.length > 0,
+  )
+  const resolvedLoading = isLoading ?? (
+    (hotels === undefined && open && lazyHotels.isPending)
+    || (destinations === undefined && open && Boolean(activeQuery) && lazyPlaces.isPending)
+  )
+  const resolvedError = hasError ?? Boolean(
+    (hotels === undefined && lazyHotels.error)
+    || (destinations === undefined && activeQuery && lazyPlaces.error),
+  )
+  const resolvedRetry = onRetry ?? (() => {
+    if (hotels === undefined) void lazyHotels.refetch()
+    if (destinations === undefined && activeQuery) void lazyPlaces.refetch()
+  })
+  const lazyHotelsData = lazyHotels.data
+  const lazyPlacesData = lazyPlaces.data?.data
+  const options = useMemo(() => {
+    const resolvedHotels = hotels ?? lazyHotelsData ?? []
+    const resolvedDestinations = destinations ?? (activeQuery ? lazyPlacesData ?? [] : [])
+    return buildHotelSearchOptions(resolvedHotels, resolvedDestinations, value === 'Gần tôi' ? '' : value)
+  }, [hotels, lazyHotelsData, destinations, activeQuery, lazyPlacesData, value])
   const heading = value.trim() && value !== 'Gần tôi' ? 'Gợi ý phù hợp' : 'Điểm đến phổ biến'
   const optionCount = options.length + 1
 
@@ -137,7 +168,7 @@ export function HotelDestinationSearch({ value, onChange, onSelect, hotels, dest
     </div>
 
     {open && <div className="hotel-destination-popover absolute left-0 top-full z-50 mt-2 w-[min(620px,calc(100vw-64px))] max-w-[calc(100vw-48px)] overflow-hidden rounded-2xl border border-slate-200 bg-[#fafdff] shadow-[0_12px_36px_-10px_rgba(15,23,42,.28)]">
-      <div id={id + '-listbox'} role="listbox" aria-label="Gợi ý điểm đến và khách sạn" aria-busy={isLoading} className="max-h-[min(480px,60vh)] overflow-y-auto overscroll-contain p-3 sm:p-5">
+      <div id={id + '-listbox'} role="listbox" aria-label="Gợi ý điểm đến và khách sạn" aria-busy={resolvedLoading} className="max-h-[min(480px,60vh)] overflow-y-auto overscroll-contain p-3 sm:p-5">
         <button type="button" id={id + '-option-0'} role="option" aria-selected={activeIndex === 0} aria-disabled={locating} tabIndex={-1}
           className={'mb-5 flex w-full items-center gap-3 rounded-xl border px-4 py-4 text-left text-[#0071c2] transition focus-visible:outline-2 focus-visible:outline-[#0071c2] ' + (activeIndex === 0 ? 'border-sky-200 bg-sky-50' : 'border-slate-200 bg-white hover:border-sky-200 hover:bg-sky-50')}
           onMouseMove={() => setActiveIndex(0)} onClick={locate}>
@@ -146,8 +177,8 @@ export function HotelDestinationSearch({ value, onChange, onSelect, hotels, dest
         </button>
         {locationError && <p id={id + '-location-error'} role="alert" className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm leading-5 text-amber-800">{locationError}</p>}
         <div role="presentation" className="mb-2 px-1 text-lg font-bold text-slate-950 sm:text-xl">{heading}</div>
-        {isLoading ? <p role="status" className="flex items-center gap-2 px-1 py-6 text-sm text-slate-500"><LoaderCircle size={17} className="animate-spin" />Đang tải điểm đến...</p>
-          : hasError ? <div className="px-1 py-4 text-sm text-slate-600"><p>Chưa tải được danh sách. Bạn vẫn có thể nhập điểm đến để tìm kiếm.</p><button type="button" className="mt-2 font-semibold text-[#0071c2] hover:underline" onClick={onRetry}>Thử tải lại</button></div>
+        {resolvedLoading ? <p role="status" className="flex items-center gap-2 px-1 py-6 text-sm text-slate-500"><LoaderCircle size={17} className="animate-spin" />Đang tải điểm đến...</p>
+          : resolvedError ? <div className="px-1 py-4 text-sm text-slate-600"><p>Chưa tải được danh sách. Bạn vẫn có thể nhập điểm đến để tìm kiếm.</p><button type="button" className="mt-2 font-semibold text-[#0071c2] hover:underline" onClick={resolvedRetry}>Thử tải lại</button></div>
             : options.length ? options.map((option, index) => <button key={option.id} type="button" role="option" aria-selected={activeIndex === index + 1} id={id + '-option-' + (index + 1)} tabIndex={-1}
               className={'flex w-full items-center justify-between gap-3 border-b border-slate-200/80 px-2 py-4 text-left transition last:border-b-0 ' + (activeIndex === index + 1 ? 'rounded-lg bg-sky-50' : 'hover:rounded-lg hover:bg-sky-50')}
               onMouseMove={() => setActiveIndex(index + 1)} onClick={() => select(option.selection)}>

@@ -182,7 +182,7 @@ export interface MapPlaceQuery { bbox: [number, number, number, number]; zoom: n
 export interface MapPlacePage { data: MapPlacePoint[]; meta: { returned: number; limit: number; truncated: boolean; zoom: number; provider?: 'MAPBOX' | 'BACKEND_FALLBACK' } }
 export type PlaceStatus = 'ACTIVE' | 'INACTIVE'
 export interface PlaceCatalogOption { code: string; name: string }
-export interface PlaceCatalogOptions { cities: string[]; categories: PlaceCatalogOption[]; topics: PlaceCatalogOption[] }
+export interface PlaceCatalogOptions { cities: string[]; cityCounts?: Record<string, number>; categories: PlaceCatalogOption[]; topics: PlaceCatalogOption[] }
 export interface AdminPlace {
   id: string; name: string; city: string | null; category: string | null; address: string | null
   latitude: number | null; longitude: number | null; status: PlaceStatus; description: string | null
@@ -211,7 +211,8 @@ export type PlaceAdminRequest = Omit<PlaceAdminInput, 'address' | 'description' 
   imageUrl?: string | null
 }
 export interface CancellationTerms { basis?: 'HOURS_AFTER_BOOKING' | 'HOURS_BEFORE_CHECK_IN'; freeForHoursAfterBooking?: number; freeUntilHours?: number; lateFeeRate: number; checkInHour?: number }
-export interface Hotel { imageIllustrative?: boolean; id: string; name: string; city: string; area: string; address: string; description: string; stars: number; rating?: number; amenities: string[]; image?: string; partnerId: string; cancellationPolicy: string; cancellationTerms: CancellationTerms; placeId?: string; lat?: number; lng?: number }
+export interface Hotel { imageIllustrative?: boolean; id: string; name: string; city: string; area: string; address: string; description: string; stars: number; rating?: number; minPrice?: number; amenities: string[]; image?: string; partnerId: string; cancellationPolicy: string; cancellationTerms: CancellationTerms; placeId?: string; lat?: number; lng?: number }
+export interface HotelRoomSummary { hotelId: string; minPricePerNight: number | null; amenities: string[] }
 export interface RoomType { id: string; hotelId: string; name: string; description: string; capacity: number; area: number; bed: string; basePrice: number; amenities: string[]; image?: string; roomNumber?: string; operationalStatus?: RoomOperationalStatus }
 export interface RoomInventory { roomId: string; date: string; offered: number; price: number; revision: number }
 export interface Restaurant { id: string; name: string; city: string; area: string; cuisine: string; description: string; price: number; openingHours: string; rating?: number; image?: string }
