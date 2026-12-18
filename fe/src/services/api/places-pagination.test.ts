@@ -105,7 +105,7 @@ describe('public places pagination API', () => {
       config: {},
     })
 
-    await expect(api.publicPlaceOptions()).resolves.toEqual({ cities: ['Đà Nẵng'], categories: [{ code: 'ATTRACTION', name: 'Điểm tham quan' }], topics: [] })
+    await expect(api.publicPlaceOptions()).resolves.toEqual({ cities: ['Đà Nẵng'], cityCounts: {}, categories: [{ code: 'ATTRACTION', name: 'Điểm tham quan' }], topics: [] })
     const requests = transport.mock.calls.map(([config]) => config as AxiosRequestConfig)
     expect(requests).toHaveLength(1)
     expect(requests[0]?.url).toBe('/places/options')
