@@ -29,6 +29,8 @@ export const queryKeys = {
   hydratedFavorites: (userId: string | undefined, signature: string) => ['favorites', userId, 'hydrated', signature] as const,
   publicAmenities: ['public-amenities'] as const,
   featuredHotels: (limit: number) => ['public-hotels', 'featured', limit] as const,
+  publicHotelsCatalog: ['public-hotels', 'catalog'] as const,
+  publicRoomsCatalog: ['public-rooms', 'catalog'] as const,
   publicHotelSearchCatalog: ['public-hotels', 'search-options'] as const,
   myItineraries: (userId: string | undefined) => ['my-itineraries', userId] as const,
   myProfile: (userId: string | undefined) => ['my-profile', userId] as const,

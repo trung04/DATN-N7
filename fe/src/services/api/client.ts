@@ -598,6 +598,8 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
     sortOrder?: 'ASC' | 'DESC'
   }, signal?: AbortSignal) => Promise<DataPage<Hotel>>
   publicHotelsByIds: (ids: string[], signal?: AbortSignal) => Promise<Hotel[]>
+  publicHotelsCatalog: (signal?: AbortSignal) => Promise<Hotel[]>
+  publicRoomsCatalog: (signal?: AbortSignal) => Promise<RoomType[]>
   publicPlacesByIds: (ids: string[], signal?: AbortSignal) => Promise<Destination[]>
   refreshPayosPayment: (bookingId: string) => Promise<ManagedBooking>
   refreshPayosRefund: (bookingId: string) => Promise<ManagedBooking>
@@ -1081,6 +1083,18 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
     )
     const byId = new Map(pages.flatMap(page => page.data).map(hotel => [hotel.id, hotel]))
     return unique.map(id => byId.get(id)).filter((hotel): hotel is Hotel => Boolean(hotel))
+  },
+  publicHotelsCatalog: async signal => {
+    const hotels = await fetchAllPages(page => request<Page<BackendHotel>>({
+      method: 'GET', url: '/hotels', params: { page, limit: 100 }, signal,
+    }))
+    return hydrateHotelCards(hotels, signal)
+  },
+  publicRoomsCatalog: async signal => {
+    const rooms = await fetchAllPages(page => request<Page<BackendRoom>>({
+      method: 'GET', url: '/rooms', params: { page, limit: 100 }, signal,
+    }))
+    return rooms.map(mapBackendRoom)
   },
   publicHotelRooms: async (hotelId, signal) => {
     const rooms = await fetchAllPages(page => request<Page<BackendRoom>>({

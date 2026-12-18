@@ -6,7 +6,7 @@ import { EmptyState, ErrorState, Feedback, LoadingState } from '@/components/com
 import { HotelDestinationSearch } from '@/components/hotel-destination-search'
 import { HotelSearchForm } from '@/components/hotel-search-form'
 import { Button } from '@/components/ui/button'
-import { useCatalog } from '@/hooks/data'
+import { usePublicHotelsCatalog, usePublicPlace, usePublicRoomsCatalog } from '@/hooks/data'
 import {
   hotelSearchParams,
   matchesHotelSelection,
@@ -18,17 +18,28 @@ import { findMatchingRoomGroups, readChildAges, readRequestedRoomCount } from '@
 import { travelImage } from '@/lib/travel-images'
 import { useSearchDraft } from '@/lib/use-search-filters'
 import { day, errorMessage, nights, todayPlus } from '@/lib/utils'
-import { isMock } from '@/services'
+import { isMock, repo } from '@/services'
 import { api } from '@/services/api/client'
 import { HotelCard } from '../components/hotel-card'
 import { HOTELS_PER_PAGE, hotelPageTokens, MAX_SEARCH_CHILDREN } from '../components/hotel-display'
 
 export function HotelsPage() {
-  const { data, isLoading, error, refetch } = useCatalog()
   const [params, setParams] = useSearchParams()
+  const hotelsQuery = usePublicHotelsCatalog()
+  const roomsQuery = usePublicRoomsCatalog()
+  const placeId = params.get('placeId') ?? ''
+  const selectedPlaceQuery = usePublicPlace(placeId || undefined)
+  const hotels = useMemo(() => hotelsQuery.data ?? [], [hotelsQuery.data])
+  const allRooms = useMemo(() => roomsQuery.data ?? [], [roomsQuery.data])
+  const selectedDestinations = useMemo(
+    () => (selectedPlaceQuery.data ? [selectedPlaceQuery.data] : []),
+    [selectedPlaceQuery.data],
+  )
+  const isLoading = hotelsQuery.isPending || roomsQuery.isPending || (Boolean(placeId) && selectedPlaceQuery.isPending)
+  const error = hotelsQuery.error ?? roomsQuery.error ?? (placeId ? selectedPlaceQuery.error : null)
   const appliedDestination = useMemo(
-    () => readHotelSearchSelection(params, data?.hotels ?? [], data?.destinations ?? []),
-    [params, data],
+    () => readHotelSearchSelection(params, hotels, selectedDestinations),
+    [params, hotels, selectedDestinations],
   )
   const filterParams = new URLSearchParams(params)
   filterParams.delete('page')
@@ -58,12 +69,18 @@ export function HotelsPage() {
   const childAges = useMemo(() => readChildAges(agesParam, children), [agesParam, children])
   const selectedAmenities = useMemo(() => (amenitiesParam ?? '').split('|').filter(Boolean), [amenitiesParam])
   const validDates = checkIn >= todayPlus(0) && nights(checkIn, checkOut) > 0
-  const hotelIds = data?.hotels.map(hotel => hotel.id) ?? []
+  const hotelIds = useMemo(() => hotels.map(hotel => hotel.id), [hotels])
 
+  const mockAvailabilityQuery = useQuery({
+    queryKey: ['mock-availability', 'hotels-page'],
+    queryFn: async () => (await repo.publicData()).availability,
+    enabled: isMock,
+    staleTime: 5 * 60 * 1000,
+  })
   const availabilityQuery = useQuery({
     queryKey: ['room-availability', 'all-hotels', checkIn, checkOut],
     queryFn: () => api.searchRoomAvailability({ checkInDate: checkIn, checkOutDate: checkOut }),
-    enabled: !isMock && Boolean(data) && validDates,
+    enabled: !isMock && validDates,
   })
   const guestPoliciesQuery = useQuery({
     queryKey: ['room-guest-policies', 'hotel-search', hotelIds],
@@ -86,11 +103,11 @@ export function HotelsPage() {
   }
 
   const items = useMemo(() => {
-    if (!data) return []
+    if (!hotelsQuery.data || !roomsQuery.data) return []
     const matchingGroups = findMatchingRoomGroups(
-      data.rooms,
+      allRooms,
       isMock
-        ? { checkIn, checkOut, inventory: data.availability }
+        ? { checkIn, checkOut, inventory: mockAvailabilityQuery.data ?? [] }
         : { roomIds: availabilityQuery.data?.availableRoomIds ?? [] },
       { requestedRooms: rooms, adults, childAges },
       guestPoliciesQuery.data,
@@ -103,7 +120,7 @@ export function HotelsPage() {
       }
     }
 
-    return data.hotels
+    return hotels
       .map(hotel => {
         const price = pricesByHotel.get(hotel.id) ?? null
         const matchesAmenities = selectedAmenities.every(amenity => hotel.amenities.includes(amenity))
@@ -111,7 +128,7 @@ export function HotelsPage() {
           hotel,
           price,
           matchesAmenities,
-          matchesSearch: matchesHotelSelection(hotel, appliedDestination, data.destinations),
+          matchesSearch: matchesHotelSelection(hotel, appliedDestination, selectedDestinations),
         }
       })
       .filter(
@@ -135,7 +152,11 @@ export function HotelsPage() {
                 : (b.hotel.rating ?? 0) - (a.hotel.rating ?? 0) || b.hotel.stars - a.hotel.stars,
       )
   }, [
-    data,
+    hotelsQuery.data,
+    roomsQuery.data,
+    hotels,
+    allRooms,
+    selectedDestinations,
     appliedDestination,
     checkIn,
     checkOut,
@@ -147,6 +168,7 @@ export function HotelsPage() {
     maxPrice,
     sort,
     selectedAmenities,
+    mockAvailabilityQuery.data,
     availabilityQuery.data,
     guestPoliciesQuery.data,
   ])
@@ -168,10 +190,12 @@ export function HotelsPage() {
     document.getElementById('hotel-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
-  const availableAmenities = [
-    ...new Set(data?.hotels.flatMap(hotel => hotel.amenities) ?? []),
-  ].sort((a, b) => a.localeCompare(b, 'vi'))
-  const isSearching = isLoading || (!isMock && (availabilityQuery.isPending || guestPoliciesQuery.isPending))
+  const availableAmenities = useMemo(
+    () => [...new Set(hotels.flatMap(hotel => hotel.amenities))].sort((a, b) => a.localeCompare(b, 'vi')),
+    [hotels],
+  )
+  const isSearching = isLoading
+    || (isMock ? mockAvailabilityQuery.isPending : (availabilityQuery.isPending || guestPoliciesQuery.isPending))
 
   return (
     <div className="container-app section-pad !pt-8">
@@ -206,11 +230,10 @@ export function HotelsPage() {
             value={keyword}
             onChange={setKeyword}
             onSelect={selectDestination}
-            hotels={data?.hotels ?? []}
-            destinations={data?.destinations ?? []}
-            isLoading={isLoading}
-            hasError={Boolean(error)}
-            onRetry={() => void refetch()}
+            hotels={hotels}
+            isLoading={hotelsQuery.isPending}
+            hasError={Boolean(hotelsQuery.error)}
+            onRetry={() => void hotelsQuery.refetch()}
           />
         }
       />

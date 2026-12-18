@@ -3,7 +3,7 @@ import { api } from '@/services/api/client'
 import { isMock, repo } from '@/services'
 import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
-import type { Booking, Destination, Hotel, MapPlaceQuery, Payment, PreferenceOptions, Refund, TouristBookingQuery, TravelPreference } from '@/types/domain'
+import type { Booking, Destination, Hotel, MapPlaceQuery, Payment, PreferenceOptions, Refund, RoomType, TouristBookingQuery, TravelPreference } from '@/types/domain'
 import type { PublicPlacePage, PublicPlaceQuery } from '@/services/api/client'
 import { fetchAllPages, type DataPage } from '@/lib/pagination'
 import { loadMapPois } from '@/lib/mapbox-pois'
@@ -304,6 +304,30 @@ export function usePublicHotelSearchCatalog(enabled = true) {
         { page, limit: 100, sortBy: 'name', sortOrder: 'ASC', view: 'options' },
         signal,
       ))
+    },
+    enabled,
+    staleTime: 5 * 60 * 1000,
+  })
+}
+
+export function usePublicHotelsCatalog(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.publicHotelsCatalog,
+    queryFn: async ({ signal }): Promise<Hotel[]> => {
+      if (isMock) return (await repo.publicData()).hotels
+      return api.publicHotelsCatalog(signal)
+    },
+    enabled,
+    staleTime: 5 * 60 * 1000,
+  })
+}
+
+export function usePublicRoomsCatalog(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.publicRoomsCatalog,
+    queryFn: async ({ signal }): Promise<RoomType[]> => {
+      if (isMock) return (await repo.publicData()).rooms
+      return api.publicRoomsCatalog(signal)
     },
     enabled,
     staleTime: 5 * 60 * 1000,
