@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, QueryFailedError, Raw, Repository } from 'typeorm';
+import { In, QueryFailedError, Raw, Repository, SelectQueryBuilder } from 'typeorm';
 import { HotelDocumentEntity } from '../entities/hotel-document.entity';
 import { HotelReviewHistoryEntity } from '../entities/hotel-review-history.entity';
 import { HotelEntity } from '../entities/hotel.entity';
@@ -48,6 +48,16 @@ export class TypeOrmHotelRepository implements HotelRepository {
     return hotels.map(({ id }) => id);
   }
 
+  async findNamesByIds(ids: string[]): Promise<Map<string, string>> {
+    const uniqueIds = [...new Set(ids)];
+    if (!uniqueIds.length) return new Map();
+    const rows = await this.repository.find({
+      select: { id: true, name: true },
+      where: { id: In(uniqueIds) },
+    });
+    return new Map(rows.map((row) => [row.id, row.name]));
+  }
+
   findById(id: string): Promise<HotelEntity | null> {
     return this.findDetailed(this.repository, id);
   }
@@ -70,9 +80,10 @@ export class TypeOrmHotelRepository implements HotelRepository {
     return this.repository.findOneBy({ taxCode });
   }
 
-  async findPage(options: FindHotelsOptions): Promise<HotelPage> {
-    const query = this.repository.createQueryBuilder('hotel');
-
+  private applyFilters(
+    query: SelectQueryBuilder<HotelEntity>,
+    options: FindHotelsOptions,
+  ): SelectQueryBuilder<HotelEntity> {
     if (options.search) {
       const escapedSearch = options.search.replace(/[\\%_]/g, '\\$&');
       query.andWhere(
@@ -98,23 +109,52 @@ export class TypeOrmHotelRepository implements HotelRepository {
         excludedStatus: options.excludedStatus,
       });
     }
+    return query;
+  }
 
+  async findPage(options: FindHotelsOptions): Promise<HotelPage> {
     const sortColumns: Record<FindHotelsOptions['sortBy'], string> = {
       createdAt: 'hotel.createdAt',
       name: 'hotel.name',
       status: 'hotel.status',
     };
-    const [items, total] = await query
-      .orderBy(sortColumns[options.sortBy], options.sortOrder)
-      .addOrderBy('hotel.id', 'ASC')
-      .skip((options.page - 1) * options.limit)
-      .take(options.limit)
-      .getManyAndCount();
-    if (!items.length) return { items, total };
-    // Paginate hotels before loading their collections: one hotel with many
+    const offset = (options.page - 1) * options.limit;
+
+    if (options.view === 'options') {
+      const [countRow, items] = await Promise.all([
+        this.applyFilters(this.repository.createQueryBuilder('hotel'), options)
+          .select('COUNT(*)::int', 'total')
+          .getRawOne<{ total: number }>(),
+        this.applyFilters(this.repository.createQueryBuilder('hotel'), options)
+          .orderBy(sortColumns[options.sortBy], options.sortOrder)
+          .addOrderBy('hotel.id', 'ASC')
+          .skip(offset)
+          .take(options.limit)
+          .getMany(),
+      ]);
+      return { items, total: Number(countRow?.total ?? 0) };
+    }
+
+    const [countRow, idRows] = await Promise.all([
+      this.applyFilters(this.repository.createQueryBuilder('hotel'), options)
+        .select('COUNT(*)::int', 'total')
+        .getRawOne<{ total: number }>(),
+      this.applyFilters(this.repository.createQueryBuilder('hotel'), options)
+        .select('hotel.id', 'id')
+        .orderBy(sortColumns[options.sortBy], options.sortOrder)
+        .addOrderBy('hotel.id', 'ASC')
+        .offset(offset)
+        .limit(options.limit)
+        .getRawMany<{ id: string }>(),
+    ]);
+    const total = Number(countRow?.total ?? 0);
+    const ids = idRows.map((row) => row.id);
+    if (!ids.length) return { items: [], total };
+
+    // Paginate hotel IDs before loading collections: one hotel with many
     // images or documents must not consume several positions on a page.
     const detailed = await this.repository.find({
-      where: { id: In(items.map((hotel) => hotel.id)) },
+      where: { id: In(ids) },
       relations: { documents: true, images: { image: true } },
       relationLoadStrategy: 'query',
       order: {
@@ -123,7 +163,10 @@ export class TypeOrmHotelRepository implements HotelRepository {
       },
     });
     const byId = new Map(detailed.map((hotel) => [hotel.id, hotel]));
-    return { items: items.map((hotel) => byId.get(hotel.id)!), total };
+    return {
+      items: ids.map((id) => byId.get(id)!).filter(Boolean),
+      total,
+    };
   }
 
   async create(data: CreateHotelData): Promise<HotelEntity> {

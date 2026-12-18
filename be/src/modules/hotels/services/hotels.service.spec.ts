@@ -81,6 +81,7 @@ describe('HotelsService', () => {
     repository = {
       findIdsByOwner: jest.fn(),
       findIdsByName: jest.fn(),
+      findNamesByIds: jest.fn(),
       findById: jest.fn(),
       findByTaxCode: jest.fn(),
       findPage: jest.fn(),
@@ -367,5 +368,34 @@ describe('HotelsService', () => {
       ),
     ).rejects.toBeInstanceOf(AuthorizationDeniedException);
     expect(repository.save.mock.calls).toHaveLength(0);
+  });
+
+  it('forwards lightweight options view when listing owned hotels', async () => {
+    repository.findPage.mockResolvedValue({ items: [hotel()], total: 1 });
+    const query = Object.assign(new ListHotelsRequest(), {
+      page: 1,
+      limit: 100,
+      sortBy: 'name' as const,
+      sortOrder: 'ASC' as const,
+      view: 'options' as const,
+    });
+
+    const page = await service.findOwnedPage(query, ownerUserId);
+
+    expect(page.total).toBe(1);
+    expect(repository.findPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerUserId,
+        view: 'options',
+      }),
+    );
+  });
+
+  it('delegates batch hotel name lookups to the repository', async () => {
+    const names = new Map([[hotelId, 'Sun Hotel']]);
+    repository.findNamesByIds.mockResolvedValue(names);
+
+    await expect(service.findNamesByIds([hotelId])).resolves.toBe(names);
+    expect(repository.findNamesByIds).toHaveBeenCalledWith([hotelId]);
   });
 });

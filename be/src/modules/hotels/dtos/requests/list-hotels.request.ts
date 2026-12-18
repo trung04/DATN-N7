@@ -26,6 +26,11 @@ export enum HotelSortOrderQuery {
   DESC = 'DESC',
 }
 
+export enum HotelListViewQuery {
+  FULL = 'full',
+  OPTIONS = 'options',
+}
+
 export class ListHotelsRequest {
   @Type(() => Number)
   @IsInt()
@@ -55,6 +60,10 @@ export class ListHotelsRequest {
   @IsOptional()
   @IsEnum(HotelStatus)
   status?: HotelStatus;
+
+  @IsOptional()
+  @IsEnum(HotelListViewQuery)
+  view?: 'full' | 'options';
 
   @IsEnum(HotelSortFieldQuery)
   sortBy: HotelSortField = HotelSortFieldQuery.CREATED_AT;

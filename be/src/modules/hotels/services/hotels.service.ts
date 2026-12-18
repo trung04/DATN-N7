@@ -94,6 +94,7 @@ export class HotelsService {
       placeId: input.placeId,
       status: input.status,
       excludedStatus,
+      view: input.view,
       sortBy: input.sortBy,
       sortOrder: input.sortOrder,
     });
@@ -125,6 +126,10 @@ export class HotelsService {
 
   findIdsByName(search: string, hotelIds?: string[]): Promise<string[]> {
     return this.repository.findIdsByName(search, hotelIds);
+  }
+
+  findNamesByIds(ids: string[]): Promise<Map<string, string>> {
+    return this.repository.findNamesByIds(ids);
   }
 
   async findById(id: string): Promise<HotelEntity> {
