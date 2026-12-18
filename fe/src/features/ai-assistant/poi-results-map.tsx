@@ -43,7 +43,6 @@ export function PoiResultsMap({
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapboxMap | null>(null)
   const markersRef = useRef<Marker[]>([])
-  const closeHoverTimerRef = useRef<number | null>(null)
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState('')
   const [markerPreviewId, setMarkerPreviewId] = useState<string | null>(null)
@@ -76,20 +75,6 @@ export function PoiResultsMap({
     markerPreviewIdRef.current = markerPreviewId
   }, [markerPreviewId])
 
-  const cancelHoverClose = () => {
-    if (closeHoverTimerRef.current !== null) {
-      window.clearTimeout(closeHoverTimerRef.current)
-      closeHoverTimerRef.current = null
-    }
-  }
-
-  const scheduleHoverClose = () => {
-    cancelHoverClose()
-    closeHoverTimerRef.current = window.setTimeout(() => {
-      setMarkerPreviewId(null)
-    }, 350)
-  }
-
   const computeCardPosition = (lng: number, lat: number) => {
     const map = mapRef.current
     const box = wrapperRef.current
@@ -113,18 +98,9 @@ export function PoiResultsMap({
   })
 
   const openMarkerPreview = useEffectEvent((id: string, lng: number, lat: number) => {
-    cancelHoverClose()
     setMarkerPreviewId(id)
     setPreviewPos(computeCardPosition(lng, lat))
   })
-
-  const scheduleMarkerLeave = useEffectEvent(() => {
-    scheduleHoverClose()
-  })
-
-  useEffect(() => {
-    return () => cancelHoverClose()
-  }, [])
 
   useEffect(() => {
     if (!token || !webglSupported || !containerRef.current) return
@@ -162,7 +138,7 @@ export function PoiResultsMap({
       setMapReady(true)
       map.resize()
     })
-    map.on('dragstart', () => {
+    map.on('click', () => {
       setMarkerPreviewId(null)
     })
     map.on('move', () => {
@@ -217,12 +193,6 @@ export function PoiResultsMap({
         wrapper.append(label)
       }
 
-      wrapper.addEventListener('mouseenter', () => {
-        openMarkerPreview(item.id, item.lng!, item.lat!)
-      })
-      wrapper.addEventListener('mouseleave', () => {
-        scheduleMarkerLeave()
-      })
       wrapper.addEventListener('click', event => {
         event.stopPropagation()
         openMarkerPreview(item.id, item.lng!, item.lat!)
@@ -345,8 +315,6 @@ export function PoiResultsMap({
               <ArrowRight size={12} />
             </Link>
           }
-          onMouseEnter={cancelHoverClose}
-          onMouseLeave={scheduleHoverClose}
           onClose={() => setMarkerPreviewId(null)}
         />
       )}

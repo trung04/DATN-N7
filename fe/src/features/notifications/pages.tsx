@@ -5,13 +5,11 @@ import { Bell, CheckCheck, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/common'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { isMock } from '@/services'
 import { useSession } from '@/stores/session'
 import { dateTime } from '@/lib/utils'
-
-const formatNotificationText = (text: string) => text.replace(/\bbooking\b/gi, word =>
-  word === 'Booking' ? 'Đơn đặt phòng' : 'đơn đặt phòng',
-)
+import { formatNotificationText } from './notification-format'
 
 export function NotificationsPage() {
   const user = useSession(state => state.user)
@@ -22,7 +20,7 @@ export function NotificationsPage() {
     queryFn: () => api.notifications(page, 20),
     enabled: user?.role === 'tourist' && !isMock,
   })
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['notifications', user?.id] })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.notifications(user?.id) })
   const markRead = useMutation({
     mutationFn: api.markNotificationRead,
     onSuccess: refresh,

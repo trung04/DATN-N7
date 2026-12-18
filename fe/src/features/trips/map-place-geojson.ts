@@ -1,9 +1,48 @@
 import type { FeatureCollection, Point } from 'geojson'
 import type { Destination, MapPlacePoint } from '@/types/domain'
 
+export type PoiMarkerCategory =
+  | 'hotel'
+  | 'restaurant'
+  | 'cafe'
+  | 'attraction'
+  | 'shopping'
+  | 'default'
+
 type MapPlaceProperties = Pick<MapPlacePoint, 'id' | 'name' | 'categoryCode' | 'categoryName'> & {
+  markerCategory: PoiMarkerCategory
   sortKey: number
   selected: boolean
+}
+
+export function resolvePoiMarkerCategory(
+  place: Pick<MapPlacePoint, 'categoryCode' | 'categoryName'>,
+): PoiMarkerCategory {
+  const code = place.categoryCode?.trim().toUpperCase() ?? ''
+  const label = (place.categoryName ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+
+  if (code === 'HOTEL' || /\b(hotel|resort|hostel|motel|homestay|villa|khach san|luu tru)\b/.test(label)) {
+    return 'hotel'
+  }
+  if (/\b(cafe|coffee|ca phe|tra sua|tea|bakery|bar|pub)\b/.test(label)) {
+    return 'cafe'
+  }
+  if (code === 'RESTAURANT' || /\b(restaurant|nha hang|an uong|quan an|am thuc|food)\b/.test(label)) {
+    return 'restaurant'
+  }
+  if (/\b(shop|store|mall|market|sieu thi|cho|mua sam|supermarket|convenience)\b/.test(label)) {
+    return 'shopping'
+  }
+  if (
+    code === 'ATTRACTION' ||
+    /\b(attraction|diem tham quan|museum|bao tang|park|cong vien|beach|bai bien|landmark|temple|chua|pagoda)\b/.test(label)
+  ) {
+    return 'attraction'
+  }
+  return 'default'
 }
 
 const cityCenters: Record<string, [number, number]> = {
@@ -48,6 +87,7 @@ export function mapPlacesToGeoJson(
           name: place.name,
           categoryCode: place.categoryCode,
           categoryName: place.categoryName,
+          markerCategory: resolvePoiMarkerCategory(place),
           sortKey: selected ? 0 : computePlaceSortKey(place),
           selected,
         },

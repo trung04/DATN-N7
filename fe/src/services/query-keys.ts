@@ -31,6 +31,7 @@ export const queryKeys = {
   myPreference: (userId: string | undefined) => ['my-preference', userId] as const,
   preferenceOptions: ['preference-options'] as const,
   notifications: (userId: string | undefined) => ['notifications', userId] as const,
+  notificationPreview: (userId: string | undefined) => ['notifications', userId, 'preview'] as const,
   settlementBatches: ['settlement-batches'] as const,
   settlementPreviewDetails: (hotelId: string, input: SettlementPreviewDetailsInput) => ['settlement-preview-details', hotelId, input] as const,
   touristBookings: (userId: string | undefined) => ['tourist-bookings', userId] as const,

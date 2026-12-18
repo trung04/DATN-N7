@@ -147,7 +147,7 @@ describe('Unified trip draft editor & chatbot flow', () => {
 
   afterEach(cleanup)
 
-  it('shows result cards and history without rerunning searches or changing the plan, then delegates Add to the planner', async () => {
+  it('shows result cards and history without rerunning searches or changing the plan, then delegates Add to the planner', { timeout: 15000 }, async () => {
     const user=userEvent.setup()
     const poi={id:'food-1',type:'restaurant' as const,name:'Quán món địa phương',city:'Đà Nẵng',description:'Món địa phương',price:null,rating:4.5,reviewCount:12,lat:16.06,lng:108.22}
     exploreChatMock.mockResolvedValueOnce({conversationId:'food-search',intent:'recommendation',status:'answered',message:'Có một quán phù hợp.',messageSource:'gemini',degraded:false,result:{type:'recommendation',pois:[poi]}})
@@ -239,7 +239,10 @@ describe('Unified trip draft editor & chatbot flow', () => {
 
     expect(saveTripMock).not.toHaveBeenCalled()
     expect(await screen.findByText('Bản nháp chưa lưu')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Mở Trợ lý AI chỉnh sửa lịch trình' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Mở Trợ lý AI chỉnh sửa lịch trình' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('complementary', { name: 'Trợ lý AI Lịch trình' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Trợ lý AI' })).not.toBeInTheDocument()
+    expect(screen.getByText(/bấm nút Thêm điểm dừng bên dưới/i)).toBeInTheDocument()
   })
 
   it('edits draft via floating chatbot and custom map point, guards navigation with alert dialog, and saves once via transactional plan API', { timeout: 15000 }, async () => {

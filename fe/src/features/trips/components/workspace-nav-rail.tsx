@@ -33,9 +33,11 @@ function NavTooltip({
 export function WorkspaceNavRail({
   chatOpen,
   onToggleChat,
+  showAiToggle = true,
 }: {
   chatOpen: boolean
   onToggleChat: () => void
+  showAiToggle?: boolean
 }) {
   const aiLabel = chatOpen
     ? 'Đóng Trợ lý AI chỉnh sửa lịch trình'
@@ -65,25 +67,27 @@ export function WorkspaceNavRail({
         ))}
       </nav>
 
-      <div className="flex flex-col items-center gap-2">
-        <div className="h-px w-6 bg-slate-200" />
-        <NavTooltip label={chatOpen ? 'Ẩn Trợ lý AI' : 'Mở Trợ lý AI'}>
-          <button
-            type="button"
-            aria-label={aiLabel}
-            aria-pressed={chatOpen}
-            onClick={onToggleChat}
-            className={
-              'flex h-10 w-10 items-center justify-center rounded-xl transition ' +
-              (chatOpen
-                ? 'bg-[#1E3A5F] text-white shadow-md shadow-[#1E3A5F]/25 hover:bg-[#294E7B]'
-                : 'border border-slate-200 bg-white text-[#1E3A5F] shadow-2xs hover:border-[#1E3A5F]/40 hover:bg-[#EAF0F6]')
-            }
-          >
-            <Sparkles size={18} />
-          </button>
-        </NavTooltip>
-      </div>
+      {showAiToggle && (
+        <div className="flex flex-col items-center gap-2">
+          <div className="h-px w-6 bg-slate-200" />
+          <NavTooltip label={chatOpen ? 'Ẩn Trợ lý AI' : 'Mở Trợ lý AI'}>
+            <button
+              type="button"
+              aria-label={aiLabel}
+              aria-pressed={chatOpen}
+              onClick={onToggleChat}
+              className={
+                'flex h-10 w-10 items-center justify-center rounded-xl transition ' +
+                (chatOpen
+                  ? 'bg-[#1E3A5F] text-white shadow-md shadow-[#1E3A5F]/25 hover:bg-[#294E7B]'
+                  : 'border border-slate-200 bg-white text-[#1E3A5F] shadow-2xs hover:border-[#1E3A5F]/40 hover:bg-[#EAF0F6]')
+              }
+            >
+              <Sparkles size={18} />
+            </button>
+          </NavTooltip>
+        </div>
+      )}
     </aside>
   )
 }
