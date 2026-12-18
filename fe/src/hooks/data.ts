@@ -3,8 +3,9 @@ import { api } from '@/services/api/client'
 import { isMock, repo } from '@/services'
 import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
-import type { Booking, Destination, MapPlaceQuery, Payment, PreferenceOptions, Refund, TravelPreference } from '@/types/domain'
+import type { Booking, Destination, MapPlaceQuery, Payment, PreferenceOptions, Refund, TouristBookingQuery, TravelPreference } from '@/types/domain'
 import type { PublicPlacePage, PublicPlaceQuery } from '@/services/api/client'
+import type { DataPage } from '@/lib/pagination'
 import { loadMapPois } from '@/lib/mapbox-pois'
 
 async function mockPublicPlaces(query: PublicPlaceQuery): Promise<PublicPlacePage<Destination>> {
@@ -229,6 +230,65 @@ export function useBookings() {
   })
 }
 
+export function usePublicHotel(hotelId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.publicHotel(hotelId),
+    queryFn: async ({ signal }) => {
+      if (!hotelId) return null
+      if (!isMock) return api.publicHotel(hotelId, signal)
+      return (await repo.publicData()).hotels.find(hotel => hotel.id === hotelId) ?? null
+    },
+    enabled: Boolean(hotelId),
+    staleTime: 5 * 60 * 1000,
+  })
+}
+
+export function usePublicHotelRooms(hotelId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.publicHotelRooms(hotelId),
+    queryFn: async ({ signal }) => {
+      if (!hotelId) return []
+      if (!isMock) return api.publicHotelRooms(hotelId, signal)
+      return (await repo.publicData()).rooms.filter(room => room.hotelId === hotelId)
+    },
+    enabled: Boolean(hotelId),
+    staleTime: 2 * 60 * 1000,
+  })
+}
+
+export function useBookingsPage(query: TouristBookingQuery) {
+  const user = useSession(s => s.user)
+  return useQuery({
+    queryKey: queryKeys.touristBookingsPage(user?.id, query),
+    queryFn: async ({ signal }): Promise<DataPage<Booking>> => {
+      if (!user) return { data: [], meta: { page: query.page, limit: query.limit, total: 0 } }
+      if (!isMock) return api.touristBookingsPage(query, signal)
+      const [data, catalog] = await Promise.all([repo.touristData(user.id), repo.publicData()])
+      const hotelNames = new Map(catalog.hotels.map(hotel => [hotel.id, hotel.name]))
+      const roomNames = new Map(catalog.rooms.map(room => [room.id, room.name]))
+      const q = query.search?.trim().toLowerCase() ?? ''
+      const filtered = data.bookings
+        .map(booking => ({
+          ...booking,
+          hotelName: booking.hotelName ?? hotelNames.get(booking.hotelId),
+          roomTypes: booking.roomTypes ?? [...new Set((booking.roomIds ?? [booking.roomId]).map(id => roomNames.get(id)).filter((name): name is string => Boolean(name)))],
+        }))
+        .filter(booking =>
+          (!q || (booking.bookingCode ?? booking.id).toLowerCase().includes(q) || booking.hotelName?.toLowerCase().includes(q))
+          && (!query.status || booking.status === query.status),
+        )
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+      const start = (query.page - 1) * query.limit
+      return {
+        data: filtered.slice(start, start + query.limit),
+        meta: { page: query.page, limit: query.limit, total: filtered.length },
+      }
+    },
+    enabled: user?.role === 'tourist',
+    placeholderData: previous => previous,
+  })
+}
+
 export function useBooking(bookingId: string | undefined) {
   const user = useSession(s => s.user)
   return useQuery({
@@ -236,11 +296,15 @@ export function useBooking(bookingId: string | undefined) {
     queryFn: async () => {
       if (!user || !bookingId) return null
       if (!isMock) return api.touristBooking(bookingId)
-      const data = await repo.touristData(user.id)
+      const [data, catalog] = await Promise.all([repo.touristData(user.id), repo.publicData()])
       const booking = data.bookings.find(item => item.id === bookingId)
       if (!booking) return null
+      const hotelName = booking.hotelName ?? catalog.hotels.find(h => h.id === booking.hotelId)?.name
+      const roomNames = new Map(catalog.rooms.map(r => [r.id, r.name]))
+      const bookedRooms = booking.bookedRooms ?? (booking.roomIds?.length ? booking.roomIds : Array.from({ length: booking.rooms }, () => booking.roomId))
+        .map(roomId => ({ roomId, name: roomNames.get(roomId) ?? 'Phòng' }))
       return {
-        booking,
+        booking: { ...booking, ...(hotelName ? { hotelName } : {}), bookedRooms },
         payment: [...data.payments.filter(item => item.bookingId === bookingId)].at(-1) ?? null,
         refund: data.refunds.find(item => item.bookingId === bookingId) ?? null,
         reviewed: data.reviews.some(item => item.bookingId === bookingId),

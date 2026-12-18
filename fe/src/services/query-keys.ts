@@ -1,4 +1,4 @@
-import type { AdminUserQuery, MapPlaceQuery, PartnerHotelQuery, SettlementPreviewDetailsInput } from '@/types/domain'
+import type { AdminUserQuery, MapPlaceQuery, PartnerHotelQuery, SettlementPreviewDetailsInput, TouristBookingQuery } from '@/types/domain'
 import type { PublicPlaceQuery } from './api/client'
 
 export const queryKeys = {
@@ -35,8 +35,12 @@ export const queryKeys = {
   settlementBatches: ['settlement-batches'] as const,
   settlementPreviewDetails: (hotelId: string, input: SettlementPreviewDetailsInput) => ['settlement-preview-details', hotelId, input] as const,
   touristBookings: (userId: string | undefined) => ['tourist-bookings', userId] as const,
+  touristBookingsPage: (userId: string | undefined, query: TouristBookingQuery) =>
+    ['tourist-bookings', userId, 'page', query] as const,
   touristBooking: (userId: string | undefined, bookingId: string | undefined) =>
     ['tourist-booking', userId, bookingId] as const,
+  publicHotel: (hotelId: string | undefined) => ['public-hotel', hotelId] as const,
+  publicHotelRooms: (hotelId: string | undefined) => ['public-hotel-rooms', hotelId] as const,
   partner: {
     data: (userId: string | undefined) => ['partner', userId] as const,
     hotelsOverview: (page: number, size: number) => ['partner-hotels', 'overview', page, size] as const,

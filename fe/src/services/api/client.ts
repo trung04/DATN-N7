@@ -5,11 +5,11 @@ import type { AutomaticSettlementCadence, AutomaticSettlementPreview, AutomaticS
 import type { BankOption } from '@/types/domain'
 import { DomainError } from '@/lib/errors'
 import { hasValidCoordinates } from '@/lib/coordinates'
-import { fetchAllPages } from '@/lib/pagination'
+import { fetchAllPages, type DataPage } from '@/lib/pagination'
 import { aiRequestTimeoutMs, apiAssetUrl, apiBaseURL as baseURL, request } from './http'
 export { apiAssetUrl }
 import type { HotelLocationResult } from '@/lib/hotel-location-search'
-import type { RoomImage, AdminHotelReviewCommand, AdminHotelReviewHistory, AdminPlace, AdminUser, AdminUserPage, AdminUserQuery, AmenityOption, Booking, BookingInput, BookingListQuery, CancellationPolicy, CancellationPolicyInput, CancellationPolicySchedule, CancellationPolicySnapshot, CreateAdminUserInput, Destination, Hotel, HotelOwnerPage, HotelOwnerProfile, Itinerary, ItineraryRoutingSummary, ManagedBooking, ManagedRoom, ManagedRoomInput, ManagedRoomPage, Notification, PartnerHotel, PartnerHotelDocumentInput, PartnerHotelInput, PartnerHotelPage, PartnerHotelQuery, Payment, PlaceAdminListItem, PlaceAdminRequest, PlaceCatalogOptions, PlannerResult, Refund, ReportQuery, ReportSummary, ReportTimeseries, Review, ReviewManagementQuery, ReviewModerationAction, ReviewModerationHistory, ReviewSummary, Role, RoomType, RoomGuestPolicy, RoomGuestPolicyInput, RoutePreviewRequest, SaveItineraryPlanInput, SettlementBatch, SettlementStatus, Stopover, TravelActivity, TravelChatResponse, TravelPreference, TravelRecommendation, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
+import type { RoomImage, AdminHotelReviewCommand, AdminHotelReviewHistory, AdminPlace, AdminUser, AdminUserPage, AdminUserQuery, AmenityOption, Booking, BookingInput, BookingListQuery, CancellationPolicy, CancellationPolicyInput, CancellationPolicySchedule, CancellationPolicySnapshot, CreateAdminUserInput, Destination, Hotel, HotelOwnerPage, HotelOwnerProfile, Itinerary, ItineraryRoutingSummary, ManagedBooking, ManagedRoom, ManagedRoomInput, ManagedRoomPage, Notification, PartnerHotel, PartnerHotelDocumentInput, PartnerHotelInput, PartnerHotelPage, PartnerHotelQuery, Payment, PlaceAdminListItem, PlaceAdminRequest, PlaceCatalogOptions, PlannerResult, Refund, ReportQuery, ReportSummary, ReportTimeseries, Review, ReviewManagementQuery, ReviewModerationAction, ReviewModerationHistory, ReviewSummary, Role, RoomType, RoomGuestPolicy, RoomGuestPolicyInput, RoutePreviewRequest, SaveItineraryPlanInput, SettlementBatch, SettlementStatus, Stopover, TouristBookingQuery, TravelActivity, TravelChatResponse, TravelPreference, TravelRecommendation, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
 import type { SettlementBulkInput, SettlementCreationResult, SettlementPreviewDetailsInput, SettlementPreviewInput, SettlementPreviewItem, SettlementPreviewRow } from '@/types/domain'
 import type { MockRepository } from '../mock/logic'
 import type { CreateManagedRoomBatchInput } from '@/types/domain'
@@ -83,7 +83,7 @@ interface BackendActivity {
   estimatedCost: number | null; currency: string
 }
 interface BackendBooking {
-  id: string; hotelId: string; touristId: string; bookingCode: string
+  id: string; hotelId: string; hotelName?: string | null; touristId: string; bookingCode: string
   createdAt: string; checkInDate: string; checkOutDate: string
   adultCount: number; childCount: number; guestName: string; guestEmail: string
   guestPhone: string; specialRequests: string | null
@@ -143,13 +143,21 @@ export function mapBackendBooking(booking: BackendBooking): Booking {
   const firstRoom = booking.roomItems[0]
   const nights = Math.max(1, firstRoom?.numberOfNights ?? 1)
   const nightlyTotal = booking.totalAmount / nights
+  const roomTypes = [...new Set(booking.roomItems.map(item => item.roomTypeSnapshot).filter(Boolean))]
   return {
     id: booking.id,
     bookingCode: booking.bookingCode,
     userId: booking.touristId,
     hotelId: booking.hotelId,
+    ...(booking.hotelName ? { hotelName: booking.hotelName } : {}),
     roomId: firstRoom?.roomId ?? '',
     roomIds: booking.roomItems.map(room => room.roomId),
+    roomTypes,
+    bookedRooms: booking.roomItems.map(item => ({
+      roomId: item.roomId,
+      name: item.roomTypeSnapshot || 'Phòng',
+      roomNumber: item.roomNumberSnapshot,
+    })),
     roomGuests: booking.roomItems.flatMap(room => room.adultCount === null || room.adultCount === undefined ? [] : [{ roomId: room.roomId, adultCount: room.adultCount, childAges: (room.childGuests ?? []).map(child => child.ageAtCheckIn) }]),
     checkIn: booking.checkInDate,
     checkOut: booking.checkOutDate,
@@ -230,6 +238,49 @@ function writePlace(method: 'POST' | 'PATCH', url: string, input: PlaceAdminRequ
   return request<AdminPlace>({ method, url, data, headers: { 'Content-Type': undefined }, timeout: 60000 })
 }
 
+function mapBackendRoom(room: BackendRoom): RoomType {
+  return {
+    id: room.id,
+    hotelId: room.hotelId,
+    name: room.roomType,
+    ...(room.imageUrl ? { image: apiAssetUrl(room.imageUrl) } : {}),
+    description: room.description ?? '',
+    capacity: room.maxOccupancy,
+    area: room.areaM2 ?? 0,
+    bed: '',
+    basePrice: room.pricePerNight,
+    amenities: room.amenities.map(amenity => amenity.name),
+    roomNumber: room.roomNumber,
+    operationalStatus: room.operationalStatus,
+  }
+}
+
+function mapBackendHotel(hotel: BackendHotel, hotelRooms: RoomType[] = [], rating?: ReviewSummary): Hotel {
+  const address = hotel.address.split(',').map(part => part.trim()).filter(Boolean)
+  return {
+    id: hotel.id,
+    ...(hotel.placeId ? { placeId: hotel.placeId } : {}),
+    ...(hasValidCoordinates(hotel.latitude, hotel.longitude) ? { lat: hotel.latitude!, lng: hotel.longitude! } : {}),
+    name: hotel.name,
+    city: address.at(-1) ?? hotel.address,
+    area: address.length >= 2 ? address.at(-2) ?? '' : '',
+    address: hotel.address,
+    description: hotel.description ?? '',
+    stars: hotel.starRating ?? 0,
+    rating: rating?.visibleCount ? rating.averageRating : undefined,
+    image: hotel.images?.[0] ? apiAssetUrl(hotel.images[0].url) : undefined,
+    imageIllustrative: hotel.images?.[0]?.illustrative ?? false,
+    amenities: [...new Set(hotelRooms.flatMap(room => room.amenities))],
+    partnerId: '',
+    cancellationPolicy: 'Chính sách phí được xác định khi hủy đơn đặt phòng.',
+    cancellationTerms: {
+      freeUntilHours: 0,
+      lateFeeRate: 0,
+      checkInHour: Number.parseInt(hotel.checkInTime.slice(0, 2), 10),
+    },
+  }
+}
+
 async function publicCatalog() {
   const [hotelPage, roomPage, placePage] = await Promise.all([
     request<Page<BackendHotel>>({ method: 'GET', url: '/hotels', params: { page: 1, limit: 100 } }),
@@ -280,20 +331,7 @@ async function publicCatalog() {
   }
   const allPlaceRecords = placePages.flatMap(page => page.data)
   const destinations: Destination[] = allPlaceRecords.map(mapBackendPlace)
-  const rooms: RoomType[] = allRoomRecords.map(room => ({
-    id: room.id,
-    hotelId: room.hotelId,
-    name: room.roomType,
-    ...(room.imageUrl ? { image: apiAssetUrl(room.imageUrl) } : {}),
-    description: room.description ?? '',
-    capacity: room.maxOccupancy,
-    area: room.areaM2 ?? 0,
-    bed: '',
-    basePrice: room.pricePerNight,
-    amenities: room.amenities.map(amenity => amenity.name),
-    roomNumber: room.roomNumber,
-    operationalStatus: room.operationalStatus,
-  }))
+  const rooms: RoomType[] = allRoomRecords.map(mapBackendRoom)
   const ratingPages = await Promise.all(
     Array.from({ length: Math.ceil(allHotelRecords.length / 100) }, (_, index) =>
       request<ReviewSummary[]>({
@@ -303,32 +341,9 @@ async function publicCatalog() {
     ),
   )
   const ratings = new Map(ratingPages.flat().map(summary => [summary.hotelId, summary]))
-  const hotels: Hotel[] = allHotelRecords.map(hotel => {
-    const address = hotel.address.split(',').map(part => part.trim()).filter(Boolean)
-    const hotelRooms = rooms.filter(room => room.hotelId === hotel.id)
-    return {
-      id: hotel.id,
-      ...(hotel.placeId ? { placeId: hotel.placeId } : {}),
-      ...(hasValidCoordinates(hotel.latitude, hotel.longitude) ? { lat: hotel.latitude!, lng: hotel.longitude! } : {}),
-      name: hotel.name,
-      city: address.at(-1) ?? hotel.address,
-      area: address.length >= 2 ? address.at(-2) ?? '' : '',
-      address: hotel.address,
-      description: hotel.description ?? '',
-      stars: hotel.starRating ?? 0,
-      rating: ratings.get(hotel.id)?.visibleCount ? ratings.get(hotel.id)!.averageRating : undefined,
-      image: hotel.images?.[0] ? apiAssetUrl(hotel.images[0].url) : undefined,
-      imageIllustrative: hotel.images?.[0]?.illustrative ?? false,
-      amenities: [...new Set(hotelRooms.flatMap(room => room.amenities))],
-      partnerId: '',
-      cancellationPolicy: 'Chính sách phí được xác định khi hủy đơn đặt phòng.',
-      cancellationTerms: {
-        freeUntilHours: 0,
-        lateFeeRate: 0,
-        checkInHour: Number.parseInt(hotel.checkInTime.slice(0, 2), 10),
-      },
-    }
-  })
+  const hotels: Hotel[] = allHotelRecords.map(hotel =>
+    mapBackendHotel(hotel, rooms.filter(room => room.hotelId === hotel.id), ratings.get(hotel.id)),
+  )
   return {
     destinations, hotels, rooms, inventory: [], availability: [],
     restaurants: [], reviews: [], categories: [], services: [],
@@ -537,7 +552,10 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
   myPreference: () => Promise<TravelPreference | null>
   searchRoomAvailability: (query: { hotelId?: string; checkInDate: string; checkOutDate: string }) => Promise<{ hotelId: string | null; checkInDate: string; checkOutDate: string; availableRoomIds: string[] }>
   touristBookings: () => Promise<{ bookings: Booking[]; payments: Payment[]; refunds: Refund[] }>
+  touristBookingsPage: (query: TouristBookingQuery, signal?: AbortSignal) => Promise<DataPage<Booking>>
   touristBooking: (bookingId: string) => Promise<{ booking: Booking; payment: Payment; refund: Refund | null; reviewed: false }>
+  publicHotel: (hotelId: string, signal?: AbortSignal) => Promise<Hotel>
+  publicHotelRooms: (hotelId: string, signal?: AbortSignal) => Promise<RoomType[]>
   refreshPayosPayment: (bookingId: string) => Promise<ManagedBooking>
   refreshPayosRefund: (bookingId: string) => Promise<ManagedBooking>
   createPayosPayment: (bookingId: string) => Promise<{ bookingId: string; paymentUrl: string; expiresAt: string }>
@@ -963,6 +981,13 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
   notifications: (page = 1, limit = 20) => request({ method: 'GET', url: '/notifications', params: { page, limit } }),
   markNotificationRead: notificationId => request({ method: 'PATCH', url: '/notifications/' + notificationId + '/read' }),
   markAllNotificationsRead: () => request({ method: 'PATCH', url: '/notifications/read-all' }),
+  publicHotel: (hotelId, signal) => request<BackendHotel>({ method: 'GET', url: '/hotels/' + hotelId, signal }).then(hotel => mapBackendHotel(hotel)),
+  publicHotelRooms: async (hotelId, signal) => {
+    const rooms = await fetchAllPages(page => request<Page<BackendRoom>>({
+      method: 'GET', url: '/rooms', params: { hotelId, page, limit: 100 }, signal,
+    }))
+    return rooms.map(mapBackendRoom)
+  },
   touristBookings: async () => {
     const bookings = await fetchAllPages(page => request<BackendBookingPage>({
       method: 'GET', url: '/bookings', params: { page, limit: 100, sortBy: 'createdAt', sortOrder: 'DESC' },
@@ -972,6 +997,22 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
       payments: bookings.map(mapBackendPayment),
       refunds: bookings.map(mapBackendRefund).filter((refund): refund is Refund => refund !== null),
     }
+  },
+  touristBookingsPage: async (query, signal) => {
+    const page = await request<BackendBookingPage>({
+      method: 'GET',
+      url: '/bookings',
+      params: {
+        page: query.page,
+        limit: query.limit,
+        ...(query.search ? { search: query.search } : {}),
+        ...(query.status ? { touristStatus: query.status } : {}),
+        sortBy: query.sortBy ?? 'createdAt',
+        sortOrder: query.sortOrder ?? 'DESC',
+      },
+      signal,
+    })
+    return { data: page.data.map(mapBackendBooking), meta: page.meta }
   },
   touristBooking: async bookingId => {
     const result = await request<BackendBooking>({ method: 'GET', url: '/bookings/' + bookingId })
