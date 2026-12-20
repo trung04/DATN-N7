@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import type { PlaceTaxonomy } from '@/types/domain'
 import { Button } from '@/components/ui/button'
 import { Card, EmptyState, ErrorState, Feedback, FormField, LoadingState, PageHeader } from '@/components/common'
@@ -17,8 +18,8 @@ const labels = {
 
 export function AdminPlaceTaxonomiesPage() {
   const queryClient = useQueryClient()
-  const categories = useQuery({ queryKey: ['place-categories'], queryFn: api.placeCategories })
-  const topics = useQuery({ queryKey: ['place-topics'], queryFn: api.placeTopics })
+  const categories = useQuery({ queryKey: queryKeys.placeCategories, queryFn: api.placeCategories })
+  const topics = useQuery({ queryKey: queryKeys.placeTopics, queryFn: api.placeTopics })
   const [kind, setKind] = useState<TaxonomyKind>('category')
   const [editing, setEditing] = useState<PlaceTaxonomy | null>(null)
   const [deleting, setDeleting] = useState<PlaceTaxonomy | null>(null)
@@ -37,10 +38,10 @@ export function AdminPlaceTaxonomiesPage() {
   }
   const refresh = async () => {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['place-categories'] }),
-      queryClient.invalidateQueries({ queryKey: ['place-topics'] }),
-      queryClient.invalidateQueries({ queryKey: ['place-catalog-options'] }),
-      queryClient.invalidateQueries({ queryKey: ['preference-options'] }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.placeCategories }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.placeTopics }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.placeCatalogOptions }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.preferenceOptions }),
     ])
   }
   const save = async (event: FormEvent) => {

@@ -13,6 +13,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { DialogList } from '@/components/ui/dialog-sections'
 import { Card, EmptyState, ErrorState, Feedback, FormField, LoadingState, PageHeader, StatusBadge } from '@/components/common'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { loadHotelOptions } from '@/services/api/management-options'
 import { Pagination } from '@/components/pagination'
 import { usePagination } from '@/lib/use-pagination'
@@ -31,7 +32,7 @@ const statusLabels: Record<RoomOperationalStatus, string> = {
 const statuses = Object.keys(statusLabels) as RoomOperationalStatus[]
 
 function usePartnerHotels() {
-  return useQuery({ queryKey: ['partner-hotels', 'room-picker'], queryFn: () => loadHotelOptions() })
+  return useQuery({ queryKey: queryKeys.partner.hotelsRoomPicker, queryFn: () => loadHotelOptions() })
 }
 
 export { PartnerOverviewPage } from './partner-overview-page'
@@ -52,7 +53,7 @@ export function PartnerRoomsPage() {
   const namesByHotel = new Map(hotelOptions.map(hotel => [hotel.id, hotel.name]))
   const hotelName = (id: string) => namesByHotel.get(id) ?? 'Khách sạn'
   const rooms = useQuery({
-    queryKey: ['partner-managed-rooms', 'list', selectedHotel, selectedType, search, page, size],
+    queryKey: queryKeys.partner.roomsList(selectedHotel, selectedType, search, page, size),
     enabled: Boolean(hotels.data) && showAll,
     queryFn: () => api.managedRoomPage({
       page, limit: size,
@@ -138,7 +139,7 @@ export function PartnerRoomFormPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const hotels = usePartnerHotels()
-  const room = useQuery({ queryKey: ['partner-managed-room', id], queryFn: () => api.managedRoom(id!), enabled: Boolean(id) })
+  const room = useQuery({ queryKey: queryKeys.partner.room(id), queryFn: () => api.managedRoom(id!), enabled: Boolean(id) })
   const [draft, setDraft] = useState<RoomForm | null>(null)
   const [typeChoice, setTypeChoice] = useState<RoomTypeChoice>()
   const [sampleId, setSampleId] = useState('')
@@ -168,9 +169,9 @@ export function PartnerRoomFormPage() {
   const sampleRoom = group?.rooms.find(candidate => candidate.id === sampleId) ?? group?.rooms[0]
   const showConfiguration = Boolean(id) || creatingType
   const needsAmenities = canOperate && (id ? Boolean(room.data) : creatingType)
-  const amenities = useQuery({ queryKey: ['amenity-options'], queryFn: () => fetchAllPages(page => api.amenities(page)), enabled: needsAmenities })
-  const hotelAmenities = useQuery({ queryKey: ['partner-hotel-amenity-options', form.hotelId], queryFn: () => fetchAllPages(page => api.hotelAmenities(form.hotelId, page)), enabled: needsAmenities })
-  const guestPolicies = useQuery({ queryKey: ['room-guest-policies', form.hotelId], queryFn: () => api.roomGuestPolicies(form.hotelId), enabled: canOperate && (!id || Boolean(room.data)) })
+  const amenities = useQuery({ queryKey: queryKeys.amenityOptions, queryFn: () => fetchAllPages(page => api.amenities(page)), enabled: needsAmenities })
+  const hotelAmenities = useQuery({ queryKey: queryKeys.partner.hotelAmenityOptions(form.hotelId), queryFn: () => fetchAllPages(page => api.hotelAmenities(form.hotelId, page)), enabled: needsAmenities })
+  const guestPolicies = useQuery({ queryKey: queryKeys.roomGuestPolicies(form.hotelId), queryFn: () => api.roomGuestPolicies(form.hotelId), enabled: canOperate && (!id || Boolean(room.data)) })
   const persistedPolicy = findRoomGuestPolicy({ hotelId: form.hotelId, name: form.roomType }, guestPolicies.data ?? [])
   const guestPolicy: RoomGuestPolicyInput = guestPolicyDraft ?? {
     hotelId: form.hotelId,
@@ -305,8 +306,7 @@ export function PartnerRoomFormPage() {
     setBusy(true); setError('')
     try {
       await api.deleteManagedRoom(id)
-      await queryClient.invalidateQueries({ queryKey: ['partner-managed-rooms'] })
-      await queryClient.invalidateQueries({ queryKey: ['catalog'] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.partner.roomsAll })
       navigate(listPath)
     } catch (cause) { setError(errorMessage(cause)); setDeleteOpen(false) }
     finally { setBusy(false) }

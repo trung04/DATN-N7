@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Card, EmptyState, ErrorState, Feedback, FormField, LoadingState, PageHeader, StatusBadge } from '@/components/common'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { currency, dateTime, day, errorMessage } from '@/lib/utils'
 import type { BookingListQuery, ManagedBooking, ManagedBookingStatus, ManagedPaymentStatus, ManagedRefundStatus, ManagedSettlementStatus } from '@/types/domain'
 import { BookingDetails } from './booking-details'
@@ -32,7 +33,7 @@ export function BookingManagementPage({ admin = false }: { admin?: boolean }) {
   const [params, setParams] = useSearchParams()
   const queryClient = useQueryClient()
   const hotels = useQuery({
-    queryKey: [admin ? 'admin' : 'partner', 'booking-hotels'],
+    queryKey: queryKeys.bookingHotels(admin),
     queryFn: () => loadHotelOptions(admin),
     staleTime: 5 * 60 * 1000,
   })
@@ -60,12 +61,12 @@ export function BookingManagementPage({ admin = false }: { admin?: boolean }) {
     createdFrom: params.get('createdFrom') ?? '', createdTo: params.get('createdTo') ?? '',
     sortBy: query.sortBy, sortOrder: query.sortOrder,
   })
-  const bookings = useQuery({ queryKey: ['managed-bookings', admin, query], queryFn: () => api.managedBookings(query), enabled: admin || Boolean(selectedHotelId), placeholderData: keepPreviousData })
+  const bookings = useQuery({ queryKey: queryKeys.managedBookings(admin, query), queryFn: () => api.managedBookings(query), enabled: admin || Boolean(selectedHotelId), placeholderData: keepPreviousData })
   const pagination = usePagination(bookings.isPlaceholderData ? undefined : bookings.data?.meta.total)
   const extraFilterCount = extraFilters.filter(key => params.get(key)).length
   const [filtersOpen, setFiltersOpen] = useState(() => extraFilterCount > 0)
   const [selectedId, setSelectedId] = useState('')
-  const detail = useQuery({ queryKey: ['managed-booking', selectedId], queryFn: () => api.managedBooking(selectedId), enabled: Boolean(selectedId) })
+  const detail = useQuery({ queryKey: queryKeys.managedBooking(selectedId), queryFn: () => api.managedBooking(selectedId), enabled: Boolean(selectedId) })
   const booking = detail.data
   const managedHotel = !admin && hotels.data?.find(hotel => hotel.id === booking?.hotelId && hotel.status === 'ACTIVE')
   const showComplete = Boolean(managedHotel && booking?.bookingStatus === 'CONFIRMED' && booking.paymentStatus === 'PAID')
@@ -90,8 +91,8 @@ export function BookingManagementPage({ admin = false }: { admin?: boolean }) {
   const refundFormId = useId()
 
   const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: ['managed-bookings'] })
-    if (selectedId) await queryClient.invalidateQueries({ queryKey: ['managed-booking', selectedId] })
+    await queryClient.invalidateQueries({ queryKey: queryKeys.managedBookingsRoot })
+    if (selectedId) await queryClient.invalidateQueries({ queryKey: queryKeys.managedBooking(selectedId) })
   }
   const beginAction = (next: 'refund' | 'confirm-manual-refund', booking: ManagedBooking) => {
     setAction(next); setError('')

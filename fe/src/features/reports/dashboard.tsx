@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Card, EmptyState, ErrorState, FormField, LoadingState, PageHeader } from '@/components/common'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { day, errorMessage } from '@/lib/utils'
 import type { ReportGroupBy, ReportQuery } from '@/types/domain'
 
@@ -38,7 +39,7 @@ export function ReportDashboardPage({ admin = false }: { admin?: boolean }) {
   const [params, setParams] = useSearchParams()
   const [view, setView] = useState<typeof reportViews[number][0]>('summary')
   const hotels = useQuery({
-    queryKey: [admin ? 'admin' : 'partner', 'report-hotels'],
+    queryKey: queryKeys.reportHotels(admin),
     queryFn: () => loadHotelOptions(admin),
   })
   const now = new Date()
@@ -53,8 +54,8 @@ export function ReportDashboardPage({ admin = false }: { admin?: boolean }) {
     ...(selectedHotelId ? { hotelId: selectedHotelId } : {}),
   }), [from, to, groupBy, selectedHotelId])
   const enabled = validRange && (admin || Boolean(selectedHotelId))
-  const summary = useQuery({ queryKey: ['reports-summary', admin, query], queryFn: () => api.reportSummary(query), enabled, placeholderData: keepPreviousData })
-  const timeseries = useQuery({ queryKey: ['reports-timeseries', admin, query], queryFn: () => api.reportTimeseries(query), enabled, placeholderData: keepPreviousData })
+  const summary = useQuery({ queryKey: queryKeys.reportsSummary(admin, query), queryFn: () => api.reportSummary(query), enabled, placeholderData: keepPreviousData })
+  const timeseries = useQuery({ queryKey: queryKeys.reportsTimeseries(admin, query), queryFn: () => api.reportTimeseries(query), enabled, placeholderData: keepPreviousData })
 
   const pagination = usePagination(summary.isPlaceholderData ? undefined : summary.data?.hotels.length)
 

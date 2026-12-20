@@ -4,15 +4,16 @@ import { Hotel, UsersRound } from 'lucide-react'
 import { Card, ErrorState, LoadingState, PageHeader, StatusBadge } from '@/components/common'
 import { MetricCard } from '@/components/shared/metric-card'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { errorMessage } from '@/lib/utils'
 
 const userQuery = { page: 1, limit: 100, sortBy: 'createdAt' as const, sortOrder: 'DESC' as const }
 const hotelQuery = { page: 1, limit: 100, sortBy: 'createdAt' as const, sortOrder: 'DESC' as const }
 
 export function AdminOverviewPage() {
-  const users = useQuery({ queryKey: ['admin-overview-users'], queryFn: () => api.adminUsers(userQuery) })
-  const owners = useQuery({ queryKey: ['admin-overview-owners'], queryFn: () => api.hotelOwners(1, 1) })
-  const hotels = useQuery({ queryKey: ['admin-overview-hotels'], queryFn: () => api.adminHotels(hotelQuery) })
+  const users = useQuery({ queryKey: queryKeys.admin.overviewUsers, queryFn: () => api.adminUsers(userQuery) })
+  const owners = useQuery({ queryKey: queryKeys.admin.overviewOwners, queryFn: () => api.hotelOwners(1, 1) })
+  const hotels = useQuery({ queryKey: queryKeys.admin.overviewHotels, queryFn: () => api.adminHotels(hotelQuery) })
   if (users.isPending || owners.isPending || hotels.isPending) return <LoadingState />
   if (users.isError) return <ErrorState message={errorMessage(users.error)} retry={() => { void users.refetch() }} />
   if (owners.isError) return <ErrorState message={errorMessage(owners.error)} retry={() => { void owners.refetch() }} />

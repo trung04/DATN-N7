@@ -2,6 +2,7 @@ import type { ManagedRoom } from '@/types/domain'
 import { useQuery } from '@tanstack/react-query'
 import { fetchAllPages } from '@/lib/pagination'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 
 export const roomBatchLimit = 50
 
@@ -28,7 +29,7 @@ export function groupManagedRooms(rooms: ManagedRoom[]): RoomGroup[] {
 
 export function useManagedRoomsForGrouping(hotelId: string, enabled: boolean) {
   return useQuery({
-    queryKey: ['partner-managed-rooms', 'grouping', hotelId],
+    queryKey: queryKeys.partner.roomsGrouping(hotelId),
     queryFn: () => fetchAllPages(page => api.managedRoomPage({ page, limit: 100, ...(hotelId ? { hotelId } : {}) })),
     enabled,
   })

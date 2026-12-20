@@ -15,6 +15,7 @@ import { fetchAllPages, pageItems, PAGE_SIZE } from '@/lib/pagination'
 import { usePagination } from '@/lib/use-pagination'
 import { errorMessage } from '@/lib/utils'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { loadHotelOptions } from '@/services/api/management-options'
 import type { CancellationPolicy, CancellationPolicyTier } from '@/types/domain'
 
@@ -200,13 +201,13 @@ function PolicyCard({ policy, edit, remove }: { policy: CancellationPolicy; edit
 export function CancellationPoliciesPage({ admin = false }: { admin?: boolean }) {
   const [params, setParams] = useSearchParams()
   const queryClient = useQueryClient()
-  const hotels = useQuery({ queryKey: [admin ? 'admin' : 'partner', 'policy-hotels'], queryFn: () => loadHotelOptions(admin) })
+  const hotels = useQuery({ queryKey: queryKeys.policyHotels(admin), queryFn: () => loadHotelOptions(admin) })
   const hotel = hotels.data?.find(item => item.id === params.get('hotelId'))
     ?? (admin ? undefined : hotels.data?.find(item => item.status === 'ACTIVE')) ?? hotels.data?.[0]
   const hotelId = hotel?.id ?? ''
   const canOperate = Boolean(hotelId) && (admin || hotel?.status === 'ACTIVE')
   const { filters, changeFilters, applyFilters } = useSearchFilters(params, setParams, { hotelId })
-  const policies = useQuery({ queryKey: ['cancellation-policies', hotelId], queryFn: () => fetchAllPages(page => api.cancellationPolicies(hotelId, page)), enabled: canOperate })
+  const policies = useQuery({ queryKey: queryKeys.cancellationPolicies(hotelId), queryFn: () => fetchAllPages(page => api.cancellationPolicies(hotelId, page)), enabled: canOperate })
   const activePolicy = policies.data?.find(policy => policy.isActive)
   const inactive = policies.data?.filter(policy => !policy.isActive) ?? []
   const pagination = usePagination(policies.data && inactive.length)
@@ -218,9 +219,8 @@ export function CancellationPoliciesPage({ admin = false }: { admin?: boolean })
 
   async function refresh(id: string) {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['cancellation-policies', id] }),
-      queryClient.invalidateQueries({ queryKey: ['cancellation-policy-schedule', id] }),
-      queryClient.invalidateQueries({ queryKey: ['catalog'] }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.cancellationPolicies(id) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.cancellationPolicySchedule(id) }),
     ])
   }
 

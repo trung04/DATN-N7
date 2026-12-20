@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Card, EmptyState, ErrorState, Feedback, FormField, LoadingState, PageHeader } from '@/components/common'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { errorMessage } from '@/lib/utils'
 import type { AdminUserQuery, HotelOwnerProfile } from '@/types/domain'
 
@@ -32,9 +33,9 @@ export function AdminHotelOwnersPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const ownerQuery = useQuery({ queryKey: ['admin-hotel-owners', page, size, search], queryFn: () => api.hotelOwners(page, size, search), placeholderData: keepPreviousData })
-  const usersQuery = useQuery({ queryKey: ['admin-hotel-owner-users', search], queryFn: () => api.adminUsers({ ...userQuery, ...(search ? { search } : {}) }), placeholderData: keepPreviousData })
-  const ownerOptions = useQuery({ queryKey: ['admin-hotel-owners', 'options', search], queryFn: () => fetchAllPages(optionPage => api.hotelOwners(optionPage, 100, search)), enabled: creating })
+  const ownerQuery = useQuery({ queryKey: queryKeys.admin.hotelOwners(page, size, search), queryFn: () => api.hotelOwners(page, size, search), placeholderData: keepPreviousData })
+  const usersQuery = useQuery({ queryKey: queryKeys.admin.hotelOwnerUsers(search), queryFn: () => api.adminUsers({ ...userQuery, ...(search ? { search } : {}) }), placeholderData: keepPreviousData })
+  const ownerOptions = useQuery({ queryKey: queryKeys.admin.hotelOwnerOptions(search), queryFn: () => fetchAllPages(optionPage => api.hotelOwners(optionPage, 100, search)), enabled: creating })
   const pagination = usePagination(ownerQuery.isPlaceholderData ? undefined : ownerQuery.data?.meta.total)
   const owners = ownerQuery.data?.data ?? []
   const users = usersQuery.data?.data ?? []
@@ -43,7 +44,7 @@ export function AdminHotelOwnersPage() {
   const unprofiled = ownerOptions.data ? users.filter(user => !profiledIds.has(user.id)) : []
   const openCreate = () => { setCreating(true); setEditing(null); setUserId(''); setFields(blankProfile); setError('') }
   const openEdit = (owner: HotelOwnerProfile) => { setCreating(false); setEditing(owner); setUserId(owner.userId); setFields({ bankName: owner.bankName ?? '', bankAccountNumber: owner.bankAccountNumber ?? '', bankAccountHolder: owner.bankAccountHolder ?? '' }); setError('') }
-  const refresh = async () => { await Promise.all([queryClient.invalidateQueries({ queryKey: ['admin-hotel-owners'] }), queryClient.invalidateQueries({ queryKey: ['admin-hotel-owner-users'] })]) }
+  const refresh = async () => { await Promise.all([queryClient.invalidateQueries({ queryKey: queryKeys.admin.hotelOwnersAll }), queryClient.invalidateQueries({ queryKey: queryKeys.admin.hotelOwnerUsersAll })]) }
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setBusy(true); setError('')
     const body = { bankName: fields.bankName.trim() || null, bankAccountNumber: fields.bankAccountNumber.trim() || null, bankAccountHolder: fields.bankAccountHolder.trim() || null }
