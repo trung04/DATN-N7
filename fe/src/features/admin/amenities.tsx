@@ -9,6 +9,7 @@ import { Pagination } from '@/components/pagination'
 import { readPage, readPageSize } from '@/lib/pagination'
 import { usePagination } from '@/lib/use-pagination'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { errorMessage } from '@/lib/utils'
 import type { AmenityOption } from '@/types/domain'
 
@@ -17,7 +18,7 @@ export function AdminAmenitiesPage() {
   const [params] = useSearchParams()
   const page = readPage(params)
   const size = readPageSize(params)
-  const amenities = useQuery({ queryKey: ['admin-amenities', page, size], queryFn: () => api.amenities(page, size), placeholderData: keepPreviousData })
+  const amenities = useQuery({ queryKey: queryKeys.admin.amenities(page, size), queryFn: () => api.amenities(page, size), placeholderData: keepPreviousData })
   const pagination = usePagination(amenities.isPlaceholderData ? undefined : amenities.data?.meta.total)
   const [editing, setEditing] = useState<AmenityOption | null>(null)
   const [formOpen, setFormOpen] = useState(false)
@@ -29,7 +30,7 @@ export function AdminAmenitiesPage() {
   const [busy, setBusy] = useState(false)
   const openNew = () => { setEditing(null); setCode(''); setName(''); setError(''); setFormOpen(true) }
   const openEdit = (item: AmenityOption) => { setEditing(item); setCode(item.code); setName(item.name); setError(''); setFormOpen(true) }
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['admin-amenities'] })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.admin.amenitiesAll })
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setBusy(true); setError('')
     try {

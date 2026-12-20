@@ -13,6 +13,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Card, EmptyState, ErrorState, Feedback, FormField, LoadingState, PageHeader } from '@/components/common'
 import { HotelManagementLocked } from '@/components/hotel-management-locked'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { errorMessage } from '@/lib/utils'
 import type { AmenityOption } from '@/types/domain'
 
@@ -20,7 +21,7 @@ import type { AmenityOption } from '@/types/domain'
 export function PartnerAmenitiesPage() {
   const [params, setParams] = useSearchParams()
   const queryClient = useQueryClient()
-  const hotels = useQuery({ queryKey: ['partner-hotels', 'amenity-manager'], queryFn: () => loadHotelOptions() })
+  const hotels = useQuery({ queryKey: queryKeys.partner.hotelsAmenityManager, queryFn: () => loadHotelOptions() })
   const hotel = hotels.data?.find(item => item.id === params.get('hotelId'))
     ?? hotels.data?.find(item => item.status === 'ACTIVE') ?? hotels.data?.[0]
   const selectedHotelId = hotel?.id ?? ''
@@ -28,7 +29,7 @@ export function PartnerAmenitiesPage() {
   const { filters, changeFilters, applyFilters } = useSearchFilters(params, setParams, { hotelId: selectedHotelId })
   const page = readPage(params)
   const size = readPageSize(params)
-  const amenities = useQuery({ queryKey: ['partner-hotel-amenities', selectedHotelId, page, size], queryFn: () => api.hotelAmenities(selectedHotelId, page, size), enabled: canOperate })
+  const amenities = useQuery({ queryKey: queryKeys.partner.hotelAmenities(selectedHotelId, page, size), queryFn: () => api.hotelAmenities(selectedHotelId, page, size), enabled: canOperate })
   const pagination = usePagination(amenities.data?.meta.total)
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<AmenityOption | null>(null)
@@ -40,7 +41,7 @@ export function PartnerAmenitiesPage() {
   const [busy, setBusy] = useState(false)
   const openCreate = () => { setEditing(null); setCode(''); setName(''); setError(''); setFormOpen(true) }
   const openEdit = (item: AmenityOption) => { setEditing(item); setCode(item.code); setName(item.name); setError(''); setFormOpen(true) }
-  const refresh = async () => { await queryClient.invalidateQueries({ queryKey: ['partner-hotel-amenities', selectedHotelId] }); await queryClient.invalidateQueries({ queryKey: ['partner-hotel-amenity-options', selectedHotelId] }) }
+  const refresh = async () => { await queryClient.invalidateQueries({ queryKey: queryKeys.partner.hotelAmenitiesAll(selectedHotelId) }); await queryClient.invalidateQueries({ queryKey: queryKeys.partner.hotelAmenityOptions(selectedHotelId) }) }
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); if (!canOperate) return
     setBusy(true); setError('')

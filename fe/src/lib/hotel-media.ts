@@ -1,7 +1,6 @@
 import type { Hotel } from '@/types/domain'
 
-// Online photos are served by Unsplash's image CDN. The hotel records in the
-// local database are fictional demo properties, so these photos are illustrative.
+// Fallback illustrative photos served by Unsplash when a hotel has no uploaded image yet.
 const hotelPhotos = [
   'photo-1566073771259-6a8506099945',
   'photo-1571896349842-33c89424de2d',
@@ -11,15 +10,6 @@ const hotelPhotos = [
   'photo-1520250497591-112f2f40a3f4',
   'photo-1568084680786-a84f91d1153c',
   'photo-1582719508461-905c673771fd',
-] as const
-
-const roomPhotos = [
-  'photo-1611892440504-42a792e24d32',
-  'photo-1590490360182-c33d57733427',
-  'photo-1566665797739-1674de7a421a',
-  'photo-1582719478250-c89cae4dc85b',
-  'photo-1618773928121-c32242e63f39',
-  'photo-1631049307264-da0ec9d70304',
 ] as const
 
 const hotelPhotoById: Record<string, string> = {
@@ -37,45 +27,11 @@ const hotelPhotoById: Record<string, string> = {
   '71000000-0000-4000-8000-000000000004': hotelPhotos[5],
 }
 
-const demoHotelIds = [
-  '71000000-0000-4000-8000-000000000001',
-  '71000000-0000-4000-8000-000000000002',
-  '71000000-0000-4000-8000-000000000003',
-  '71000000-0000-4000-8000-000000000004',
-]
-
-const demoRoomPhotoByType: Record<string, string> = {
-  '71000000-0000-4000-8000-000000000001:deluxe king': roomPhotos[0],
-  '71000000-0000-4000-8000-000000000001:family sea view': roomPhotos[1],
-  '71000000-0000-4000-8000-000000000002:heritage double': roomPhotos[2],
-  '71000000-0000-4000-8000-000000000002:river suite': roomPhotos[3],
-  '71000000-0000-4000-8000-000000000003:river deluxe': roomPhotos[4],
-  '71000000-0000-4000-8000-000000000003:family suite': roomPhotos[5],
-  '71000000-0000-4000-8000-000000000004:pine double': roomPhotos[1],
-  '71000000-0000-4000-8000-000000000004:valley family cabin': roomPhotos[3],
-}
-
-function imageUrl(photoId: string, width: number) {
+function buildUnsplashImageUrl(photoId: string, width: number) {
   return `https://images.unsplash.com/${photoId}?auto=format&fit=crop&w=${width}&q=80`
 }
 
 export function seededHotelPhoto(hotel: Hotel, width = 1400) {
   const photo = hotelPhotoById[hotel.id]
-  return photo ? imageUrl(photo, width) : undefined
-}
-
-export function seededRoomPhoto(hotelId: string, roomType: string) {
-  const normalizedType = roomType.toLocaleLowerCase('vi')
-  const demoPhoto = demoRoomPhotoByType[`${hotelId}:${normalizedType}`]
-  if (demoPhoto) return imageUrl(demoPhoto, 900)
-  const demoHotelIndex = demoHotelIds.indexOf(hotelId)
-  const hotelIndex = demoHotelIndex >= 0 ? demoHotelIndex : Object.keys(hotelPhotoById).indexOf(hotelId)
-  if (hotelIndex < 0) return undefined
-  const typeIndex = normalizedType.includes('suite') || normalizedType.includes('vip')
-    ? 2
-    : normalizedType.includes('deluxe') || normalizedType.includes('gia đình') || normalizedType.includes('family')
-      ? 1
-      : 0
-  const photo = roomPhotos[(hotelIndex + typeIndex) % roomPhotos.length]!
-  return imageUrl(photo, 900)
+  return photo ? buildUnsplashImageUrl(photo, width) : undefined
 }

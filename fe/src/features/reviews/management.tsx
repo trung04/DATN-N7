@@ -14,6 +14,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { DialogList, DialogSections } from '@/components/ui/dialog-sections'
 import { Card, EmptyState, ErrorState, Feedback, FormField, LoadingState, PageHeader, StatusBadge } from '@/components/common'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { dateTime, day, errorMessage } from '@/lib/utils'
 import type { ReviewManagementQuery, ReviewModerationAction, ReviewStatus } from '@/types/domain'
 
@@ -25,7 +26,7 @@ const moderationLabel: Record<string, string> = { APPROVE: 'Duyệt hiển thị
 export function ReviewManagementPage({ admin = false }: { admin?: boolean }) {
   const [params, setParams] = useSearchParams()
   const queryClient = useQueryClient()
-  const hotels = useQuery({ queryKey: [admin ? 'admin' : 'partner', 'review-hotels'], queryFn: () => loadHotelOptions(admin) })
+  const hotels = useQuery({ queryKey: queryKeys.reviewHotels(admin), queryFn: () => loadHotelOptions(admin) })
   const selectedHotelId = params.get('hotelId') || (admin ? '' : hotels.data?.[0]?.id || '')
   const page = readPage(params)
   const size = readPageSize(params)
@@ -45,12 +46,12 @@ export function ReviewManagementPage({ admin = false }: { admin?: boolean }) {
     stars: params.get('stars') ?? '', createdFrom: params.get('createdFrom') ?? '',
     createdTo: params.get('createdTo') ?? '', sortBy: query.sortBy, sortOrder: query.sortOrder,
   })
-  const reviews = useQuery({ queryKey: ['managed-reviews', admin, query], queryFn: () => api.reviewPage(query), enabled: admin || Boolean(selectedHotelId), placeholderData: keepPreviousData })
-  const summary = useQuery({ queryKey: ['review-summary', selectedHotelId], queryFn: () => api.reviewSummary(selectedHotelId), enabled: Boolean(selectedHotelId) })
+  const reviews = useQuery({ queryKey: queryKeys.managedReviews(admin, query), queryFn: () => api.reviewPage(query), enabled: admin || Boolean(selectedHotelId), placeholderData: keepPreviousData })
+  const summary = useQuery({ queryKey: queryKeys.reviewSummary(selectedHotelId), queryFn: () => api.reviewSummary(selectedHotelId), enabled: Boolean(selectedHotelId) })
   const pagination = usePagination(reviews.isPlaceholderData ? undefined : reviews.data?.meta.total)
   const [selectedId, setSelectedId] = useState('')
-  const detail = useQuery({ queryKey: ['managed-review', selectedId], queryFn: () => api.managedReview(selectedId), enabled: Boolean(selectedId) })
-  const history = useQuery({ queryKey: ['review-history', selectedId], queryFn: () => api.reviewHistory(selectedId), enabled: Boolean(selectedId && admin) })
+  const detail = useQuery({ queryKey: queryKeys.managedReview(selectedId), queryFn: () => api.managedReview(selectedId), enabled: Boolean(selectedId) })
+  const history = useQuery({ queryKey: queryKeys.reviewHistory(selectedId), queryFn: () => api.reviewHistory(selectedId), enabled: Boolean(selectedId && admin) })
   const [action, setAction] = useState<ReviewModerationAction | null>(null)
   const [reason, setReason] = useState('')
   const [note, setNote] = useState('')
@@ -60,13 +61,12 @@ export function ReviewManagementPage({ admin = false }: { admin?: boolean }) {
   const moderationFormId = useId()
 
   const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: ['managed-reviews'] })
+    await queryClient.invalidateQueries({ queryKey: queryKeys.managedReviewsRoot })
     if (selectedId) {
-      await queryClient.invalidateQueries({ queryKey: ['managed-review', selectedId] })
-      await queryClient.invalidateQueries({ queryKey: ['review-history', selectedId] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.managedReview(selectedId) })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.reviewHistory(selectedId) })
     }
-    if (selectedHotelId) await queryClient.invalidateQueries({ queryKey: ['review-summary', selectedHotelId] })
-    await queryClient.invalidateQueries({ queryKey: ['catalog'] })
+    if (selectedHotelId) await queryClient.invalidateQueries({ queryKey: queryKeys.reviewSummary(selectedHotelId) })
   }
   const startModeration = (next: ReviewModerationAction) => { setAction(next); setReason(''); setNote(''); setError('') }
   const moderate = async (event: FormEvent<HTMLFormElement>) => {

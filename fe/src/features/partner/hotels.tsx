@@ -16,6 +16,7 @@ import { HotelLocationPicker } from '@/components/hotel-location-picker'
 import { hasValidCoordinates, type HotelCoordinates } from '@/lib/coordinates'
 import { DomainError } from '@/lib/errors'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { day, errorMessage } from '@/lib/utils'
 import type { PartnerHotel, PartnerHotelInput, PartnerHotelQuery, PartnerHotelStatus } from '@/types/domain'
 
@@ -58,7 +59,7 @@ export function PartnerHotelsPage() {
   const { filters, changeFilters, applyFilters } = useSearchFilters(params, setParams, {
     q: query.search ?? '', status: query.status ?? '', sortBy: query.sortBy, sortOrder: query.sortOrder,
   })
-  const hotels = useQuery({ queryKey: ['partner-hotels', query], queryFn: () => api.myHotels(query), placeholderData: keepPreviousData })
+  const hotels = useQuery({ queryKey: queryKeys.partner.hotels(query), queryFn: () => api.myHotels(query), placeholderData: keepPreviousData })
   const data = hotels.data
   const pagination = usePagination(hotels.isPlaceholderData ? undefined : data?.meta.total)
   if (hotels.isPending) return <LoadingState />
@@ -88,7 +89,7 @@ export function PartnerHotelFormPage() {
   const queryClient = useQueryClient()
   const formId = useId()
   const hotelQuery = useQuery({
-    queryKey: ['partner-hotel', id], queryFn: () => api.myHotel(id!), enabled: Boolean(id),
+    queryKey: queryKeys.partner.hotel(id), queryFn: () => api.myHotel(id!), enabled: Boolean(id),
     refetchInterval: query => query.state.data?.status === 'PENDING_APPROVAL' ? 15_000 : false,
     refetchOnWindowFocus: true,
   })
@@ -159,7 +160,7 @@ export function PartnerHotelFormPage() {
         const created = await api.createHotel(payload)
         queryClient.setQueryData(['partner-hotel', created.id], created)
         setDraft(null)
-        void queryClient.invalidateQueries({ queryKey: ['partner-hotels'] })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.partner.hotelsAll })
         navigate('/partner/hotels/' + created.id + '/edit?step=photos', { replace: true })
         return
       }
@@ -170,8 +171,7 @@ export function PartnerHotelFormPage() {
       queryClient.setQueryData(['partner-hotel', id], updated)
       setDraft(null)
       changeStep(step + 1)
-      void queryClient.invalidateQueries({ queryKey: ['partner-hotels'] })
-      void queryClient.invalidateQueries({ queryKey: ['catalog'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.partner.hotelsAll })
     } catch (cause) {
       setError(!id && cause instanceof DomainError && cause.code === 'HOTEL_OWNER_NOT_FOUND'
         ? 'Tài khoản này chưa có hồ sơ đối tác. Hãy liên hệ quản trị viên để kiểm tra.'
@@ -189,8 +189,8 @@ export function PartnerHotelFormPage() {
       const submitted = await api.submitHotel(id)
       queryClient.setQueryData(['partner-hotel', id], submitted)
       setSubmitOpen(false)
-      void queryClient.invalidateQueries({ queryKey: ['partner-hotels'] })
-      void queryClient.invalidateQueries({ queryKey: ['admin-hotels'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.partner.hotelsAll })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.hotelsAll })
     } catch (cause) {
       setError(errorMessage(cause))
       await hotelQuery.refetch()

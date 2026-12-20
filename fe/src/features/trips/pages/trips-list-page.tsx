@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useMyItineraries } from '@/hooks/data'
 import { currency, day, errorMessage } from '@/lib/utils'
-import { repo } from '@/services'
+import { api } from '@/services/api/client'
 import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
 import { useTripDraftStore } from '@/stores/trip-draft'
@@ -163,7 +163,7 @@ export function TripsPage() {
         confirmLabel="Xóa chuyến đi"
         onConfirm={async () => {
           try {
-            await repo.deleteTrip(user?.id ?? '', deleteId ?? '')
+            await api.deleteTrip(user?.id ?? '', deleteId ?? '')
             if (useTripDraftStore.getState().draftKey === deleteId) clearDraft()
             setDeleteId(null)
             setMessage('Đã xóa chuyến đi.')

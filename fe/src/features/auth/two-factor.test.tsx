@@ -10,12 +10,12 @@ const { loginRequest, verifyTwoFactor } = vi.hoisted(() => ({
   verifyTwoFactor: vi.fn(),
 }))
 
-vi.mock('@/services', () => ({
-  isMock: false,
-  repo: {
+vi.mock('@/services/api/client', () => ({
+  api: {
     login: loginRequest,
     verifyTwoFactor,
   },
+  googleLoginUrl: vi.fn(),
 }))
 
 import { LoginPage, TwoFactorLoginPage } from './pages'

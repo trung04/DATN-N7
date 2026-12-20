@@ -49,9 +49,8 @@ const { chatMock, exploreChatMock, saveItineraryPlanMock, saveTripMock } = vi.ho
   saveTripMock: vi.fn(),
 }))
 
-vi.mock('@/services', () => ({
-  isMock: false,
-  repo: {
+vi.mock('@/services/api/client', () => ({
+  api: {
     chat: chatMock,
     exploreChat: exploreChatMock,
     saveItineraryPlan: saveItineraryPlanMock,
@@ -73,11 +72,6 @@ vi.mock('@/hooks/data', () => ({
       : null,
     isLoading: false,
     isFetching: false,
-    error: null,
-  }),
-  useCatalog: () => ({
-    data: { destinations: [{ id: 'place-1', name: 'Bảo tàng Chăm', city: 'Đà Nẵng', region: 'Hải Châu', category: 'Điểm tham quan', description: '', tags: [], price: 0 }] },
-    isLoading: false,
     error: null,
   }),
   usePublicPlaceOptions: () => ({

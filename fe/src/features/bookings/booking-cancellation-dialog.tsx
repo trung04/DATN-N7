@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { DomainError } from '@/lib/errors'
 import { errorMessage } from '@/lib/utils'
-import { repo } from '@/services'
+import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 
 type Props = {
   bookingId: string
@@ -22,8 +23,8 @@ export function BookingCancellationDialog({ bookingId, bookingCode, hotelName, u
   const [confirming, setConfirming] = useState(false)
   const [message, setMessage] = useState('')
   const previewQuery = useQuery({
-    queryKey: ['booking-cancellation-preview', userId, bookingId],
-    queryFn: () => repo.previewBookingCancellation(userId, bookingId),
+    queryKey: queryKeys.bookingCancellationPreview(userId, bookingId),
+    queryFn: () => api.previewBookingCancellation(userId, bookingId),
     gcTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
@@ -39,7 +40,7 @@ export function BookingCancellationDialog({ bookingId, bookingCode, hotelName, u
     setConfirming(true)
     setMessage('')
     try {
-      await repo.cancelBooking(userId, bookingId, preview.version)
+      await api.cancelBooking(userId, bookingId, preview.version)
       await onCancelled()
     } catch (err) {
       const code = err instanceof DomainError ? err.code : undefined

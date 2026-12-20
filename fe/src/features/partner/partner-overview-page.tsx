@@ -9,21 +9,22 @@ import { readPage, readPageSize } from '@/lib/pagination'
 import { usePagination } from '@/lib/use-pagination'
 import { errorMessage } from '@/lib/utils'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 
 export function PartnerOverviewPage() {
   const [params] = useSearchParams()
   const page = readPage(params)
   const size = readPageSize(params)
   const hotels = useQuery({
-    queryKey: ['partner-hotels', 'overview', page, size],
+    queryKey: queryKeys.partner.hotelsOverview(page, size),
     queryFn: () => api.myHotels({ page, limit: size, sortBy: 'name', sortOrder: 'ASC' }),
   })
   const rooms = useQuery({
-    queryKey: ['partner-managed-rooms', 'overview'],
+    queryKey: queryKeys.partner.roomsOverview,
     queryFn: () => api.managedRoomPage({ page: 1, limit: 1 }),
   })
   const pending = useQuery({
-    queryKey: ['partner-hotels', 'pending-count'],
+    queryKey: queryKeys.partner.hotelsPendingCount,
     queryFn: () => api.myHotels({ page: 1, limit: 1, status: 'PENDING_APPROVAL', sortBy: 'name', sortOrder: 'ASC' }),
   })
   const pagination = usePagination(hotels.data?.meta.total)

@@ -24,8 +24,8 @@ let optionData: Record<string, unknown>
 
 const { savePreference } = vi.hoisted(() => ({ savePreference: vi.fn() }))
 
-vi.mock('@/services', () => ({
-  repo: { savePreference, clearPreference: vi.fn() },
+vi.mock('@/services/api/client', () => ({
+  api: { savePreference, clearPreference: vi.fn() },
 }))
 
 vi.mock('@/hooks/data', () => ({
@@ -36,7 +36,6 @@ vi.mock('@/hooks/data', () => ({
   }),
   usePreferenceOptions: () => ({ data: optionData, isLoading: false, error: null }),
   useMyProfile: () => ({ data: tourist, isLoading: false, error: null }),
-  useCatalog: () => ({ data: undefined }),
   useFavorites: () => ({ data: [], isLoading: false, error: null }),
 }))
 

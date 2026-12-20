@@ -5,19 +5,19 @@ import { PAGE_SIZE, readPage, readPageSize } from '@/lib/pagination'
 import { usePagination } from '@/lib/use-pagination'
 import { useSearchFilters } from '@/lib/use-search-filters'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, CheckCircle2, CircleX, Clock3, CreditCard, LoaderCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CancellationPolicyTerms } from '@/components/cancellation-policy-terms'
 import { Card, EmptyState, ErrorState, Feedback, FormField, LoadingState, PageHeader, StatusBadge } from '@/components/common'
-import { repo, isMock } from '@/services'
 import { currency, day, dateTime, errorMessage, formatStatus } from '@/lib/utils'
 import { useSession } from '@/stores/session'
 import { useBooking, useBookingsPage } from '@/hooks/data'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import type { Booking, PaymentStatus } from '@/types/domain'
-import { BookingCancellationDialog } from './BookingCancellationDialog'
+import { BookingCancellationDialog } from './booking-cancellation-dialog'
 
 function CancellationSnapshot({ booking }: { booking: Booking }) {
   const snapshot = booking.cancellationPolicySnapshot
@@ -42,32 +42,30 @@ function CancellationSnapshot({ booking }: { booking: Booking }) {
   return <div className="mt-3 rounded-lg bg-slate-50 p-4"><h3 className="text-sm font-semibold">Các điều khoản đã xác nhận</h3><ul className="mt-2 grid gap-2 text-sm">{booking.cancellationRulesSnapshot.map(rule => { const min = rule.minHoursAfterBooking ?? rule.minHoursBeforeCheckIn ?? 0; const max = rule.maxHoursAfterBooking ?? rule.maxHoursBeforeCheckIn ?? null; return <li key={rule.id}><strong>{rule.name}:</strong> {min}–{max ?? 'không giới hạn'} giờ {hoursAfterBooking ? 'sau khi đặt' : 'trước giờ nhận phòng'} · {rule.cancellationAllowed ? `được hủy, phí ${rule.cancellationFeeRate ?? 0}%` : `không được hủy${rule.description ? ` — ${rule.description}` : ''}`}</li> })}</ul></div>
 }
 
-function BookingReviewForm({ bookingId, userId, alreadyReviewed }: { bookingId: string; userId: string; alreadyReviewed: boolean }) {
+function BookingReviewForm({ bookingId }: { bookingId: string }) {
   const queryClient = useQueryClient()
-  const savedReview = useQuery({ queryKey: ['my-booking-review', bookingId], queryFn: () => api.myBookingReview(bookingId), enabled: !isMock })
+  const savedReview = useQuery({ queryKey: queryKeys.myBookingReview(bookingId), queryFn: () => api.myBookingReview(bookingId) })
   const [stars, setStars] = useState(0)
   const [content, setContent] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const existing = isMock ? alreadyReviewed : Boolean(savedReview.data)
+  const existing = Boolean(savedReview.data)
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setBusy(true); setMessage('')
     try {
-      if (isMock) await repo.addReview(userId, bookingId, stars, content)
-      else await api.createBookingReview(bookingId, stars, content)
-      await queryClient.invalidateQueries({ queryKey: ['tourist'] })
-      await queryClient.invalidateQueries({ queryKey: ['my-booking-review', bookingId] })
-      await queryClient.invalidateQueries({ queryKey: ['managed-reviews'] })
+      await api.createBookingReview(bookingId, stars, content)
+      await queryClient.invalidateQueries({ queryKey: queryKeys.myBookingReview(bookingId) })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.managedReviewsRoot })
       setMessage('Đã gửi đánh giá, đánh giá đang chờ kiểm duyệt.')
     } catch (error) { setMessage(errorMessage(error)) } finally { setBusy(false) }
   }
-  if (!isMock && savedReview.isPending) return <LoadingState />
-  if (!isMock && savedReview.isError) return <ErrorState message={errorMessage(savedReview.error)} retry={() => { void savedReview.refetch() }} />
+  if (savedReview.isPending) return <LoadingState />
+  if (savedReview.isError) return <ErrorState message={errorMessage(savedReview.error)} retry={() => { void savedReview.refetch() }} />
   if (existing) return <p className="mt-3 text-sm text-slate-600">Bạn đã gửi đánh giá cho đơn đặt phòng này{savedReview.data?.status === 'PENDING' ? '; đánh giá đang chờ kiểm duyệt.' : '.'}</p>
   return <form className="mt-4 grid gap-4" onSubmit={submit}><FormField label="Số sao"><select required value={stars || ''} onChange={event => setStars(Number(event.target.value))}><option value="">Chọn số sao</option>{[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{value} sao</option>)}</select></FormField><FormField label="Nhận xét" hint="Nhập ít nhất 10 ký tự"><textarea required minLength={10} maxLength={5000} value={content} onChange={event => setContent(event.target.value)} placeholder="Chia sẻ trải nghiệm lưu trú..." /></FormField><Feedback message={message} kind={message.startsWith('Đã') ? 'success' : 'error'} /><Button disabled={busy || stars < 1}>{busy ? 'Đang gửi...' : 'Gửi đánh giá'}</Button></form>
 }
 
-export { BookingCheckoutPage as BookingNewPage } from './BookingCheckoutPage'
+export { BookingCheckoutPage as BookingNewPage } from './booking-checkout-page'
 
 export function BookingsPage() {
   const [params, setParams] = useSearchParams()
@@ -126,7 +124,7 @@ function usePayosPaymentRefresh(booking: Booking | undefined, status: PaymentSta
   const keepChecking = awaitingPayment && status === 'PROCESSING'
 
   useEffect(() => {
-    if (isMock || !bookingId || !shouldRefresh) return
+    if (!bookingId || !shouldRefresh) return
     let inFlight = false
     let stop = false
     const refresh = async () => {
@@ -136,9 +134,9 @@ function usePayosPaymentRefresh(booking: Booking | undefined, status: PaymentSta
         const updated = await api.refreshPayosPayment(bookingId)
         if (stop || updated.paymentStatus === 'PAYMENT_PENDING') return
         stop = true
-        const tasks = [refetch(), queryClient.invalidateQueries({ queryKey: ['tourist-bookings'] })]
+        const tasks = [refetch(), queryClient.invalidateQueries({ queryKey: queryKeys.touristBookingsRoot })]
         if (updated.bookingStatus === 'CANCELLED' || updated.bookingStatus === 'CONFIRMED') {
-          tasks.push(queryClient.invalidateQueries({ queryKey: ['room-availability'] }))
+          tasks.push(queryClient.invalidateQueries({ queryKey: queryKeys.roomAvailabilityRoot }))
         }
         await Promise.all(tasks)
       } catch {
@@ -179,15 +177,14 @@ export function BookingDetailPage() {
     return groups
   }, new Map<string, number>()).entries()]
   const refund = data?.refund
-  const reviewed = data?.reviewed ?? false
   const holdingRoom = booking.status === 'PENDING_PAYMENT'
-  const canPay = holdingRoom && (isMock || payment?.status !== 'FAILED')
-  const canCancel = holdingRoom || (booking.status === 'CONFIRMED' && (isMock || booking.cancellationAllowedNow === true))
+  const canPay = holdingRoom && payment?.status !== 'FAILED'
+  const canCancel = holdingRoom || (booking.status === 'CONFIRMED' && booking.cancellationAllowedNow === true)
   const onCancelled = async () => {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['tourist-booking'] }),
-      queryClient.invalidateQueries({ queryKey: ['tourist-bookings'] }),
-      queryClient.invalidateQueries({ queryKey: ['room-availability'] }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.touristBookingRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.touristBookingsRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.roomAvailabilityRoot }),
     ])
     setCancelOpen(false)
     setCancelledBookingId(booking.id)
@@ -200,7 +197,7 @@ export function BookingDetailPage() {
     REFUNDED: 'Khoản hoàn đã được xác nhận là đã chuyển.',
     FAILED: refund?.failureReason ? `Chưa hoàn được tiền${refund.failedAt ? ` (${day(refund.failedAt)})` : ''}: ${refund.failureReason}` : 'Yêu cầu hoàn tiền chưa thành công. Bộ phận hỗ trợ có thể tạo lại yêu cầu.',
   }
-  return <div className="container-app section-pad"><Link className="text-sm text-[#1E3A5F]" to="/bookings">← Đơn đặt phòng của tôi</Link><div className="mt-5"><PageHeader title={'Đơn đặt phòng ' + (booking.bookingCode ?? booking.id)} description={hotelName} actions={<StatusBadge status={booking.status} />} /></div><div className="grid gap-6 lg:grid-cols-[1fr_340px]"><div className="grid gap-5"><Card className="p-6"><h2 className="text-lg font-semibold">Thông tin lưu trú</h2><dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2"><div><dt className="text-slate-500">Khách sạn</dt><dd>{booking.hotelName ?? 'Khách sạn'}</dd></div><div><dt className="text-slate-500">Loại phòng</dt><dd>{bookedRoomTypes.map(([name, quantity]) => <span key={name} className="block">{quantity} × {name}</span>)}</dd></div><div><dt className="text-slate-500">Ngày nhận phòng</dt><dd>{day(booking.checkIn)}</dd></div><div><dt className="text-slate-500">Ngày trả phòng</dt><dd>{day(booking.checkOut)}</dd></div><div><dt className="text-slate-500">Số lượng</dt><dd>{booking.rooms} phòng · {booking.adults + booking.children} khách</dd></div>{booking.roomGuests?.map((allocation, index) => <div className="text-xs text-slate-500" key={allocation.roomId}>{'Ph\u00f2ng ' + (index + 1) + ': ' + allocation.adultCount + ' ng\u01b0\u1eddi l\u1edbn · ' + (allocation.childAges.length ? 'tr\u1ebb em: ' + allocation.childAges.join(', ') + ' tu\u1ed5i' : 'kh\u00f4ng c\u00f3 tr\u1ebb em')}</div>)}<div><dt className="text-slate-500">Người đặt</dt><dd>{booking.guestName} · {booking.guestPhone}</dd></div></dl>{!booking.cancellationPolicySnapshot?.inclusiveHourLimits && <p className="mt-5 text-sm text-slate-600"><strong>Chính sách hủy:</strong> {booking.policySnapshot}</p>}<CancellationSnapshot booking={booking} /></Card><Card className="p-6"><h2 className="text-lg font-semibold">Thanh toán và hoàn tiền</h2><div className="mt-4 flex flex-wrap items-center gap-3 text-sm">Trạng thái thanh toán: {payment && <StatusBadge status={payment.status} />}</div>{holdingRoom && <p className="mt-3 text-sm text-amber-800">Giữ phòng đến {dateTime(booking.holdExpiresAt)}.</p>}{refund && <div className="mt-4 rounded-lg border border-slate-200 p-4 text-sm"><p><strong>Hoàn tiền:</strong> <StatusBadge status={refund.status} /></p><p className="mt-2">Số tiền: {currency(refund.amount)}</p><p className="mt-1 text-slate-600">{refundProgress[refund.status] ?? 'Trạng thái hoàn tiền đang được cập nhật.'}</p>{refund.reference && <p className="mt-2 text-slate-500">Mã giao dịch hoàn: {refund.reference}</p>}</div>}{booking.status === 'CANCELLED' && !refund && <p className="mt-3 text-sm text-slate-500">Đơn đặt phòng này không phát sinh khoản hoàn tiền.</p>}</Card>{booking.status === 'COMPLETED' && <Card className="p-6"><h2 className="text-lg font-semibold">Đánh giá khách sạn</h2><BookingReviewForm bookingId={booking.id} userId={user?.id ?? ''} alreadyReviewed={reviewed} /></Card>}</div><Card className="h-fit p-5"><h2 className="font-semibold">Chi phí</h2><PaginatedList key={booking.id} items={booking.nightlyPrices} label="Phân trang giá theo đêm">{(visible, offset) => <div className="mt-4 grid gap-2 text-sm">{visible.map((price, index) => <div key={offset + index} className="flex justify-between"><span>Đêm {offset + index + 1} × {booking.rooms} phòng</span><span>{currency(price)}</span></div>)}</div>}</PaginatedList><div className="mt-4 flex justify-between border-t border-slate-200 pt-4 font-semibold"><span>Tổng thanh toán</span><span>{currency(booking.total)}</span></div><div className="mt-5 grid gap-2">{canPay && <Button asChild><Link to={'/bookings/' + booking.id + '/payment?auto=1'}>Tiếp tục thanh toán</Link></Button>}{booking.status === 'CANCELLED' && <Button asChild><Link to={'/hotels/' + booking.hotelId}>Đặt lại</Link></Button>}{canCancel && <Button variant="danger" onClick={() => setCancelOpen(true)}>{holdingRoom ? 'Hủy đơn' : 'Hủy đơn đặt phòng'}</Button>}{booking.status === 'CONFIRMED' && !canCancel && <p className="text-sm text-amber-900">{booking.cancellationUnavailableReason || 'Chính sách đã lưu không cho phép hủy đơn đặt phòng tại thời điểm này.'}</p>}</div><div className="mt-4"><Feedback message={cancelledBookingId === booking.id ? 'Hủy đặt phòng thành công.' : undefined} /></div></Card></div>
+  return <div className="container-app section-pad"><Link className="text-sm text-[#1E3A5F]" to="/bookings">← Đơn đặt phòng của tôi</Link><div className="mt-5"><PageHeader title={'Đơn đặt phòng ' + (booking.bookingCode ?? booking.id)} description={hotelName} actions={<StatusBadge status={booking.status} />} /></div><div className="grid gap-6 lg:grid-cols-[1fr_340px]"><div className="grid gap-5"><Card className="p-6"><h2 className="text-lg font-semibold">Thông tin lưu trú</h2><dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2"><div><dt className="text-slate-500">Khách sạn</dt><dd>{booking.hotelName ?? 'Khách sạn'}</dd></div><div><dt className="text-slate-500">Loại phòng</dt><dd>{bookedRoomTypes.map(([name, quantity]) => <span key={name} className="block">{quantity} × {name}</span>)}</dd></div><div><dt className="text-slate-500">Ngày nhận phòng</dt><dd>{day(booking.checkIn)}</dd></div><div><dt className="text-slate-500">Ngày trả phòng</dt><dd>{day(booking.checkOut)}</dd></div><div><dt className="text-slate-500">Số lượng</dt><dd>{booking.rooms} phòng · {booking.adults + booking.children} khách</dd></div>{booking.roomGuests?.map((allocation, index) => <div className="text-xs text-slate-500" key={allocation.roomId}>{'Ph\u00f2ng ' + (index + 1) + ': ' + allocation.adultCount + ' ng\u01b0\u1eddi l\u1edbn · ' + (allocation.childAges.length ? 'tr\u1ebb em: ' + allocation.childAges.join(', ') + ' tu\u1ed5i' : 'kh\u00f4ng c\u00f3 tr\u1ebb em')}</div>)}<div><dt className="text-slate-500">Người đặt</dt><dd>{booking.guestName} · {booking.guestPhone}</dd></div></dl>{!booking.cancellationPolicySnapshot?.inclusiveHourLimits && <p className="mt-5 text-sm text-slate-600"><strong>Chính sách hủy:</strong> {booking.policySnapshot}</p>}<CancellationSnapshot booking={booking} /></Card><Card className="p-6"><h2 className="text-lg font-semibold">Thanh toán và hoàn tiền</h2><div className="mt-4 flex flex-wrap items-center gap-3 text-sm">Trạng thái thanh toán: {payment && <StatusBadge status={payment.status} />}</div>{holdingRoom && <p className="mt-3 text-sm text-amber-800">Giữ phòng đến {dateTime(booking.holdExpiresAt)}.</p>}{refund && <div className="mt-4 rounded-lg border border-slate-200 p-4 text-sm"><p><strong>Hoàn tiền:</strong> <StatusBadge status={refund.status} /></p><p className="mt-2">Số tiền: {currency(refund.amount)}</p><p className="mt-1 text-slate-600">{refundProgress[refund.status] ?? 'Trạng thái hoàn tiền đang được cập nhật.'}</p>{refund.reference && <p className="mt-2 text-slate-500">Mã giao dịch hoàn: {refund.reference}</p>}</div>}{booking.status === 'CANCELLED' && !refund && <p className="mt-3 text-sm text-slate-500">Đơn đặt phòng này không phát sinh khoản hoàn tiền.</p>}</Card>{booking.status === 'COMPLETED' && <Card className="p-6"><h2 className="text-lg font-semibold">Đánh giá khách sạn</h2><BookingReviewForm bookingId={booking.id} /></Card>}</div><Card className="h-fit p-5"><h2 className="font-semibold">Chi phí</h2><PaginatedList key={booking.id} items={booking.nightlyPrices} label="Phân trang giá theo đêm">{(visible, offset) => <div className="mt-4 grid gap-2 text-sm">{visible.map((price, index) => <div key={offset + index} className="flex justify-between"><span>Đêm {offset + index + 1} × {booking.rooms} phòng</span><span>{currency(price)}</span></div>)}</div>}</PaginatedList><div className="mt-4 flex justify-between border-t border-slate-200 pt-4 font-semibold"><span>Tổng thanh toán</span><span>{currency(booking.total)}</span></div><div className="mt-5 grid gap-2">{canPay && <Button asChild><Link to={'/bookings/' + booking.id + '/payment?auto=1'}>Tiếp tục thanh toán</Link></Button>}{booking.status === 'CANCELLED' && <Button asChild><Link to={'/hotels/' + booking.hotelId}>Đặt lại</Link></Button>}{canCancel && <Button variant="danger" onClick={() => setCancelOpen(true)}>{holdingRoom ? 'Hủy đơn' : 'Hủy đơn đặt phòng'}</Button>}{booking.status === 'CONFIRMED' && !canCancel && <p className="text-sm text-amber-900">{booking.cancellationUnavailableReason || 'Chính sách đã lưu không cho phép hủy đơn đặt phòng tại thời điểm này.'}</p>}</div><div className="mt-4"><Feedback message={cancelledBookingId === booking.id ? 'Hủy đặt phòng thành công.' : undefined} /></div></Card></div>
     {cancelOpen && <BookingCancellationDialog
       bookingId={booking.id}
       bookingCode={booking.bookingCode ?? booking.id}
@@ -246,12 +243,8 @@ export function PaymentPage() {
 function BookingPayment({ id }: { id: string | undefined }) {
   const [searchParams] = useSearchParams()
   const autoStart = searchParams.get('auto') === '1'
-  const userId = useSession(s => s.user?.id)
   const { data, dataUpdatedAt, isLoading, error, refetch } = useBooking(id)
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const [operation, setOperation] = useState<'create' | 'simulate' | null>(null)
-  const [message, setMessage] = useState('')
+  const [operation, setOperation] = useState<'create' | null>(null)
   const [paymentError, setPaymentError] = useState('')
   const [clockTime, setClockTime] = useState(Date.now)
   const started = useRef(false)
@@ -263,11 +256,11 @@ function BookingPayment({ id }: { id: string | undefined }) {
   const checkedAt = Math.max(clockTime, dataUpdatedAt)
   const awaitingPayment = booking?.status === 'PENDING_PAYMENT'
   const outcome = getPaymentOutcome(booking, paymentStatus, checkedAt, expiresAt)
-  const canPay = awaitingPayment && (!outcome || (isMock && outcome === 'failed'))
+  const canPay = awaitingPayment && !outcome
   const secondsLeft = Math.ceil((expiresAt - checkedAt) / 1000)
   const countdownActive = canPay && secondsLeft > 0
   const busy = operation !== null
-  const loadingPayment = canPay && !isMock && (operation === 'create' || (autoStart && !paymentError))
+  const loadingPayment = canPay && (operation === 'create' || (autoStart && !paymentError))
 
   useEffect(() => {
     mounted.current = true
@@ -295,7 +288,7 @@ function BookingPayment({ id }: { id: string | undefined }) {
   }, [id])
 
   useEffect(() => {
-    if (!isMock && autoStart && canPay && !started.current) {
+    if (autoStart && canPay && !started.current) {
       started.current = true
       void createPayment()
     }
@@ -312,36 +305,22 @@ function BookingPayment({ id }: { id: string | undefined }) {
     }
   }, [countdownActive])
 
-  if (isLoading) return <LoadingState label={!isMock && autoStart ? 'Đang chuyển đến payOS…' : undefined} />
+  if (isLoading) return <LoadingState label={autoStart ? 'Đang chuyển đến payOS…' : undefined} />
   if (error && !data) return <div className="container-app section-pad"><ErrorState message={errorMessage(error)} retry={() => { void refetch() }} /></div>
   if (!booking) return <div className="container-app section-pad"><EmptyState title="Không tìm thấy đơn đặt phòng" /></div>
 
   const detailsUrl = '/bookings/' + booking.id
   const resultUrl = detailsUrl + '/payment-result'
-  if (!isMock && outcome && outcome !== 'expired') return <Navigate to={resultUrl} replace />
+  if (outcome && outcome !== 'expired') return <Navigate to={resultUrl} replace />
 
   const amount = data?.payment?.amount ?? booking.total
   const state = outcome ?? (!awaitingPayment ? 'closed' : paymentStatus === 'PROCESSING' ? 'waiting' : 'ready')
   const notice = paymentNotices[state]
-  const StatusIcon = state === 'paid' ? CheckCircle2 : Clock3
+  const StatusIcon = Clock3
   const countdown = [
     Math.floor(secondsLeft / 60),
     secondsLeft % 60,
   ].map(part => String(part).padStart(2, '0')).join(':')
-  const simulate = async (outcome: 'success' | 'failure' | 'expire') => {
-    setOperation('simulate')
-    setMessage('')
-    try {
-      await repo.payBooking(userId ?? '', booking.id, outcome)
-      await queryClient.invalidateQueries({ queryKey: ['tourist-booking'] })
-      await queryClient.invalidateQueries({ queryKey: ['tourist-bookings'] })
-      navigate(resultUrl, { replace: true })
-    } catch (err) {
-      setMessage(errorMessage(err))
-    } finally {
-      setOperation(null)
-    }
-  }
 
   return <div className="container-app max-w-5xl py-3">
     <div className="mb-2.5 flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
@@ -353,13 +332,13 @@ function BookingPayment({ id }: { id: string | undefined }) {
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="hidden size-9 shrink-0 place-items-center rounded-lg border border-[#DBE8F3] bg-white text-[#1E3A5F] sm:grid"><CreditCard size={19} aria-hidden="true" /></span>
           <div>
-            <h2 className="text-sm font-semibold text-slate-900 sm:text-base">{isMock ? 'Thanh toán mô phỏng' : 'payOS'}</h2>
+            <h2 className="text-sm font-semibold text-slate-900 sm:text-base">payOS</h2>
             {countdownActive && <p role="timer" className="text-sm text-slate-600">Còn <strong className="font-semibold tabular-nums text-slate-800">{countdown}</strong> để thanh toán</p>}
             {outcome === 'expired' && <p role="status" className="mt-1 text-sm font-semibold text-red-800">{notice.title}</p>}
           </div>
         </div>
         <div className="sm:text-right">
-          <p className="text-xs text-slate-600">{state === 'paid' ? 'Đã thanh toán' : 'Số tiền thanh toán'}</p>
+          <p className="text-xs text-slate-600">Số tiền thanh toán</p>
           <p className="text-xl font-bold tracking-tight tabular-nums text-[#173759] sm:text-2xl">{currency(amount)}</p>
         </div>
       </header>
@@ -369,13 +348,11 @@ function BookingPayment({ id }: { id: string | undefined }) {
           {loadingPayment ? <LoaderCircle size={16} className="shrink-0 motion-safe:animate-spin" aria-hidden="true" /> : <StatusIcon size={16} className="shrink-0" aria-hidden="true" />}
           {loadingPayment ? 'Đang chuyển đến payOS…' : notice.title}
         </div>}
-        {message && <Feedback message={message} kind="error" />}
         {canPay && !loadingPayment && paymentError && <Feedback message={paymentError} kind="error" />}
 
-        {isMock && canPay && <div className="grid gap-2 sm:grid-cols-3"><Button disabled={busy} onClick={() => void simulate('success')}>Xác nhận thành công</Button><Button disabled={busy} variant="secondary" onClick={() => void simulate('failure')}>Ghi nhận thất bại</Button><Button disabled={busy} variant="secondary" onClick={() => void simulate('expire')}>Đánh dấu hết hạn</Button></div>}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2.5">
           <Button asChild size="sm" variant="ghost"><Link to={detailsUrl} aria-label="Quay lại đơn đặt phòng"><ArrowLeft size={16} aria-hidden="true" /><span>Quay lại<span className="hidden sm:inline"> đơn đặt phòng</span></span></Link></Button>
-          {!isMock && canPay && !loadingPayment && <Button type="button" size="sm" disabled={busy} onClick={() => void createPayment()}>{paymentError ? 'Thử lại' : 'Thanh toán qua payOS'}</Button>}
+          {canPay && !loadingPayment && <Button type="button" size="sm" disabled={busy} onClick={() => void createPayment()}>{paymentError ? 'Thử lại' : 'Thanh toán qua payOS'}</Button>}
         </div>
       </div>
     </Card>
@@ -412,7 +389,6 @@ export function PaymentResultPage() {
       <div className="mt-7 flex flex-wrap justify-center gap-2">
         <Button asChild><Link to={detailsUrl}>Xem chi tiết đơn</Link></Button>
         {booking.status === 'CANCELLED' && <Button asChild variant="secondary"><Link to={'/hotels/' + booking.hotelId}>Đặt lại</Link></Button>}
-        {isMock && booking.status === 'PENDING_PAYMENT' && outcome === 'failed' && <Button asChild variant="secondary"><Link to={detailsUrl + '/payment'}>Thử lại</Link></Button>}
       </div>
     </Card>
   </div>

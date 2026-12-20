@@ -7,7 +7,6 @@ import { ArrowRight, BedDouble, CalendarDays, ChevronDown, Hotel, LoaderCircle, 
 import { Button } from '@/components/ui/button'
 import { CancellationPolicyTerms } from '@/components/cancellation-policy-terms'
 import { Card, EmptyState, ErrorState, Feedback, FormField, LoadingState, PageHeader } from '@/components/common'
-import { repo, isMock } from '@/services'
 import { addDay, currency, day, errorMessage, nights, stayDays, todayPlus } from '@/lib/utils'
 import { allocateGuestsToRooms, readChildAges, roomGuestLimits } from '@/lib/room-occupancy'
 import { useSession } from '@/stores/session'
@@ -47,10 +46,10 @@ export function BookingCheckoutPage() {
   const navigate = useNavigate()
   const [step, setStep] = useState(1)
   const [message, setMessage] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [acceptedPolicyVersion, setAcceptedPolicyVersion] = useState('')
   const [childAges, setChildAges] = useState(() => readChildAges(params.get('childAges'), Number(params.get('children') ?? 0)))
-  const attempt = useRef<{ payload: string; key: string } | null>(null)
+  const lastSubmitAttemptRef = useRef<{ payload: string; key: string } | null>(null)
   const urlRoomIds = readRoomIds(params.get('roomIds'))
   const [form, setForm] = useState<Omit<BookingInput, 'children'>>({
     hotelId: params.get('hotelId') ?? '',
@@ -67,32 +66,26 @@ export function BookingCheckoutPage() {
   })
   const hotelQuery = usePublicHotel(form.hotelId || undefined)
   const roomsQuery = usePublicHotelRooms(form.hotelId || undefined)
-  const mockCatalogQuery = useQuery({
-    queryKey: queryKeys.catalog,
-    queryFn: repo.publicData,
-    enabled: isMock && Boolean(form.hotelId),
-  })
-  const isLoading = Boolean(form.hotelId) && (hotelQuery.isPending || roomsQuery.isPending || (isMock && mockCatalogQuery.isPending))
-  const error = hotelQuery.error ?? roomsQuery.error ?? (isMock ? mockCatalogQuery.error : null)
-  const data = mockCatalogQuery.data
+  const isLoading = Boolean(form.hotelId) && (hotelQuery.isPending || roomsQuery.isPending)
+  const error = hotelQuery.error ?? roomsQuery.error
   const bookingPhone = normalizeVietnamesePhone(form.guestPhone)
   const firstBookableDay = todayPlus(0)
   const earliestCheckout = addDay(Number.isFinite(nights(form.checkIn, form.checkIn)) ? form.checkIn : firstBookableDay, 1)
   const stayIsValid = form.checkIn >= firstBookableDay && nights(form.checkIn, form.checkOut) > 0
   const availabilityQuery = useQuery({
-    queryKey: ['room-availability', form.hotelId, form.checkIn, form.checkOut],
+    queryKey: queryKeys.roomAvailability(form.hotelId, form.checkIn, form.checkOut),
     queryFn: () => api.searchRoomAvailability({ hotelId: form.hotelId, checkInDate: form.checkIn, checkOutDate: form.checkOut }),
-    enabled: !isMock && Boolean(form.hotelId) && stayIsValid,
+    enabled: Boolean(form.hotelId) && stayIsValid,
   })
   const cancellationPolicyQuery = useQuery({
-    queryKey: ['cancellation-policy-schedule', form.hotelId],
+    queryKey: queryKeys.cancellationPolicySchedule(form.hotelId),
     queryFn: () => api.cancellationPolicySchedule(form.hotelId),
-    enabled: !isMock && Boolean(form.hotelId),
+    enabled: Boolean(form.hotelId),
   })
   const guestPoliciesQuery = useQuery({
-    queryKey: ['room-guest-policies', form.hotelId],
+    queryKey: queryKeys.roomGuestPolicies(form.hotelId),
     queryFn: () => api.roomGuestPolicies(form.hotelId),
-    enabled: !isMock && Boolean(form.hotelId),
+    enabled: Boolean(form.hotelId),
   })
 
   const hotel = hotelQuery.data
@@ -102,9 +95,8 @@ export function BookingCheckoutPage() {
   const hotelRooms = roomsQuery.data ?? []
   const guestPolicies = guestPoliciesQuery.data ?? []
   const roomsById = new Map(hotelRooms.map(room => [room.id, room]))
-  const availableQuantity = (room: RoomType) => isMock
-    ? dates.length && Math.min(...dates.map(date => data?.availability.find(item => item.roomId === room.id && item.date === date)?.available ?? 0))
-    : Number(room.operationalStatus === 'AVAILABLE' && apiAvailableIds.has(room.id))
+  const availableQuantity = (room: RoomType) =>
+    Number(room.operationalStatus === 'AVAILABLE' && apiAvailableIds.has(room.id))
   const legacyRoom = roomsById.get(form.roomId)
   const legacyLimits = legacyRoom && roomGuestLimits(legacyRoom, guestPolicies)
   const legacyChoices = legacyRoom && legacyLimits ? hotelRooms
@@ -120,53 +112,53 @@ export function BookingCheckoutPage() {
     : (legacyAvailable.length >= form.rooms ? legacyAvailable : legacyChoices).slice(0, form.rooms)
   const requestedCounts = new Map<RoomType, number>()
   for (const room of requestedRooms) requestedCounts.set(room, (requestedCounts.get(room) ?? 0) + 1)
-  const checkingRooms = !isMock && stayIsValid && availabilityQuery.isPending
-  const checkingGuestPolicies = !isMock && guestPoliciesQuery.isPending
-  const roomsAvailable = stayIsValid && !checkingRooms && (isMock || !availabilityQuery.isError)
+  const checkingRooms = stayIsValid && availabilityQuery.isPending
+  const checkingGuestPolicies = guestPoliciesQuery.isPending
+  const roomsAvailable = stayIsValid && !checkingRooms && !availabilityQuery.isError
     && form.rooms > 0 && form.rooms <= 10 && requestedRooms.length === form.rooms
     && [...requestedCounts].every(([room, quantity]) => availableQuantity(room) >= quantity)
   const ageThresholds = requestedRooms.map(room => roomGuestLimits(room, guestPolicies).adultAgeFrom)
   const adultAge = ageThresholds[0] ?? 12
-  const allocation = roomsAvailable && !checkingGuestPolicies && (isMock || !guestPoliciesQuery.isError)
+  const allocation = roomsAvailable && !checkingGuestPolicies && !guestPoliciesQuery.isError
     ? allocateGuestsToRooms(requestedRooms, form.adults, childAges, guestPolicies) : null
   const bookedAdults = allocation?.reduce((sum, room) => sum + room.adultCount, 0) ?? form.adults
   const bookedChildAges = allocation?.flatMap(room => room.childAges).sort((a, b) => a - b) ?? childAges
-  const available = Boolean(allocation && bookedAdults <= maxGuestsPerCategory)
+  const isGuestAllocationValid = Boolean(allocation && bookedAdults <= maxGuestsPerCategory)
   const priceGroups = new Map<string, { quantity: number; rates: Set<number>; amount: number }>()
   const byNight = dates.map(() => 0)
   requestedRooms.forEach(room => {
     const group = priceGroups.get(room.name) ?? { quantity: 0, rates: new Set<number>(), amount: 0 }
     group.quantity++
-    if (roomsAvailable) dates.forEach((date, i) => {
-      const price = data?.inventory.find(item => item.roomId === room.id && item.date === date)?.price ?? room.basePrice
+    if (roomsAvailable) dates.forEach((_date, nightIndex) => {
+      const price = room.basePrice
       group.rates.add(price)
       group.amount += price
-      byNight[i] = (byNight[i] ?? 0) + price
+      byNight[nightIndex] = (byNight[nightIndex] ?? 0) + price
     })
     priceGroups.set(room.name, group)
   })
   const total = byNight.reduce((sum, price) => sum + price, 0)
   const cancellationPolicy = cancellationPolicyQuery.data
-  const policyReady = isMock || Boolean(cancellationPolicy?.complete)
-  const policyAccepted = isMock || Boolean(cancellationPolicy?.version && acceptedPolicyVersion === cancellationPolicy.version)
+  const policyReady = Boolean(cancellationPolicy?.complete)
+  const policyAccepted = Boolean(cancellationPolicy?.version && acceptedPolicyVersion === cancellationPolicy.version)
   const cancellationRule = cancellationPolicy?.rules[0]
-  const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
+  const updateFormField = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
     setForm(current => ({ ...current, [key]: value }))
     setMessage('')
   }
 
-  const next = () => {
+  const handleNextStep = () => {
     setMessage('')
     if (step === 1) {
-      if (!isMock && availabilityQuery.isPending) { setMessage('Đang kiểm tra phòng trống.'); return }
-      if (!isMock && availabilityQuery.isError) { setMessage(errorMessage(availabilityQuery.error)); return }
-      if (!isMock && (cancellationPolicyQuery.isPending || cancellationPolicyQuery.isError || !cancellationPolicy?.complete)) {
+      if (availabilityQuery.isPending) { setMessage('Đang kiểm tra phòng trống.'); return }
+      if (availabilityQuery.isError) { setMessage(errorMessage(availabilityQuery.error)); return }
+      if (cancellationPolicyQuery.isPending || cancellationPolicyQuery.isError || !cancellationPolicy?.complete) {
         setMessage(cancellationPolicy?.complete === false
           ? 'Khách sạn chưa thiết lập chính sách hủy nên hiện chưa thể nhận đặt phòng.'
           : 'Chưa tải được chính sách hủy của khách sạn.')
         return
       }
-      if (!stayIsValid || !available) return
+      if (!stayIsValid || !isGuestAllocationValid) return
       setStep(2)
     } else if (step === 2) {
       if (form.guestName.trim().length < 2 || !/^\S+@\S+\.\S+$/.test(form.guestEmail)) {
@@ -181,27 +173,27 @@ export function BookingCheckoutPage() {
     }
   }
 
-  const confirm = async () => {
-    if (!allocation || !available || !policyReady || !policyAccepted || !bookingPhone || busy) return
+  const handleConfirmBooking = async () => {
+    if (!allocation || !isGuestAllocationValid || !policyReady || !policyAccepted || !bookingPhone || isSubmitting) return
     const roomIds = requestedRooms.map(room => room.id)
     const bookingInput = { ...form, guestPhone: bookingPhone, adults: bookedAdults, children: bookedChildAges.length,
       roomId: roomIds[0] ?? '', roomIds, roomGuests: allocation, rooms: requestedRooms.length,
       cancellationPolicyVersion: cancellationPolicyQuery.data?.version }
     const payload = JSON.stringify(bookingInput)
-    const currentAttempt = attempt.current?.payload === payload ? attempt.current : { payload, key: crypto.randomUUID() }
-    attempt.current = currentAttempt
-    setBusy(true)
+    const currentAttempt = lastSubmitAttemptRef.current?.payload === payload ? lastSubmitAttemptRef.current : { payload, key: crypto.randomUUID() }
+    lastSubmitAttemptRef.current = currentAttempt
+    setIsSubmitting(true)
     setMessage('')
     try {
-      const booking = await repo.createBooking(user?.id ?? '', {
+      const booking = await api.createBooking(user?.id ?? '', {
         ...bookingInput,
         idempotencyKey: currentAttempt.key,
       })
-      navigate('/bookings/' + booking.id + '/payment' + (isMock ? '' : '?auto=1'))
+      navigate('/bookings/' + booking.id + '/payment?auto=1')
     } catch (err) {
       setMessage(errorMessage(err))
     } finally {
-      setBusy(false)
+      setIsSubmitting(false)
     }
   }
 
@@ -232,8 +224,8 @@ export function BookingCheckoutPage() {
                 {stayIsValid && <span className="rounded-full bg-[#E9F1F9] px-2.5 py-1 text-xs font-semibold text-[#1E3A5F]">{dates.length} đêm</span>}
               </div>
               <div className="grid min-w-0 gap-3 sm:grid-cols-2 sm:gap-4">
-                <DateField label="Nhận phòng" min={firstBookableDay} value={form.checkIn} onChange={value => set('checkIn', value)} />
-                <DateField label="Trả phòng" min={earliestCheckout} value={form.checkOut} onChange={value => set('checkOut', value)} />
+                <DateField label="Nhận phòng" min={firstBookableDay} value={form.checkIn} onChange={value => updateFormField('checkIn', value)} />
+                <DateField label="Trả phòng" min={earliestCheckout} value={form.checkOut} onChange={value => updateFormField('checkOut', value)} />
               </div>
               {!stayIsValid && <Feedback kind="error" message="Chọn ngày nhận phòng từ hôm nay và ngày trả phòng sau ngày nhận." />}
             </section>
@@ -241,7 +233,7 @@ export function BookingCheckoutPage() {
             <section aria-labelledby="stay-guests" className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4">
               <h3 id="stay-guests" className="flex items-center gap-2.5 font-semibold text-slate-900"><UsersRound size={19} className="text-[#1E3A5F]" aria-hidden="true" />Khách lưu trú</h3>
               <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
-                <GuestCounter label="Người lớn" value={form.adults} min={1} onChange={value => set('adults', value)} />
+                <GuestCounter label="Người lớn" value={form.adults} min={1} onChange={value => updateFormField('adults', value)} />
                 <GuestCounter label="Trẻ em" value={childAges.length} min={0} onChange={value => {
                   setChildAges(current => value < current.length ? current.slice(0, value) : [...current, 5])
                   setMessage('')
@@ -260,7 +252,7 @@ export function BookingCheckoutPage() {
                 </div>
                 <p className="mt-3 text-xs leading-relaxed text-slate-600">{ageThresholds.every(age => age === adultAge) ? `Từ ${adultAge} tuổi được tính là người lớn.` : 'Độ tuổi tính là người lớn tùy theo loại phòng.'}{bookedAdults > form.adults && ` Đơn này tính ${bookedAdults} người lớn và ${bookedChildAges.length} trẻ em.`}</p>
               </>}
-              {roomsAvailable && !checkingGuestPolicies && (isMock || !guestPoliciesQuery.isError) && !available && <div className="mt-3">
+              {roomsAvailable && !checkingGuestPolicies && !guestPoliciesQuery.isError && !isGuestAllocationValid && <div className="mt-3">
                 <Feedback kind="error" message="Các phòng đã chọn chưa phù hợp với số khách hoặc độ tuổi. Hãy điều chỉnh số khách hoặc đổi phòng." />
               </div>}
             </section>
@@ -273,18 +265,18 @@ export function BookingCheckoutPage() {
               {priceGroups.size > 0 && <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 px-3.5 sm:px-4">
                 {[...priceGroups].map(([name, group]) => <li key={name} className="flex items-center justify-between gap-3 py-3 text-sm"><span className="min-w-0 font-medium text-slate-800">{name}</span><span className="shrink-0 text-slate-600">{group.quantity} phòng</span></li>)}
               </ul>}
-              {stayIsValid && !checkingRooms && (isMock || !availabilityQuery.isError) && !roomsAvailable && <Feedback kind="error" message="Các phòng đã chọn không còn đủ cho kỳ lưu trú này. Hãy chọn kỳ khác hoặc đổi phòng." />}
-              {!isMock && availabilityQuery.isError && <Feedback kind="error" message={errorMessage(availabilityQuery.error)} />}
-              {!isMock && guestPoliciesQuery.isError && <Feedback kind="error" message={errorMessage(guestPoliciesQuery.error)} />}
+              {stayIsValid && !checkingRooms && !availabilityQuery.isError && !roomsAvailable && <Feedback kind="error" message="Các phòng đã chọn không còn đủ cho kỳ lưu trú này. Hãy chọn kỳ khác hoặc đổi phòng." />}
+              {availabilityQuery.isError && <Feedback kind="error" message={errorMessage(availabilityQuery.error)} />}
+              {guestPoliciesQuery.isError && <Feedback kind="error" message={errorMessage(guestPoliciesQuery.error)} />}
             </section>
           </div>
         </div>}
-        {step === 2 && <form id="guest-details" className="grid gap-4" onSubmit={event => { event.preventDefault(); next() }}>
+        {step === 2 && <form id="guest-details" className="grid gap-4" onSubmit={event => { event.preventDefault(); handleNextStep() }}>
           <h2 className="text-lg font-semibold">Thông tin người đặt</h2>
-          <FormField label="Họ tên"><input required minLength={2} value={form.guestName} onChange={event => set('guestName', event.target.value)} autoComplete="name" /></FormField>
-          <FormField label="Thư điện tử"><input required type="email" value={form.guestEmail} onChange={event => set('guestEmail', event.target.value)} autoComplete="email" /></FormField>
-          <FormField label="Số điện thoại" hint="Nhập theo dạng 0912 345 678 hoặc +84 912 345 678."><input required type="tel" value={form.guestPhone} onChange={event => set('guestPhone', event.target.value)} autoComplete="tel" /></FormField>
-          <FormField label="Yêu cầu đặc biệt"><textarea maxLength={5000} value={form.specialRequest} onChange={event => set('specialRequest', event.target.value)} /></FormField>
+          <FormField label="Họ tên"><input required minLength={2} value={form.guestName} onChange={event => updateFormField('guestName', event.target.value)} autoComplete="name" /></FormField>
+          <FormField label="Thư điện tử"><input required type="email" value={form.guestEmail} onChange={event => updateFormField('guestEmail', event.target.value)} autoComplete="email" /></FormField>
+          <FormField label="Số điện thoại" hint="Nhập theo dạng 0912 345 678 hoặc +84 912 345 678."><input required type="tel" value={form.guestPhone} onChange={event => updateFormField('guestPhone', event.target.value)} autoComplete="tel" /></FormField>
+          <FormField label="Yêu cầu đặc biệt"><textarea maxLength={5000} value={form.specialRequest} onChange={event => updateFormField('specialRequest', event.target.value)} /></FormField>
         </form>}
         {step === 3 && <>
           <header className="flex items-center gap-4 border-b border-slate-200 bg-[#F2F7FB] px-4 py-5 sm:px-6">
@@ -323,12 +315,12 @@ export function BookingCheckoutPage() {
             </section>
             <section aria-labelledby="confirmation-policy" className="space-y-2 rounded-xl border border-[#DBE8F3] bg-[#F2F7FB] p-4">
               <h3 id="confirmation-policy" className="flex items-center gap-2.5 font-semibold text-slate-900"><ShieldCheck size={18} className="text-[#1E3A5F]" aria-hidden="true" />Chính sách hủy</h3>
-              {isMock || cancellationPolicy?.complete
+              {cancellationPolicy?.complete
                 ? <div id="confirmation-policy-summary" className="text-sm leading-relaxed text-slate-700">
-                  {isMock ? hotel.cancellationPolicy : cancellationRule && <CancellationPolicyTerms {...cancellationRule} />}
+                  {cancellationRule && <CancellationPolicyTerms {...cancellationRule} />}
                 </div>
                 : <Feedback kind="error" message={cancellationPolicy?.issue ?? 'Chính sách hủy chưa hoàn chỉnh; khách sạn chưa thể nhận đơn đặt phòng.'} />}
-              {!isMock && cancellationPolicy?.complete && <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-lg border border-[#DBE8F3] bg-white px-3 py-2.5 text-sm leading-5 text-slate-800 hover:border-slate-400">
+              {cancellationPolicy?.complete && <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-lg border border-[#DBE8F3] bg-white px-3 py-2.5 text-sm leading-5 text-slate-800 hover:border-slate-400">
                 <input type="checkbox" className="mt-0.5! size-4! min-h-0! shrink-0 p-0! accent-[#1E3A5F] focus-visible:outline-2! focus-visible:outline-offset-2 focus-visible:outline-[#1E3A5F]" aria-describedby="confirmation-policy-summary" checked={policyAccepted} onChange={event => setAcceptedPolicyVersion(event.target.checked ? cancellationPolicy.version : '')} />
                 <span>Tôi đã đọc và đồng ý với chính sách hủy của khách sạn.</span>
               </label>}
@@ -357,7 +349,7 @@ export function BookingCheckoutPage() {
               <dd className="shrink-0 text-right font-semibold tabular-nums text-slate-900">{roomsAvailable ? currency(group.amount) : '—'}</dd>
             </div>)}
           </dl>
-          {available && <details className="group mx-4 my-3 sm:mx-5">
+          {isGuestAllocationValid && <details className="group mx-4 my-3 sm:mx-5">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-md py-1.5 text-sm font-medium text-[#1E3A5F] focus-visible:outline-2 focus-visible:outline-offset-4 [&::-webkit-details-marker]:hidden">
               Xem giá theo từng đêm <ChevronDown size={16} className="shrink-0 group-open:rotate-180" aria-hidden="true" />
             </summary>
@@ -366,20 +358,20 @@ export function BookingCheckoutPage() {
             </dl>}</PaginatedList>
           </details>}
           <div className="mt-3 bg-[#EAF2FA] px-4 py-4 sm:px-5">
-            <dl aria-live="polite" aria-atomic="true" className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-[#173759]"><dt className="font-semibold">Tổng cộng</dt><dd className="text-lg font-bold tracking-tight tabular-nums sm:text-xl">{available ? currency(total) : '—'}</dd></dl>
+            <dl aria-live="polite" aria-atomic="true" className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-[#173759]"><dt className="font-semibold">Tổng cộng</dt><dd className="text-lg font-bold tracking-tight tabular-nums sm:text-xl">{isGuestAllocationValid ? currency(total) : '—'}</dd></dl>
             {step === 1 && <div className="mt-3 space-y-2">
               {message && <Feedback message={message} kind="error" />}
-              <Button className="h-11 w-full justify-between rounded-xl px-4" type="button" disabled={!available} onClick={next}>
+              <Button className="h-11 w-full justify-between rounded-xl px-4" type="button" disabled={!isGuestAllocationValid} onClick={handleNextStep}>
                 {checkingRooms || checkingGuestPolicies ? 'Đang kiểm tra phòng…' : 'Tiếp tục'}<ArrowRight size={18} aria-hidden="true" />
               </Button>
             </div>}
             {step === 3 && <div className="mt-3 space-y-2">
               {message && <Feedback message={message} kind="error" />}
-              <Button className="h-11 w-full justify-between rounded-xl px-4" type="button" disabled={busy || !available || !policyReady || !policyAccepted} onClick={() => void confirm()}>
-                {busy ? 'Đang đặt phòng…' : 'Xác nhận và thanh toán'}
-                {busy ? <LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
+              <Button className="h-11 w-full justify-between rounded-xl px-4" type="button" disabled={isSubmitting || !isGuestAllocationValid || !policyReady || !policyAccepted} onClick={() => void handleConfirmBooking()}>
+                {isSubmitting ? 'Đang đặt phòng…' : 'Xác nhận và thanh toán'}
+                {isSubmitting ? <LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
               </Button>
-              <Button className="w-full rounded-xl" type="button" variant="secondary" disabled={busy} onClick={() => { setMessage(''); setStep(2) }}>Quay lại</Button>
+              <Button className="w-full rounded-xl" type="button" variant="secondary" disabled={isSubmitting} onClick={() => { setMessage(''); setStep(2) }}>Quay lại</Button>
             </div>}
           </div>
         </Card>

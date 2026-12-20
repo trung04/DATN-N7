@@ -13,7 +13,6 @@ import { useExploreRecommendations, useFavorites, usePublicPlaceOptions, usePubl
 import { readPage, readPageSize } from '@/lib/pagination'
 import { usePagination } from '@/lib/use-pagination'
 import { errorMessage } from '@/lib/utils'
-import { isMock } from '@/services'
 import { useExploreChatStore } from '@/stores/explore-chat'
 import { useSession } from '@/stores/session'
 import { destinationToPoi, recommendationToPoi } from './explore/explore-mappers'
@@ -54,7 +53,7 @@ export function ExploreWorkspacePage() {
   const city = params.get('city') ?? ''
   const category = params.get('category') ?? ''
   const searchMode: 'keyword' | 'semantic' = params.get('mode') === 'semantic' ? 'semantic' : 'keyword'
-  const semanticActive = searchMode === 'semantic' && Boolean(q) && !isMock
+  const semanticActive = searchMode === 'semantic' && Boolean(q)
   const selectedSort = params.get('sort')
   const sort =
     selectedSort === 'rating' || selectedSort === 'name'

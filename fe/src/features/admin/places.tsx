@@ -11,6 +11,7 @@ import { Pagination } from '@/components/pagination'
 import { readPage, readPageSize } from '@/lib/pagination'
 import { usePagination } from '@/lib/use-pagination'
 import { api, apiAssetUrl } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { PlaceEditor } from './place-editor'
 import { errorMessage } from '@/lib/utils'
 import type { AdminPlace, PlaceAdminInput, PlaceAdminListItem, PlaceAdminRequest, PlaceCatalogOptions } from '@/types/domain'
@@ -51,9 +52,9 @@ export function AdminPlacesPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const places = useQuery({ queryKey: ['admin-places', page, size, search.trim(), statusFilter], queryFn: () => api.adminPlaces({ page, limit: size, search: search.trim() || undefined, status: statusFilter }), placeholderData: keepPreviousData })
+  const places = useQuery({ queryKey: queryKeys.admin.places(page, size, search.trim(), statusFilter), queryFn: () => api.adminPlaces({ page, limit: size, search: search.trim() || undefined, status: statusFilter }), placeholderData: keepPreviousData })
   const pagination = usePagination(places.isPlaceholderData ? undefined : places.data?.meta.total)
-  const options = useQuery({ queryKey: ['place-catalog-options'], queryFn: api.placeCatalogOptions })
+  const options = useQuery({ queryKey: queryKeys.placeCatalogOptions, queryFn: api.placeCatalogOptions })
   const optionData: PlaceCatalogOptions = options.data ?? { cities: [], categories: [], topics: [] }
   const categoryNames = useMemo(() => new Map(optionData.categories.map(item => [item.code, item.name])), [optionData.categories])
 
@@ -69,8 +70,7 @@ export function AdminPlacesPage() {
     finally { setBusy(false) }
   }
   const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: ['admin-places'] })
-    await queryClient.invalidateQueries({ queryKey: ['catalog'] })
+    await queryClient.invalidateQueries({ queryKey: queryKeys.admin.placesAll })
   }
   const save = async (input: PlaceAdminRequest, image?: File) => {
     setBusy(true); setError('')

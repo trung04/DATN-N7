@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { fetchAllPages } from '@/lib/pagination'
 import { dateTime, day, errorMessage } from '@/lib/utils'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import type { AutomaticSettlementScheduleInput } from '@/types/domain'
 
 const scheduleKey = ['admin-automatic-settlement-schedule'] as const
@@ -22,7 +23,7 @@ export function AutomaticSettlementSettings() {
   const hotelIds = input?.hotelIds
   const selectedHotels = Boolean(input && hotelIds !== null)
   const hotels = useQuery({
-    queryKey: ['automatic-settlement-active-hotels'],
+    queryKey: queryKeys.admin.automaticSettlementActiveHotels,
     queryFn: () => fetchAllPages(page => api.adminHotels({ page, limit: 100, status: 'ACTIVE', sortBy: 'name', sortOrder: 'ASC' })),
     enabled: selectedHotels,
   })
@@ -38,7 +39,7 @@ export function AutomaticSettlementSettings() {
   const useSavedPreview = Boolean(current?.enabled && current.frequency === cadence?.frequency &&
     current.day === cadence.day && current.runTime === cadence.runTime)
   const preview = useQuery({
-    queryKey: ['automatic-settlement-preview', cadence],
+    queryKey: queryKeys.admin.automaticSettlementPreview(cadence),
     queryFn: () => cadence ? api.previewAutomaticSettlementSchedule(cadence) : null,
     enabled: Boolean(input?.enabled && validTime && !useSavedPreview),
   })

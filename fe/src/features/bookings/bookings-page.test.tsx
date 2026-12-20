@@ -6,10 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api } from '@/services/api/client'
 import { useSession } from '@/stores/session'
 import type { Booking, Hotel, RoomType } from '@/types/domain'
-import { BookingCheckoutPage } from './BookingCheckoutPage'
+import { BookingCheckoutPage } from './booking-checkout-page'
 import { BookingsPage } from './pages'
-
-vi.mock('@/services', () => ({ isMock: false, repo: { publicData: vi.fn() } }))
 
 function show(element: React.ReactNode, initialEntry = '/bookings') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })

@@ -63,10 +63,9 @@ const { usePublicPlacesSpy, useExploreRecSpy, exploreChatMock } = vi.hoisted(() 
   exploreChatMock: vi.fn(),
 }))
 
-vi.mock('@/services', () => ({
-  isMock: false,
-  repo: {
-    toggleFavorite: vi.fn(),
+vi.mock('@/services/api/client', () => ({
+  api: {
+    toggleMyFavorite: vi.fn(),
     exploreChat: exploreChatMock,
   },
 }))

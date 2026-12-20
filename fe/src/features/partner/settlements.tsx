@@ -10,6 +10,7 @@ import { pageItems } from '@/lib/pagination'
 import { usePagination } from '@/lib/use-pagination'
 import { dateTime, day, errorMessage } from '@/lib/utils'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
 import type { SettlementBatch } from '@/types/domain'
 import { SettlementBadge } from '../bookings/settlement-display'
@@ -19,7 +20,7 @@ export function PartnerSettlementsPage() {
   const userId = useSession(state => state.user?.id)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const query = useQuery({
-    queryKey: ['partner-settlement-batches', userId],
+    queryKey: queryKeys.partnerSettlementBatches(userId),
     queryFn: api.partnerSettlementBatches,
     refetchInterval: query => query.state.data?.some(batch =>
       batch.transferMode !== 'LEGACY_SIMULATED' && (batch.status === 'APPROVED' || batch.status === 'PROCESSING')

@@ -13,6 +13,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { DataTable, type DataTableColumn } from '@/components/shared/data-table'
 import { SortControl } from '@/components/shared/sort-control'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { day, errorMessage } from '@/lib/utils'
 import type { AdminUser, AdminUserGender, AdminUserQuery, AdminUserRole, AdminUserStatus, CreateAdminUserInput, UpdateAdminUserInput } from '@/types/domain'
 import { useSearchParams } from 'react-router'
@@ -78,8 +79,8 @@ export function AdminUsersPage() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const userFormId = useId()
-  const list = useQuery({ queryKey: ['admin-users', query], queryFn: () => api.adminUsers(query), placeholderData: keepPreviousData })
-  const detail = useQuery({ queryKey: ['admin-user', selectedId], queryFn: () => api.adminUser(selectedId), enabled: Boolean(selectedId) && ['detail', 'edit', 'password', 'delete'].includes(dialog ?? '') })
+  const list = useQuery({ queryKey: queryKeys.admin.users(query), queryFn: () => api.adminUsers(query), placeholderData: keepPreviousData })
+  const detail = useQuery({ queryKey: queryKeys.admin.user(selectedId), queryFn: () => api.adminUser(selectedId), enabled: Boolean(selectedId) && ['detail', 'edit', 'password', 'delete'].includes(dialog ?? '') })
   const users = list.data?.data ?? []
   const pagination = usePagination(list.isPlaceholderData ? undefined : list.data?.meta.total)
 
@@ -111,7 +112,7 @@ export function AdminUsersPage() {
         await api.updateAdminUser(selectedId, payload)
         setNotice('Đã cập nhật tài khoản.')
       }
-      await Promise.all([queryClient.invalidateQueries({ queryKey: ['admin-users'] }), queryClient.invalidateQueries({ queryKey: ['admin-user', selectedId] }), queryClient.invalidateQueries({ queryKey: ['admin'] })])
+      await Promise.all([queryClient.invalidateQueries({ queryKey: queryKeys.admin.usersAll }), queryClient.invalidateQueries({ queryKey: queryKeys.admin.user(selectedId) })])
       setDialog(null)
     } catch (error) { setFormError(errorMessage(error)) }
     finally { setBusy(false) }
@@ -123,7 +124,7 @@ export function AdminUsersPage() {
     try {
       await api.resetAdminUserPassword(selectedId, newPassword)
       setDialog(null); setNotice('Đã đặt lại mật khẩu.')
-      await queryClient.invalidateQueries({ queryKey: ['admin-user', selectedId] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.admin.user(selectedId) })
     } catch (error) { setFormError(errorMessage(error)) }
     finally { setBusy(false) }
   }
@@ -131,7 +132,7 @@ export function AdminUsersPage() {
     setBusy(true); setFormError('')
     try {
       await api.deleteAdminUser(selectedId); setDialog(null); setNotice('Đã xóa tài khoản.')
-      await Promise.all([queryClient.invalidateQueries({ queryKey: ['admin-users'] }), queryClient.invalidateQueries({ queryKey: ['admin'] })])
+      await queryClient.invalidateQueries({ queryKey: queryKeys.admin.usersAll })
     } catch (error) { setFormError(errorMessage(error)) }
     finally { setBusy(false) }
   }

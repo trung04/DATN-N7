@@ -16,7 +16,6 @@ import { hasValidCoordinates } from '@/lib/coordinates'
 import { summarizeOpeningHours } from '@/lib/opening-hours'
 import { travelImage } from '@/lib/travel-images'
 import { currency, errorMessage } from '@/lib/utils'
-import { isMock, repo } from '@/services'
 import { api } from '@/services/api/client'
 import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
@@ -91,8 +90,7 @@ export function ExplorePoiCard({
     }
     setFavError('')
     try {
-      if (isMock) await repo.toggleFavorite(user.id, item.id)
-      else await api.toggleMyFavorite(targetType, item.id)
+      await api.toggleMyFavorite(targetType, item.id)
       await queryClient.invalidateQueries({ queryKey: queryKeys.favorites(user.id) })
     } catch (error) {
       setFavError(errorMessage(error))

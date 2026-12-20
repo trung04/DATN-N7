@@ -4,7 +4,7 @@ import { Card, Feedback, FormField } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { localReturnPath, loginDestination } from '@/lib/auth-navigation'
 import { errorMessage } from '@/lib/utils'
-import { repo } from '@/services'
+import { api } from '@/services/api/client'
 import { useSession } from '@/stores/session'
 
 export function TwoFactorLoginPage() {
@@ -29,7 +29,7 @@ export function TwoFactorLoginPage() {
           setBusy(true)
           setMessage('')
           try {
-            const result = await repo.verifyTwoFactor(code.trim())
+            const result = await api.verifyTwoFactor(code.trim())
             login(result.user)
             navigate(
               loginDestination(result.user.role, requestedReturnTo || localReturnPath(result.returnTo)),

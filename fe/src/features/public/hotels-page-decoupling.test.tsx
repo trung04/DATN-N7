@@ -3,14 +3,8 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/services/api/client'
-import { repo } from '@/services'
 import type { Destination, Hotel, RoomType } from '@/types/domain'
 import { HotelsPage } from './pages/hotels-page'
-
-vi.mock('@/services', () => ({
-  isMock: false,
-  repo: { publicData: vi.fn() },
-}))
 
 afterEach(() => {
   cleanup()
@@ -78,8 +72,8 @@ function renderHotelsPage(initialEntry: string) {
 }
 
 describe('HotelsPage catalog decoupling', () => {
-  it('loads hotels and rooms without calling repo.publicData or fetching all places', async () => {
-    const publicDataSpy = vi.spyOn(repo, 'publicData')
+  it('loads hotels and rooms without calling api.publicData or fetching all places', async () => {
+    const publicDataSpy = vi.spyOn(api, 'publicData')
     const hotelsSpy = vi.spyOn(api, 'publicHotelsCatalog').mockResolvedValue([hotelFixture])
     const roomsSpy = vi.spyOn(api, 'publicRoomsCatalog').mockResolvedValue([roomFixture])
     const placeSpy = vi.spyOn(api, 'publicPlace')
@@ -101,7 +95,7 @@ describe('HotelsPage catalog decoupling', () => {
   })
 
   it('fetches only the selected place when placeId query param is present', async () => {
-    const publicDataSpy = vi.spyOn(repo, 'publicData')
+    const publicDataSpy = vi.spyOn(api, 'publicData')
     vi.spyOn(api, 'publicHotelsCatalog').mockResolvedValue([hotelFixture])
     vi.spyOn(api, 'publicRoomsCatalog').mockResolvedValue([roomFixture])
     const placeSpy = vi.spyOn(api, 'publicPlace').mockResolvedValue(placeFixture)

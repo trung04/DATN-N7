@@ -36,10 +36,10 @@ function loadLucideIconImage(Icon: LucideIcon): Promise<HTMLImageElement | null>
     : markup.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')
 
   return new Promise(resolve => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => resolve(null)
-    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgWithNamespace)}`
+    const iconImage = new Image()
+    iconImage.onload = () => resolve(iconImage)
+    iconImage.onerror = () => resolve(null)
+    iconImage.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgWithNamespace)}`
   })
 }
 
@@ -48,68 +48,74 @@ async function createCategoryPinImageData(
   strokeColor: string,
   Icon: LucideIcon,
 ): Promise<{ width: number; height: number; data: Uint8ClampedArray }> {
-  const width = 64
-  const height = 76
+  const canvasWidth = 64
+  const canvasHeight = 76
   const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return { width, height, data: new Uint8ClampedArray(width * height * 4) }
+  canvas.width = canvasWidth
+  canvas.height = canvasHeight
+  const context = canvas.getContext('2d')
+  if (!context) {
+    return {
+      width: canvasWidth,
+      height: canvasHeight,
+      data: new Uint8ClampedArray(canvasWidth * canvasHeight * 4),
+    }
+  }
 
-  const cx = width / 2
-  const cy = 27
-  const r = 20
+  const centerX = canvasWidth / 2
+  const centerY = 27
+  const pinRadius = 20
 
   // Subtle drop shadow
-  ctx.beginPath()
-  ctx.ellipse(cx, 69, 10, 4, 0, 0, Math.PI * 2)
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)'
-  ctx.fill()
+  context.beginPath()
+  context.ellipse(centerX, 69, 10, 4, 0, 0, Math.PI * 2)
+  context.fillStyle = 'rgba(15, 23, 42, 0.24)'
+  context.fill()
 
   // Teardrop pin body
-  ctx.beginPath()
-  ctx.arc(cx, cy, r, Math.PI * 0.78, Math.PI * 0.22, false)
-  ctx.lineTo(cx, 68)
-  ctx.closePath()
-  ctx.fillStyle = fillColor
-  ctx.fill()
-  ctx.lineWidth = 3.5
-  ctx.strokeStyle = strokeColor
-  ctx.stroke()
+  context.beginPath()
+  context.arc(centerX, centerY, pinRadius, Math.PI * 0.78, Math.PI * 0.22, false)
+  context.lineTo(centerX, 68)
+  context.closePath()
+  context.fillStyle = fillColor
+  context.fill()
+  context.lineWidth = 3.5
+  context.strokeStyle = strokeColor
+  context.stroke()
 
   // Render official Lucide (shadcn/ui) icon inside the pin head
   const iconImage = await loadLucideIconImage(Icon)
   if (iconImage) {
-    ctx.drawImage(iconImage, cx - 12, cy - 12, 24, 24)
+    context.drawImage(iconImage, centerX - 12, centerY - 12, 24, 24)
   } else {
-    ctx.beginPath()
-    ctx.arc(cx, cy, 5.5, 0, Math.PI * 2)
-    ctx.fillStyle = '#FFFFFF'
-    ctx.fill()
+    context.beginPath()
+    context.arc(centerX, centerY, 5.5, 0, Math.PI * 2)
+    context.fillStyle = '#FFFFFF'
+    context.fill()
   }
 
-  const imageData = ctx.getImageData(0, 0, width, height)
-  return { width, height, data: imageData.data }
+  const imageData = context.getImageData(0, 0, canvasWidth, canvasHeight)
+  return { width: canvasWidth, height: canvasHeight, data: imageData.data }
 }
 
 export async function registerPoiPinIcons(map: MapboxMap): Promise<void> {
-  const entries = Object.entries(POI_CATEGORY_STYLES) as Array<
+  const categoryEntries = Object.entries(POI_CATEGORY_STYLES) as Array<
     [PoiMarkerCategory, { color: string; Icon: LucideIcon }]
   >
 
   await Promise.all(
-    entries.flatMap(([category, { color, Icon }]) => [
+    categoryEntries.flatMap(([category, { color, Icon }]) => [
       (async () => {
-        const imageId = `poi-pin-${category}`
-        if (map.hasImage(imageId)) return
-        const data = await createCategoryPinImageData(color, '#FFFFFF', Icon)
-        if (!map.hasImage(imageId)) map.addImage(imageId, data, { pixelRatio: 2 })
+        const defaultImageId = `poi-pin-${category}`
+        if (map.hasImage(defaultImageId)) return
+        const imageData = await createCategoryPinImageData(color, '#FFFFFF', Icon)
+        if (!map.hasImage(defaultImageId)) map.addImage(defaultImageId, imageData, { pixelRatio: 2 })
       })(),
       (async () => {
-        const imageId = `poi-pin-${category}-selected`
-        if (map.hasImage(imageId)) return
-        const data = await createCategoryPinImageData(SELECTED_PIN_COLOR, '#FFFFFF', Icon)
-        if (!map.hasImage(imageId)) map.addImage(imageId, data, { pixelRatio: 2 })
+        const selectedImageId = `poi-pin-${category}-selected`
+        if (map.hasImage(selectedImageId)) return
+        const imageData = await createCategoryPinImageData(SELECTED_PIN_COLOR, '#FFFFFF', Icon)
+        if (!map.hasImage(selectedImageId)) map.addImage(selectedImageId, imageData, { pixelRatio: 2 })
       })(),
     ]),
   )

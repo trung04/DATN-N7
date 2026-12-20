@@ -46,13 +46,13 @@ export function PoiResultsMap({
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState('')
   const [markerPreviewId, setMarkerPreviewId] = useState<string | null>(null)
-  const [previewPos, setPreviewPos] = useState<{ x: number; y: number } | null>(null)
+  const [previewPosition, setPreviewPosition] = useState<{ x: number; y: number } | null>(null)
   const onSelectPoiEvent = useEffectEvent(onSelectPoi)
 
-  const mappable = useMemo(
+  const mappablePois = useMemo(
     () =>
       items
-        .map((item, idx) => ({ item, index: pinIndexOffset + idx }))
+        .map((item, itemOffset) => ({ item, index: pinIndexOffset + itemOffset }))
         .filter(({ item }) => {
           if (!hasValidCoordinates(item.lat ?? undefined, item.lng ?? undefined)) return false
           if (onlyShowActiveMarker) return Boolean(activeId && item.id === activeId)
@@ -60,14 +60,14 @@ export function PoiResultsMap({
         }),
     [activeId, items, onlyShowActiveMarker, pinIndexOffset],
   )
-  const mappableRef = useRef(mappable)
+  const mappablePoisRef = useRef(mappablePois)
   useEffect(() => {
-    mappableRef.current = mappable
-  }, [mappable])
+    mappablePoisRef.current = mappablePois
+  }, [mappablePois])
 
   const itemSignature = useMemo(
-    () => mappable.map(({ item }) => `${item.id}:${item.lat}:${item.lng}`).join('|'),
-    [mappable],
+    () => mappablePois.map(({ item }) => `${item.id}:${item.lat}:${item.lng}`).join('|'),
+    [mappablePois],
   )
 
   const markerPreviewIdRef = useRef<string | null>(null)
@@ -77,10 +77,10 @@ export function PoiResultsMap({
 
   const computeCardPosition = (lng: number, lat: number) => {
     const map = mapRef.current
-    const box = wrapperRef.current
-    if (!map || !box) return null
+    const containerElement = wrapperRef.current
+    if (!map || !containerElement) return null
     const projected = map.project([lng, lat])
-    const width = box.clientWidth || 360
+    const width = containerElement.clientWidth || 360
     const x = Math.max(142, Math.min(width - 142, projected.x + 16))
     const y = Math.max(150, projected.y - 4)
     return { x, y }
@@ -89,17 +89,17 @@ export function PoiResultsMap({
   const syncPreviewPosition = useEffectEvent(() => {
     const id = markerPreviewIdRef.current
     if (!id) return
-    const target = mappableRef.current.find(({ item }) => item.id === id)
+    const target = mappablePoisRef.current.find(({ item }) => item.id === id)
     if (!target) {
       setMarkerPreviewId(null)
       return
     }
-    setPreviewPos(computeCardPosition(target.item.lng!, target.item.lat!))
+    setPreviewPosition(computeCardPosition(target.item.lng!, target.item.lat!))
   })
 
   const openMarkerPreview = useEffectEvent((id: string, lng: number, lat: number) => {
     setMarkerPreviewId(id)
-    setPreviewPos(computeCardPosition(lng, lat))
+    setPreviewPosition(computeCardPosition(lng, lat))
   })
 
   useEffect(() => {
@@ -169,7 +169,7 @@ export function PoiResultsMap({
     markersRef.current.forEach(marker => marker.remove())
     markersRef.current = []
 
-    mappable.forEach(({ item, index }) => {
+    mappablePois.forEach(({ item, index }) => {
       const isHighlighted = activeId === item.id || hoveredId === item.id
       const wrapper = document.createElement('button')
       wrapper.type = 'button'
@@ -185,7 +185,7 @@ export function PoiResultsMap({
         : 'flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-[#1E3A5F] text-xs font-bold text-white shadow-md transition-transform hover:scale-110'
       wrapper.append(pin)
 
-      if (isHighlighted || mappable.length <= 6) {
+      if (isHighlighted || mappablePois.length <= 6) {
         const label = document.createElement('span')
         label.textContent = item.name
         label.className =
@@ -204,11 +204,11 @@ export function PoiResultsMap({
         .addTo(map)
       markersRef.current.push(marker)
     })
-  }, [activeId, hoveredId, mapReady, mappable])
+  }, [activeId, hoveredId, mapReady, mappablePois])
 
   useEffect(() => {
     const map = mapRef.current
-    const current = mappableRef.current
+    const current = mappablePoisRef.current
     if (!map || !mapReady || !current.length) return
     if (current.length === 1) {
       map.flyTo({ center: [current[0]!.item.lng!, current[0]!.item.lat!], zoom: 14, duration: 600 })
@@ -222,14 +222,14 @@ export function PoiResultsMap({
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady || !activeId) return
-    const target = mappable.find(({ item }) => item.id === activeId)
+    const target = mappablePois.find(({ item }) => item.id === activeId)
     if (target) {
       map.flyTo({ center: [target.item.lng!, target.item.lat!], zoom: Math.max(map.getZoom(), 13.5), duration: 500 })
     }
-  }, [activeId, mapReady, mappable])
+  }, [activeId, mapReady, mappablePois])
 
   const previewEntry = markerPreviewId
-    ? mappable.find(({ item }) => item.id === markerPreviewId) ?? null
+    ? mappablePois.find(({ item }) => item.id === markerPreviewId) ?? null
     : null
 
   if (!token) {
@@ -267,11 +267,11 @@ export function PoiResultsMap({
 
         <div className="max-w-[220px] truncate rounded-full bg-white/95 px-3 py-1.5 text-[11px] font-medium text-slate-700 shadow-md ring-1 ring-slate-200/80">
           {onlyShowActiveMarker
-            ? mappable.length > 0
-              ? `Đang ghim: ${mappable[0]!.item.name}`
+            ? mappablePois.length > 0
+              ? `Đang ghim: ${mappablePois[0]!.item.name}`
               : 'Bấm "Trên bản đồ" để ghim địa điểm'
-            : mappable.length > 0
-              ? `${mappable.length}/${items.length} điểm trên bản đồ`
+            : mappablePois.length > 0
+              ? `${mappablePois.length}/${items.length} điểm trên bản đồ`
               : 'Chưa có tọa độ bản đồ'}
         </div>
 
@@ -288,7 +288,7 @@ export function PoiResultsMap({
         )}
       </div>
 
-      {previewEntry && previewPos && (
+      {previewEntry && previewPosition && (
         <MapPoiHoverCard
           key={previewEntry.item.id}
           name={previewEntry.item.name}
@@ -298,7 +298,7 @@ export function PoiResultsMap({
           badgeText={previewEntry.index + 1}
           rating={previewEntry.item.rating}
           reviewCount={previewEntry.item.reviewCount}
-          position={previewPos}
+          position={previewPosition}
           footerLeft={
             previewEntry.item.price !== null
               ? previewEntry.item.price > 0

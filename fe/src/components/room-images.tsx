@@ -7,11 +7,12 @@ import { ConfirmDialog } from './ui/confirm-dialog'
 import { DialogList } from './ui/dialog-sections'
 import { IMAGE_ACCEPT, isValidImageFile } from '@/lib/file-validation'
 import { api, apiAssetUrl } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { errorMessage } from '@/lib/utils'
 
 export function RoomImages({ roomId, locked }: { roomId: string; locked: boolean }) {
   const client = useQueryClient()
-  const query = useQuery({ queryKey: ['room-images', roomId, 'managed'], queryFn: () => api.roomImages(roomId, true) })
+  const query = useQuery({ queryKey: queryKeys.roomImages(roomId, 'managed'), queryFn: () => api.roomImages(roomId, true) })
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File>()
   const [busy, setBusy] = useState(false)
@@ -79,7 +80,7 @@ export function RoomImages({ roomId, locked }: { roomId: string; locked: boolean
 }
 
 export function PublicRoomGallery({ roomId, name, fallback, enabled = true }: { roomId: string; name: string; fallback?: string; enabled?: boolean }) {
-  const query = useQuery({ queryKey: ['room-images', roomId, 'public'], queryFn: () => api.roomImages(roomId), enabled })
+  const query = useQuery({ queryKey: queryKeys.roomImages(roomId, 'public'), queryFn: () => api.roomImages(roomId), enabled })
   const [selectedId, setSelectedId] = useState<string>()
   const images = query.data ?? []
   const image = images.find(item => item.id === selectedId) ?? images[0]

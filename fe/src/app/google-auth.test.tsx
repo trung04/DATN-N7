@@ -8,7 +8,7 @@ import { AppRouter } from './router'
 import { SessionBootstrap } from './session-bootstrap'
 
 const { currentUser } = vi.hoisted(() => ({ currentUser: vi.fn() }))
-vi.mock('@/services', () => ({ isMock: false, repo: { currentUser } }))
+vi.mock('@/services/api/client', () => ({ api: { currentUser }, googleLoginUrl: vi.fn() }))
 
 const user: User = { id: 'traveler', name: 'Traveler', email: 'traveler@example.com', role: 'tourist', verified: true }
 

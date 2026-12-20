@@ -4,6 +4,7 @@ import { Landmark, Save } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, ErrorState, Feedback, FormField, LoadingState, PageHeader } from '@/components/common'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { DomainError } from '@/lib/errors'
 import { errorMessage } from '@/lib/utils'
 import { useSession } from '@/stores/session'
@@ -19,7 +20,7 @@ export function PartnerProfilePage() {
   const client = useQueryClient()
   const profileKey = ['partner-owner-profile', userId] as const
   const profile = useQuery({ queryKey: profileKey, queryFn: () => api.hotelOwnerProfile(userId!), enabled: Boolean(userId) })
-  const banks = useQuery({ queryKey: ['hotel-owner-banks'], queryFn: api.hotelOwnerBanks, staleTime: 300_000 })
+  const banks = useQuery({ queryKey: queryKeys.hotelOwnerBanks, queryFn: api.hotelOwnerBanks, staleTime: 300_000 })
   const [draft, setDraft] = useState<BankForm | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')

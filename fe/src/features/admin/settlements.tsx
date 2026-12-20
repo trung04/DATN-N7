@@ -20,7 +20,7 @@ export function AdminSettlementDetailPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const batchQuery = useQuery({
-    queryKey: ['settlement-batch', id],
+    queryKey: queryKeys.settlementBatch(id),
     queryFn: () => api.settlementBatch(id),
     enabled: Boolean(id),
     refetchInterval: state => state.state.data?.status === 'PROCESSING' && state.state.data.transferMode === 'PAYOS' ? 10_000 : false,
@@ -39,12 +39,12 @@ export function AdminSettlementDetailPage() {
     setBusy(true)
     try {
       const updated = await action(batchQuery.data)
-      queryClient.setQueryData(['settlement-batch', id], updated)
+      queryClient.setQueryData(queryKeys.settlementBatch(id), updated)
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['settlement-batch', id] }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.settlementBatch(id) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.settlementBatches }),
-        queryClient.invalidateQueries({ queryKey: ['managed-bookings'] }),
-        queryClient.invalidateQueries({ queryKey: ['partner-settlement-batches'] }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.managedBookingsRoot }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.partnerSettlementBatchesRoot }),
       ])
       setTransferReference(''); setFailureReason('')
       return true

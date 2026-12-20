@@ -8,9 +8,7 @@ import { Card, Feedback, FormField, PasswordInput } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { localReturnPath, loginDestination } from '@/lib/auth-navigation'
 import { errorMessage } from '@/lib/utils'
-import { isMock, repo } from '@/services'
-import { googleLoginUrl } from '@/services/api/client'
-import { demoAccounts, DEMO_PASSWORD } from '@/services/mock/seed'
+import { api, googleLoginUrl } from '@/services/api/client'
 import { useSession } from '@/stores/session'
 import type { Role } from '@/types/domain'
 import { googleErrorMessage, loginPortalContent, loginPortals, loginSchema, roleLabel } from '../auth-shared'
@@ -24,7 +22,6 @@ export function LoginPage({ expectedRole }: { expectedRole?: Role }) {
   const {
     register,
     handleSubmit,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<z.infer<typeof loginSchema>>({
     resolver: zodResolver(loginSchema),
@@ -32,13 +29,6 @@ export function LoginPage({ expectedRole }: { expectedRole?: Role }) {
   })
   const portal = expectedRole ? loginPortalContent[expectedRole] : null
   const PortalIcon = portal?.icon
-  const visibleDemoAccounts = expectedRole
-    ? demoAccounts.filter(
-      account =>
-        account.email
-        === ({ tourist: 'khach@demo.vn', partner: 'doitac@demo.vn', admin: 'admin@demo.vn' } as const)[expectedRole],
-    )
-    : demoAccounts
   const showGoogleLogin = !expectedRole || expectedRole === 'tourist'
   const returnTo = localReturnPath(params.get('returnTo'))
 
@@ -59,7 +49,7 @@ export function LoginPage({ expectedRole }: { expectedRole?: Role }) {
         onSubmit={handleSubmit(async values => {
           setMessage('')
           try {
-            const result = await repo.login(values.username, values.password)
+            const result = await api.login(values.username, values.password)
             if ('requiresTwoFactor' in result) {
               const query = new URLSearchParams()
               if (returnTo) query.set('returnTo', returnTo)
@@ -68,7 +58,7 @@ export function LoginPage({ expectedRole }: { expectedRole?: Role }) {
             }
             if (expectedRole && result.role !== expectedRole) {
               try {
-                await repo.logout()
+                await api.logout()
               } catch {
                 /* Keep the role rejection visible even if session cleanup fails. */
               }
@@ -115,35 +105,12 @@ export function LoginPage({ expectedRole }: { expectedRole?: Role }) {
           <Button
             variant="secondary"
             className="flex w-full items-center justify-center gap-2.5 font-medium"
-            disabled={isMock}
             onClick={() => { window.location.assign(googleLoginUrl(returnTo)) }}
           >
             <GoogleIcon />
             Đăng nhập bằng Google
           </Button>
-          {isMock && <p className="mt-2 text-xs text-slate-500">Google OAuth cần backend được cấu hình.</p>}
         </>
-      )}
-
-      {isMock && (
-        <div className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4">
-          <p className="text-sm font-semibold text-amber-950">Tài khoản demo · mật khẩu {DEMO_PASSWORD}</p>
-          <div className="mt-2 grid gap-1">
-            {visibleDemoAccounts.map(account => (
-              <button
-                key={account.email}
-                className="text-left text-sm text-[#10545b] hover:underline"
-                onClick={() => {
-                  setValue('username', account.email)
-                  setValue('password', DEMO_PASSWORD)
-                }}
-                type="button"
-              >
-                {account.role}: {account.email}
-              </button>
-            ))}
-          </div>
-        </div>
       )}
 
       {(!expectedRole || expectedRole === 'tourist') && (

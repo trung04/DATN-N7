@@ -16,6 +16,7 @@ import { DataTable, type DataTableColumn } from '@/components/shared/data-table'
 import { DescriptionList } from '@/components/shared/description-list'
 import { SortControl } from '@/components/shared/sort-control'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { dateTime, day, errorMessage } from '@/lib/utils'
 import type { AdminHotelReviewAction, AdminHotelReviewCommand, PartnerHotel, PartnerHotelQuery, PartnerHotelStatus } from '@/types/domain'
 
@@ -91,7 +92,7 @@ export function AdminHotelsPage() {
   const { filters, changeFilters, applyFilters } = useSearchFilters(params, setParams, {
     q: query.search ?? '', status: query.status ?? '', sortBy: query.sortBy, sortOrder: query.sortOrder,
   })
-  const hotels = useQuery({ queryKey: ['admin-hotels', query], queryFn: () => api.adminHotels(query), placeholderData: keepPreviousData })
+  const hotels = useQuery({ queryKey: queryKeys.admin.hotels(query), queryFn: () => api.adminHotels(query), placeholderData: keepPreviousData })
   const data = hotels.data
   const pagination = usePagination(hotels.isPlaceholderData ? undefined : data?.meta.total)
   if (hotels.isPending) return <LoadingState />
@@ -124,8 +125,8 @@ export function AdminHotelsPage() {
 export function AdminHotelDetailPage() {
   const { id = '' } = useParams()
   const queryClient = useQueryClient()
-  const hotelQuery = useQuery({ queryKey: ['admin-hotel', id], queryFn: () => api.adminHotel(id), enabled: Boolean(id) })
-  const historyQuery = useQuery({ queryKey: ['admin-hotel-history', id], queryFn: () => api.adminHotelReviewHistory(id), enabled: Boolean(id) })
+  const hotelQuery = useQuery({ queryKey: queryKeys.admin.hotel(id), queryFn: () => api.adminHotel(id), enabled: Boolean(id) })
+  const historyQuery = useQuery({ queryKey: queryKeys.admin.hotelHistory(id), queryFn: () => api.adminHotelReviewHistory(id), enabled: Boolean(id) })
   const [command, setCommand] = useState<AdminHotelReviewCommand | null>(null)
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
@@ -146,7 +147,7 @@ export function AdminHotelDetailPage() {
       await api.reviewHotel(hotel.id, command, reason.trim() || undefined)
       setMessage('Đã cập nhật trạng thái xét duyệt.')
       setCommand(null)
-      await Promise.all([queryClient.invalidateQueries({ queryKey: ['admin-hotels'] }), queryClient.invalidateQueries({ queryKey: ['admin-hotel', id] }), queryClient.invalidateQueries({ queryKey: ['admin-hotel-history', id] })])
+      await Promise.all([queryClient.invalidateQueries({ queryKey: queryKeys.admin.hotelsAll }), queryClient.invalidateQueries({ queryKey: queryKeys.admin.hotel(id) }), queryClient.invalidateQueries({ queryKey: queryKeys.admin.hotelHistory(id) })])
     } catch (cause) { setError(errorMessage(cause)) }
     finally { setSaving(false) }
   }

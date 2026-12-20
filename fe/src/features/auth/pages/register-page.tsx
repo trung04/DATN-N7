@@ -7,7 +7,6 @@ import type { z } from 'zod'
 import { Card, Feedback, FormField } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/lib/utils'
-import { isMock, repo } from '@/services'
 import { api, googleLoginUrl } from '@/services/api/client'
 import { apiErrorCode, loginPathByRole, partnerVerificationPath, registerSchema } from '../auth-shared'
 import { GoogleIcon } from '../components/google-icon'
@@ -33,7 +32,7 @@ export function RegisterPage({ partner = false }: { partner?: boolean }) {
     setExistingEmail('')
     const email = values.email.trim().toLowerCase()
     try {
-      const createAccount = partner ? api.registerHotelOwner : repo.register
+      const createAccount = partner ? api.registerHotelOwner : api.register
       await createAccount(values.name, values.username, email, values.password)
       startOtpResendCooldown(email, 'verification')
       navigate(verifyLink(email))
@@ -105,7 +104,6 @@ export function RegisterPage({ partner = false }: { partner?: boolean }) {
         <Button
           variant="secondary"
           className="mt-3 flex w-full items-center justify-center gap-2.5"
-          disabled={isMock}
           onClick={() => { window.location.assign(googleLoginUrl()) }}
         >
           <GoogleIcon />

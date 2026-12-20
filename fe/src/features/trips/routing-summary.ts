@@ -20,8 +20,8 @@ export const DAY_ROUTE_COLORS = [
 ] as const
 
 export function dayRouteColor(dayIndex: number): string {
-  const safe = Math.max(0, dayIndex)
-  return DAY_ROUTE_COLORS[safe % DAY_ROUTE_COLORS.length]!
+  const clampedDayIndex = Math.max(0, dayIndex)
+  return DAY_ROUTE_COLORS[clampedDayIndex % DAY_ROUTE_COLORS.length]!
 }
 
 export function orderedDayStopsWithCoords(
@@ -30,12 +30,17 @@ export function orderedDayStopsWithCoords(
 ): Array<{ stop: Stopover; stopOrder: number; latitude: number; longitude: number }> {
   const dayStops = stops
     .filter(stop => stopOverlapsDay(stop, date))
-    .sort((a, b) => a.start.localeCompare(b.start) || a.order - b.order)
+    .sort((left, right) => left.start.localeCompare(right.start) || left.order - right.order)
 
-  const result: Array<{ stop: Stopover; stopOrder: number; latitude: number; longitude: number }> = []
+  const orderedStops: Array<{ stop: Stopover; stopOrder: number; latitude: number; longitude: number }> = []
   dayStops.forEach((stop, index) => {
-    if (typeof stop.lat === 'number' && Number.isFinite(stop.lat) && typeof stop.lng === 'number' && Number.isFinite(stop.lng)) {
-      result.push({
+    if (
+      typeof stop.lat === 'number'
+      && Number.isFinite(stop.lat)
+      && typeof stop.lng === 'number'
+      && Number.isFinite(stop.lng)
+    ) {
+      orderedStops.push({
         stop,
         stopOrder: index + 1,
         latitude: stop.lat,
@@ -43,7 +48,7 @@ export function orderedDayStopsWithCoords(
       })
     }
   })
-  return result
+  return orderedStops
 }
 
 /**
@@ -55,10 +60,11 @@ export function computeDayRoutingSignature(
   profile: RoutingProfile,
   stops: ReadonlyArray<{ stopOrder: number; latitude: number; longitude: number }>,
 ): string {
-  const ordered = [...stops].sort((a, b) => a.stopOrder - b.stopOrder)
-  return `${profile}|${ordered
-    .map(s => `${s.stopOrder}:${s.latitude.toFixed(5)},${s.longitude.toFixed(5)}`)
-    .join(';')}`
+  const orderedStops = [...stops].sort((left, right) => left.stopOrder - right.stopOrder)
+  const serializedStops = orderedStops
+    .map(stop => `${stop.stopOrder}:${stop.latitude.toFixed(5)},${stop.longitude.toFixed(5)}`)
+    .join(';')
+  return `${profile}|${serializedStops}`
 }
 
 export function dayRoutingSignatureFromStops(
@@ -77,8 +83,8 @@ export function isDayRoutingCurrent(
 ): boolean {
   if (!daySummary) return false
   if (expectedProfile && daySummary.profile !== expectedProfile) return false
-  const currentSig = dayRoutingSignatureFromStops(daySummary.profile, stops, date)
-  return daySummary.signature === currentSig
+  const currentSignature = dayRoutingSignatureFromStops(daySummary.profile, stops, date)
+  return daySummary.signature === currentSignature
 }
 
 export function buildAiRoutingSummary(
@@ -89,21 +95,21 @@ export function buildAiRoutingSummary(
   const routingDays = preview.routingDays
   if (!routingDays?.length) return null
 
-  const days: ItineraryRoutingDaySummary[] = routingDays.map(day => {
+  const daySummaries: ItineraryRoutingDaySummary[] = routingDays.map(routingDay => {
     const dayStops = stops
-      .filter(stop => stopOverlapsDay(stop, day.date))
-      .sort((a, b) => a.start.localeCompare(b.start) || a.order - b.order)
+      .filter(stop => stopOverlapsDay(stop, routingDay.date))
+      .sort((left, right) => left.start.localeCompare(right.start) || left.order - right.order)
 
     const legs: ItineraryRoutingLeg[] = []
-    for (let i = 1; i < dayStops.length; i++) {
-      const stop = dayStops[i]!
+    for (let stopIndex = 1; stopIndex < dayStops.length; stopIndex++) {
+      const stop = dayStops[stopIndex]!
       if (
-        typeof stop.distanceKmFromPrevious === 'number' ||
-        typeof stop.travelMinutesFromPrevious === 'number'
+        typeof stop.distanceKmFromPrevious === 'number'
+        || typeof stop.travelMinutesFromPrevious === 'number'
       ) {
         legs.push({
-          fromOrder: i,
-          toOrder: i + 1,
+          fromOrder: stopIndex,
+          toOrder: stopIndex + 1,
           distanceKm: stop.distanceKmFromPrevious ?? 0,
           durationMinutes: stop.travelMinutesFromPrevious ?? 0,
         })
@@ -111,18 +117,18 @@ export function buildAiRoutingSummary(
     }
 
     return {
-      date: day.date,
+      date: routingDay.date,
       profile,
       source: 'ai_preview',
-      signature: dayRoutingSignatureFromStops(profile, stops, day.date),
+      signature: dayRoutingSignatureFromStops(profile, stops, routingDay.date),
       stopCount: dayStops.length,
-      totalDistanceKm: day.totalDistanceKm ?? null,
-      totalTravelMinutes: day.totalTravelMinutes ?? null,
+      totalDistanceKm: routingDay.totalDistanceKm ?? null,
+      totalTravelMinutes: routingDay.totalTravelMinutes ?? null,
       legs,
-      returnLeg: day.returnLeg
+      returnLeg: routingDay.returnLeg
         ? {
-            distanceKm: day.returnLeg.distanceKm,
-            durationMinutes: day.returnLeg.travelMinutes,
+            distanceKm: routingDay.returnLeg.distanceKm,
+            durationMinutes: routingDay.returnLeg.travelMinutes,
           }
         : null,
       geometry: null,
@@ -130,19 +136,19 @@ export function buildAiRoutingSummary(
     }
   })
 
-  const hasDist = days.some(d => d.totalDistanceKm !== null)
-  const hasDur = days.some(d => d.totalTravelMinutes !== null)
+  const hasTotalDistance = daySummaries.some(summary => summary.totalDistanceKm !== null)
+  const hasTotalDuration = daySummaries.some(summary => summary.totalTravelMinutes !== null)
   return {
     version: 1,
     defaultProfile: profile,
     calculatedAt: new Date().toISOString(),
-    totalDistanceKm: hasDist
-      ? Math.round(days.reduce((sum, d) => sum + (d.totalDistanceKm ?? 0), 0) * 100) / 100
+    totalDistanceKm: hasTotalDistance
+      ? Math.round(daySummaries.reduce((sum, summary) => sum + (summary.totalDistanceKm ?? 0), 0) * 100) / 100
       : preview.totalDistanceKm ?? null,
-    totalTravelMinutes: hasDur
-      ? Math.round(days.reduce((sum, d) => sum + (d.totalTravelMinutes ?? 0), 0) * 10) / 10
+    totalTravelMinutes: hasTotalDuration
+      ? Math.round(daySummaries.reduce((sum, summary) => sum + (summary.totalTravelMinutes ?? 0), 0) * 10) / 10
       : null,
-    days,
+    days: daySummaries,
   }
 }
 
@@ -152,61 +158,64 @@ export function mergeCalculatedRoutingSummary(
   tripDays: readonly string[],
   stops: readonly Stopover[],
 ): ItineraryRoutingSummary {
-  const byDate = new Map<string, ItineraryRoutingDaySummary>()
-  for (const day of existing?.days ?? []) {
-    if (tripDays.includes(day.date) && isDayRoutingCurrent(day, stops, day.date, calculated.defaultProfile)) {
-      byDate.set(day.date, day)
+  const summariesByDate = new Map<string, ItineraryRoutingDaySummary>()
+  for (const daySummary of existing?.days ?? []) {
+    if (
+      tripDays.includes(daySummary.date)
+      && isDayRoutingCurrent(daySummary, stops, daySummary.date, calculated.defaultProfile)
+    ) {
+      summariesByDate.set(daySummary.date, daySummary)
     }
   }
-  for (const day of calculated.days) {
-    if (tripDays.includes(day.date)) {
-      byDate.set(day.date, day)
+  for (const daySummary of calculated.days) {
+    if (tripDays.includes(daySummary.date)) {
+      summariesByDate.set(daySummary.date, daySummary)
     }
   }
   const mergedDays = tripDays
-    .map(date => byDate.get(date))
-    .filter((d): d is ItineraryRoutingDaySummary => Boolean(d))
+    .map(date => summariesByDate.get(date))
+    .filter((summary): summary is ItineraryRoutingDaySummary => Boolean(summary))
 
-  const hasDist = mergedDays.some(d => d.totalDistanceKm !== null)
-  const hasDur = mergedDays.some(d => d.totalTravelMinutes !== null)
+  const hasTotalDistance = mergedDays.some(summary => summary.totalDistanceKm !== null)
+  const hasTotalDuration = mergedDays.some(summary => summary.totalTravelMinutes !== null)
   return {
     version: 1,
     defaultProfile: calculated.defaultProfile,
     calculatedAt: calculated.calculatedAt,
-    totalDistanceKm: hasDist
-      ? Math.round(mergedDays.reduce((sum, d) => sum + (d.totalDistanceKm ?? 0), 0) * 100) / 100
+    totalDistanceKm: hasTotalDistance
+      ? Math.round(mergedDays.reduce((sum, summary) => sum + (summary.totalDistanceKm ?? 0), 0) * 100) / 100
       : null,
-    totalTravelMinutes: hasDur
-      ? Math.round(mergedDays.reduce((sum, d) => sum + (d.totalTravelMinutes ?? 0), 0) * 10) / 10
+    totalTravelMinutes: hasTotalDuration
+      ? Math.round(mergedDays.reduce((sum, summary) => sum + (summary.totalTravelMinutes ?? 0), 0) * 10) / 10
       : null,
     days: mergedDays,
   }
 }
 
-export function formatDistanceKm(km: number | null | undefined): string {
-  if (typeof km !== 'number' || !Number.isFinite(km)) return '— km'
-  return `${km.toFixed(1)} km`
+export function formatDistanceKm(distanceKm: number | null | undefined): string {
+  if (typeof distanceKm !== 'number' || !Number.isFinite(distanceKm)) return '— km'
+  return `${distanceKm.toFixed(1)} km`
 }
 
-export function formatTravelMinutes(minutes: number | null | undefined): string {
-  if (typeof minutes !== 'number' || !Number.isFinite(minutes)) return ''
-  const rounded = Math.round(minutes)
-  if (rounded < 60) return `${rounded} phút`
-  const h = Math.floor(rounded / 60)
-  const m = rounded % 60
-  return m > 0 ? `${h}g ${m}p` : `${h} giờ`
+export function formatTravelMinutes(totalMinutes: number | null | undefined): string {
+  if (typeof totalMinutes !== 'number' || !Number.isFinite(totalMinutes)) return ''
+  const roundedMinutes = Math.round(totalMinutes)
+  if (roundedMinutes < 60) return `${roundedMinutes} phút`
+  const hours = Math.floor(roundedMinutes / 60)
+  const remainingMinutes = roundedMinutes % 60
+  return remainingMinutes > 0 ? `${hours}g ${remainingMinutes}p` : `${hours} giờ`
 }
 
 export function formatRoutingSummaryLine(
   distanceKm: number | null | undefined,
-  minutes: number | null | undefined,
+  totalMinutes: number | null | undefined,
 ): string {
   const parts: string[] = []
   if (typeof distanceKm === 'number' && Number.isFinite(distanceKm)) {
     parts.push(`${distanceKm.toFixed(1)} km`)
   }
-  if (typeof minutes === 'number' && Number.isFinite(minutes)) {
-    parts.push(formatTravelMinutes(minutes))
+  if (typeof totalMinutes === 'number' && Number.isFinite(totalMinutes)) {
+    parts.push(formatTravelMinutes(totalMinutes))
   }
   return parts.join(' · ')
 }

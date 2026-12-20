@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Bell } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { dateTime } from '@/lib/utils'
-import { isMock } from '@/services'
 import { api } from '@/services/api/client'
 import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
@@ -23,7 +22,7 @@ export function NotificationBell() {
   const query = useQuery({
     queryKey: queryKeys.notificationPreview(user?.id),
     queryFn: () => api.notifications(1, PREVIEW_LIMIT),
-    enabled: user?.role === 'tourist' && !isMock,
+    enabled: user?.role === 'tourist',
     refetchInterval: 30_000,
   })
 
@@ -54,7 +53,7 @@ export function NotificationBell() {
     }
   }, [open])
 
-  if (user?.role !== 'tourist' || isMock) return null
+  if (user?.role !== 'tourist') return null
 
   const unreadCount = query.data?.meta.unreadCount ?? 0
   const items = (query.data?.data ?? []).slice(0, PREVIEW_LIMIT)
