@@ -46,7 +46,19 @@ const hotelColumns: DataTableColumn<PartnerHotel>[] = [
       </>
     ),
   },
-  { key: 'owner', header: 'Chủ khách sạn', render: hotel => hotel.ownerUserId },
+  {
+    key: 'owner',
+    header: 'Chủ khách sạn',
+    render: hotel => {
+      if (!hotel.owner) return <span className="text-slate-500">{hotel.ownerUserId}</span>
+      return (
+        <>
+          <span className="font-medium text-slate-900">{hotel.owner.name}</span>
+          {hotel.owner.email && <span className="block text-xs font-normal text-slate-500">{hotel.owner.email}</span>}
+        </>
+      )
+    },
+  },
   { key: 'address', header: 'Địa chỉ', render: hotel => hotel.address },
   {
     key: 'status',
@@ -170,7 +182,12 @@ export function AdminHotelDetailPage() {
         { label: 'Tên hiển thị', value: hotel.name },
         { label: 'Tên pháp lý', value: hotel.legalName },
         { label: 'Mã số thuế', value: hotel.taxCode },
-        { label: 'Chủ sở hữu (mã người dùng)', value: hotel.ownerUserId },
+        {
+          label: 'Chủ khách sạn',
+          value: hotel.owner
+            ? `${hotel.owner.name}${hotel.owner.email ? ` (${hotel.owner.email})` : ''}`
+            : hotel.ownerUserId,
+        },
         { label: 'Địa chỉ thư điện tử liên hệ', value: hotel.email },
         { label: 'Điện thoại', value: hotel.phoneNumber },
         { label: 'Địa chỉ', value: hotel.address },
