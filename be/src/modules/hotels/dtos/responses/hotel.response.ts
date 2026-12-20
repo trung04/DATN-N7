@@ -42,6 +42,26 @@ export class HotelResponse {
   updatedAt: string;
 }
 
+export class HotelOwnerSummaryResponse {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+}
+
+export class AdminHotelResponse extends HotelResponse {
+  owner: HotelOwnerSummaryResponse | null;
+}
+
+export class AdminHotelListResponse {
+  data: AdminHotelResponse[];
+  meta: {
+    page: number;
+    limit: number;
+    total: number;
+  };
+}
+
 export class HotelListResponse {
   data: HotelResponse[];
   meta: {

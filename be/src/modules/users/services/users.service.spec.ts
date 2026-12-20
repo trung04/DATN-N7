@@ -46,6 +46,7 @@ describe('UsersService', () => {
     hashPassword = jest.fn();
     repository = {
       findById: jest.fn(),
+      findSummariesByIds: jest.fn(),
       findByUsername: jest.fn(),
       findByEmail: jest.fn(),
       findByGoogleAccountId: jest.fn(),
@@ -222,6 +223,24 @@ describe('UsersService', () => {
       service.updateMyProfile(existing.id, { bio: 'Không hợp lệ' } as never),
     ).rejects.toBeInstanceOf(AuthorizationDeniedException);
     expect(touristProfiles.saveBio).not.toHaveBeenCalled();
+  });
+
+  it('returns a deduplicated map of user summaries by ids', async () => {
+    const summary = {
+      id: '11111111-1111-4111-8111-111111111111',
+      username: 'owner1',
+      email: 'owner1@example.com',
+      displayName: 'Nguyễn Văn An',
+      firstName: 'An',
+      lastName: 'Nguyễn',
+    };
+    repository.findSummariesByIds.mockResolvedValue([summary]);
+
+    const result = await service.findSummariesByIds([summary.id, summary.id]);
+
+    expect(repository.findSummariesByIds).toHaveBeenCalledWith([summary.id]);
+    expect(result.get(summary.id)).toEqual(summary);
+    await expect(service.findSummariesByIds([])).resolves.toEqual(new Map());
   });
 
   it('hashes a replacement password before saving', async () => {

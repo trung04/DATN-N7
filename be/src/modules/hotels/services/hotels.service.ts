@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { HotelOwnersService } from '../../hotel-owners/services/hotel-owners.service';
 import { PlacesService } from '../../places/services/places.service';
 import { UsersService } from '../../users/services/users.service';
+import type { UserSummary } from '../../users/interfaces/user.repository.interface';
 import type { AuthorizationActor } from '../../authorization/interfaces/authorization-actor.interface';
 import { AuthorizationDeniedException } from '../../authorization/exceptions/authorization.exceptions';
 import { UserRole } from '../../users/entities/user.entity';
@@ -131,6 +132,10 @@ export class HotelsService {
 
   findNamesByIds(ids: string[]): Promise<Map<string, string>> {
     return this.repository.findNamesByIds(ids);
+  }
+
+  findOwnerSummaries(ownerUserIds: string[]): Promise<Map<string, UserSummary>> {
+    return this.usersService.findSummariesByIds(ownerUserIds);
   }
 
   async findById(id: string): Promise<HotelEntity> {
