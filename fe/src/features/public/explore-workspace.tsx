@@ -43,7 +43,7 @@ export function ExploreWorkspacePage() {
   const [params, setParams] = useSearchParams()
   const catalogParams = useMemo(() => params.size > 0
     ? params
-    : new URLSearchParams({ city: 'Hội An', category: 'HOTEL', q: 'resort' }), [params])
+    : new URLSearchParams({ city: 'Hội An' }), [params])
   const latestParams = useRef(catalogParams)
   useLayoutEffect(() => {
     latestParams.current = catalogParams
