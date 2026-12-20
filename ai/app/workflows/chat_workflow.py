@@ -243,7 +243,6 @@ class ChatWorkflow:
         if conversation.get('draft_plan_id'):
             from app.database.repositories.trip_draft_repository import TripDraftRepository
             active=TripDraftRepository(self.rec.store).get(conversation['draft_plan_id'],body.user_id)
-            # V1 reasons about the last valid plan, not uncommitted fields from a rejected edit.
             preserve_owner_key='user_id' in conversation.get('draft',{})
             conversation['draft']={k:v for k,v in active['request'].items() if k!='user_id' or preserve_owner_key}
         for key in ('search_requirements','recommendation_requirements','discovery_preferences','recent_places'):

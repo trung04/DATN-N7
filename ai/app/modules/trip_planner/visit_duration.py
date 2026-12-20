@@ -33,8 +33,8 @@ def prepare_durations(req,candidates,rec=None):
         place=c['place'];pid=place['place_id']
         reference=place.get('duration_minutes')
         # Generic one-hour catalog entries are a reference, not a hard booking.
-        base=reference if reference and reference!=60 else int(5*round((45+45*weight)/5))
-        cap=max(base,120 if place['place_type']=='Restaurant' else 180)
+        base=30 if place['place_type']=='Hotel' else reference if reference and reference!=60 else int(5*round((45+45*weight)/5))
+        cap=base if place['place_type']=='Hotel' else max(base,120 if place['place_type']=='Restaurant' else 180)
         if reference and reference>180:cap=reference
         c['visit_minutes']=max(req.duration_overrides.get(pid,base),req.min_visit_minutes or 0)
         # These floors are scheduling estimates, not verified opening/dwell facts.

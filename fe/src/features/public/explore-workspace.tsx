@@ -42,17 +42,22 @@ export function ExploreWorkspacePage() {
   }, [ownerKey, syncOwner])
 
   const [params, setParams] = useSearchParams()
-  const latestParams = useRef(params)
-  useLayoutEffect(() => {
-    latestParams.current = params
+  const catalogParams = useMemo(() => {
+    if (params.size > 0 || isMock) return params
+    return new URLSearchParams({ city: 'Hội An', category: 'HOTEL', q: 'resort' })
   }, [params])
+  const latestParams = useRef(catalogParams)
+  useLayoutEffect(() => {
+    latestParams.current = catalogParams
+    if (catalogParams !== params) setParams(catalogParams, { replace: true })
+  }, [catalogParams, params, setParams])
 
   const requestedPage = readPage(params)
   const defaultPageSize = 12
   const requestedSize = readPageSize(params, defaultPageSize)
-  const q = params.get('q')?.trim() ?? ''
-  const city = params.get('city') ?? ''
-  const category = params.get('category') ?? ''
+  const q = catalogParams.get('q')?.trim() ?? ''
+  const city = catalogParams.get('city') ?? ''
+  const category = catalogParams.get('category') ?? ''
   const searchMode: 'keyword' | 'semantic' = params.get('mode') === 'semantic' ? 'semantic' : 'keyword'
   const semanticActive = searchMode === 'semantic' && Boolean(q) && !isMock
   const selectedSort = params.get('sort')
@@ -116,7 +121,7 @@ export function ExploreWorkspacePage() {
     }
     const next = new URLSearchParams(latestParams.current)
     if (value) next.set(key, value)
-    else next.delete(key)
+    else next.set(key, '')
     next.delete('page')
     latestParams.current = next
     setParams(next)

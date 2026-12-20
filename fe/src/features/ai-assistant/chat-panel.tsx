@@ -71,7 +71,10 @@ export function TravelAssistantChatPanel({
   const [composerMenuOpen, setComposerMenuOpen] = useState(false)
   const [commandError, setCommandError] = useState('')
   const [tripAnswerEntries, setTripAnswerEntries] = useState<TripAnswerEntry[]>([])
-  const bottomRef = useRef<HTMLDivElement>(null)
+  const turnStartRef = useRef<HTMLDivElement>(null)
+  const messageScrollRef = useRef<HTMLDivElement>(null)
+  const turnStartId = [...messages].reverse().find(item => item.role === 'user')?.id ?? messages.at(-1)?.id
+  const latestMessageId = messages.at(-1)?.id
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const commandMenuRef = useRef<HTMLDivElement>(null)
   const tripAnswersRef = useRef<TripAnswersHandle>(null)
@@ -82,8 +85,12 @@ export function TravelAssistantChatPanel({
   }, [])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' })
-  }, [messages.length, busy])
+    const panel = messageScrollRef.current
+    const message = turnStartRef.current
+    if (!panel || !message) return
+    const top = panel.scrollTop + message.getBoundingClientRect().top - panel.getBoundingClientRect().top - 14
+    panel.scrollTo?.({ top: Math.max(0, top), behavior: 'smooth' })
+  }, [turnStartId, latestMessageId])
 
   useEffect(() => {
     return () => {
@@ -233,7 +240,7 @@ export function TravelAssistantChatPanel({
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3.5 [scrollbar-gutter:stable]">
+      <div ref={messageScrollRef} className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3.5 [scrollbar-gutter:stable]">
         {messages.length === 0 ? (
           <div className="space-y-3.5">
             {showTripAnswers ? (
@@ -285,6 +292,7 @@ export function TravelAssistantChatPanel({
               return (
                 <div
                   key={item.id}
+                  ref={item.id === turnStartId ? turnStartRef : undefined}
                   className={item.role === 'user' ? 'flex justify-end' : 'space-y-1.5'}
                 >
                   {item.role === 'user' ? (
@@ -328,7 +336,7 @@ export function TravelAssistantChatPanel({
                       {item.id === lastAssistantId && hasItinerary && !item.error &&
                         !item.suggestedActions?.some(action => action.label === 'Áp dụng phương án') && (
                           <ItineraryRefinements
-                            city={city}
+                            city={city?.trim() || knownCity}
                             disabled={busy || Boolean(actionDisabledReason)}
                             onSuggest={message => { void submit(message, false) }}
                             onOther={question => chooseOther(question, true)}
@@ -365,7 +373,6 @@ export function TravelAssistantChatPanel({
                 Đang tìm địa điểm phù hợp trong danh mục...
               </div>
             )}
-            <div ref={bottomRef} />
           </div>
         )}
       </div>

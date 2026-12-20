@@ -19,7 +19,7 @@ import { queryKeys } from '@/services/query-keys'
 import { useMyItineraries, usePublicPlace } from '@/hooks/data'
 import { useSession } from '@/stores/session'
 import { useTripDraftStore } from '@/stores/trip-draft'
-import { useTripDiscoveryStore } from '@/stores/trip-discovery'
+import { DISCOVERY_PAGE_SIZE, useTripDiscoveryStore } from '@/stores/trip-discovery'
 import type {
   ChatActionValues,
   Destination,
@@ -178,7 +178,8 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
   }, [syncDiscoveryScope, discoveryScope])
   const discoveryVisible = discovery.scopeKey === discoveryScope && discovery.visible
   const activeDiscovery = discovery.scopeKey === discoveryScope ? discovery.turns.find(turn => turn.id === discovery.activeId) : undefined
-  const discoveryItems = useMemo(() => activeDiscovery?.pois.map(recommendationToPoi) ?? [], [activeDiscovery])
+  const discoveryVisibleCount = (activeDiscovery && discovery.visibleCounts[activeDiscovery.id]) ?? DISCOVERY_PAGE_SIZE
+  const discoveryItems = useMemo(() => activeDiscovery?.pois.slice(0, discoveryVisibleCount).map(recommendationToPoi) ?? [], [activeDiscovery, discoveryVisibleCount])
 
   const initialNotice = (location.state as { notice?: string } | null)?.notice
   const [toast, setToast] = useState<{
@@ -631,7 +632,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
         appendMessage({ id: uid('msg'), role: 'assistant', createdAt: Date.now(),
           text: response.message,
           degraded: response.degraded,
-          resultTurnId: resultTurn.id, resultLabel: resultTurn.query, resultCount: places.length,
+          resultTurnId: resultTurn.id, resultLabel: resultTurn.query, resultCount: Math.min(DISCOVERY_PAGE_SIZE, places.length),
         })
         return
       }
@@ -855,7 +856,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
             <Button variant="ghost" size="icon" aria-label="Kết quả tìm kiếm tiếp theo" onClick={() => { const first = discovery.turns[0]; if (first) discovery.openTurn(first.id) }}><ChevronRight size={18} /></Button>
             <h2 className="text-sm font-semibold text-[#1E3A5F]">Lịch trình của bạn</h2>
           </header>}
-          {discoveryVisible ? <TripDiscoveryResults onClose={discovery.showItinerary} turns={discovery.turns} activeId={discovery.activeId} selectedId={discovery.selectedId} dayCount={days.length} busy={chatBusy} existingIds={stops.flatMap(stop => stop.placeId ? [stop.placeId] : [])} onOpen={discovery.openTurn} onSelect={discovery.selectPoi} onAdd={(item, day) => sendChatMessage(`/add ${item.name} vào ngày ${day}`, undefined, `/add [place:${item.id}] day:${day}`)} /> : <div className="min-h-0 flex-1 overflow-hidden"><ItineraryTray
+          {discoveryVisible ? <TripDiscoveryResults onClose={discovery.showItinerary} turns={discovery.turns} activeId={discovery.activeId} selectedId={discovery.selectedId} dayCount={days.length} busy={chatBusy} existingIds={stops.flatMap(stop => stop.placeId ? [stop.placeId] : [])} visibleCount={discoveryVisibleCount} onShowMore={discovery.showMore} onOpen={discovery.openTurn} onSelect={discovery.selectPoi} onAdd={(item, day) => sendChatMessage(`/add ${item.name} vào ngày ${day}`, undefined, `/add [place:${item.id}] day:${day}`)} /> : <div className="min-h-0 flex-1 overflow-hidden"><ItineraryTray
             trip={trip}
             stops={stops}
             activities={activities}

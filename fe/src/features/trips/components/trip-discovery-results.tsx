@@ -13,19 +13,20 @@ interface Props {
   dayCount: number
   busy: boolean
   existingIds: string[]
+  visibleCount: number
+  onShowMore: () => void
   onOpen: (id: string) => void
   onSelect: (id: string) => void
   onAdd: (item: ExplorePoiItem, day: number) => Promise<void>
   onClose: () => void
 }
 
-export function TripDiscoveryResults({ turns, activeId, selectedId, dayCount, busy, existingIds, onOpen, onSelect, onAdd, onClose }: Props) {
+export function TripDiscoveryResults({ turns, activeId, selectedId, dayCount, busy, existingIds, visibleCount, onShowMore, onOpen, onSelect, onAdd, onClose }: Props) {
   const [adding, setAdding] = useState<ExplorePoiItem | null>(null)
   const [day, setDay] = useState(1)
-  const [shown, setShown] = useState({ id: activeId, count: 6 })
   const index = turns.findIndex(turn => turn.id === activeId)
   const turn = turns[index]
-  const count = shown.id === activeId ? shown.count : 6
+  const count = visibleCount
   if (!turn) return <p className="p-5 text-sm text-slate-500">Gõ /search hoặc /recommend để khám phá địa điểm.</p>
   const items = turn.pois.map(recommendationToPoi)
   return <section aria-label="Kết quả khám phá trong lịch trình" className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -41,12 +42,12 @@ export function TripDiscoveryResults({ turns, activeId, selectedId, dayCount, bu
       <div className="grid gap-4 @min-[640px]:grid-cols-2">
         {items.slice(0, count).map((item, itemIndex) => <div key={item.id} className="flex min-w-0 flex-col gap-2">
           <div className="min-w-0 flex-1"><ExplorePoiCard index={itemIndex} item={item} layout="grid" active={selectedId === item.id} onSelect={poi => onSelect(poi.id)} eagerImage={itemIndex < 2} /></div>
-          <Button className="w-full shrink-0" variant="secondary" disabled={busy || dayCount === 0 || item.type === 'hotel' || existingIds.includes(item.id)} onClick={() => { setDay(1); setAdding(item) }}>
-            <Plus size={15} /> {existingIds.includes(item.id) ? 'Đã có trong lịch' : item.type === 'hotel' ? 'Khách sạn không thêm vào lịch tham quan' : dayCount === 0 ? 'Tạo lịch trình trước khi thêm' : 'Thêm vào lịch'}
+          <Button className="w-full shrink-0" variant="secondary" disabled={busy || dayCount === 0 || existingIds.includes(item.id)} onClick={() => { setDay(1); setAdding(item) }}>
+            <Plus size={15} /> {existingIds.includes(item.id) ? 'Đã có trong lịch' : dayCount === 0 ? 'Tạo lịch trình trước khi thêm' : 'Thêm vào lịch'}
           </Button>
         </div>)}
       </div>
-      {items.length > count && <Button variant="secondary" className="mt-4 w-full" onClick={() => setShown({ id: activeId, count: count + 6 })}>Xem thêm địa điểm</Button>}
+      {items.length > count && <Button variant="secondary" className="mt-4 w-full" onClick={onShowMore}>Xem thêm địa điểm</Button>}
     </>}
     </div>
     <Dialog open={Boolean(adding)} onOpenChange={open => { if (!open) setAdding(null) }}>

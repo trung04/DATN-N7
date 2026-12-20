@@ -8,6 +8,25 @@ from tests import test_itinerary_edit_acceptance as edits
 
 
 class DiscoveryChatTests(unittest.TestCase):
+    def test_discovery_prose_sees_only_top_ten_but_result_keeps_all_places(self):
+        import json
+        from app.workflows.discovery_chat import DiscoveryChat
+        from app.modules.trip_planner.schemas import ChatRequest
+        from app.agents.response_agent import GroundedResponse
+        from app.memory.conversation_store import ConversationStore
+        for mode in ('search','recommendation'):
+            key='results' if mode=='search' else 'recommendations'
+            items=[{'place_id':str(i),'name':f'Place {i}','place_type':'Attraction','city':'Đà Nẵng','score':.5,'reasons':[]} for i in range(23)]
+            conv=ConversationStore(self.app.state.recommendation.store).get(None,'u')
+            with patch('app.llm.client.GeminiClient.propose_tool',return_value={'name':'search_places' if mode=='search' else 'recommend_places','args':{'query':'biển','city':'Đà Nẵng'}}),patch('app.llm.client.GeminiClient.generate',return_value=GroundedResponse(answer='Mình gợi ý các địa điểm phù hợp bên cạnh.')) as prose,patch('app.workflows.discovery_chat.ToolRegistry') as registry,patch.object(self.app.state.recommendation.store,'save_recommendation'):
+                registry.return_value.execute.return_value={key:items,'total':23}
+                output=DiscoveryChat(self.app.state.recommendation)._run(ChatRequest(user_id='u',message='Tìm biển',chat_mode=mode,use_llm=True),conv)
+                evidence=json.loads(prose.call_args.args[1])['evidence']
+                self.assertEqual([p['name'] for p in evidence['places']],[f'Place {i}' for i in range(10)])
+                self.assertEqual(evidence['total'],10)
+                self.assertEqual(len(output['result'][key]),23)
+                self.assertEqual(len(output['discovery']['pois']),23)
+
     def test_search_and_recommendation_request_200_without_truncating_results(self):
         from app.workflows.discovery_chat import DiscoveryChat
         from app.modules.trip_planner.schemas import ChatRequest

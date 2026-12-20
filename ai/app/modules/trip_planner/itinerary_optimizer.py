@@ -99,7 +99,7 @@ class PlanningEngine:
     def plan_day(self, day_number, req, candidates, matrix, anchor, used, target=None):
         target=req.stop_limit(day_number) if target is None else target
         route=[];current=self.schedule(route,day_number,req,candidates,matrix,anchor)
-        ordered=sorted(range(len(candidates)),key=lambda i:(-int(candidates[i]['required']),-int(candidates[i].get('time_priority',False)),-candidates[i]['score'],candidates[i]['place']['place_id']))
+        ordered=sorted(range(len(candidates)),key=lambda i:(-int(candidates[i]['place']['place_id'] in req.day_start_place_ids.values()),-int(candidates[i]['required']),-int(candidates[i].get('time_priority',False)),-candidates[i]['score'],candidates[i]['place']['place_id']))
         for i in ordered:
             if i in used or len(route)>=target:continue
             options=[]
@@ -124,7 +124,7 @@ class PlanningEngine:
         mark_sunset_candidates(req,candidates,matrix)
         routes=[[] for _ in range(req.days)]
         schedules=[self.schedule([],day+1,req,candidates,matrix,anchor) for day in range(req.days)]
-        ordered=sorted(range(len(candidates)),key=lambda i:(-int(candidates[i]['required']),-int(candidates[i].get('time_priority',False)),-candidates[i]['score'],candidates[i]['place']['place_id']))
+        ordered=sorted(range(len(candidates)),key=lambda i:(-int(candidates[i]['place']['place_id'] in req.day_start_place_ids.values()),-int(candidates[i]['required']),-int(candidates[i].get('time_priority',False)),-candidates[i]['score'],candidates[i]['place']['place_id']))
         mixed={'Attraction','Restaurant'} <= {c['place']['place_type'] for c in candidates}
         from .travel_pace import stop_range
         pace=stop_range(req)
@@ -213,6 +213,7 @@ class PlanningEngine:
         if len(required)>limit:
             raise ValueError("Số địa điểm vượt stops_per_day")
         req = req.model_copy(deep=True)
+        req.day_start_place_ids={day:pid for day,pid in req.day_start_place_ids.items() if pid not in edit.remove_place_ids}
         if edit.duration_focus is not None:
             req.duration_focus=edit.duration_focus
             req.visit_duration_mode='adaptive'

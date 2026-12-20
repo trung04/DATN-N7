@@ -183,6 +183,30 @@ describe('Unified trip draft editor & chatbot flow', () => {
     expect(useTripDraftStore.getState().stops).toEqual(before)
   })
 
+  it('shows ten cards and map places together, expanding both without another API call', async () => {
+    const user = userEvent.setup()
+    const pois = Array.from({length: 23}, (_, i) => ({id: `poi-${i}`, type: 'destination' as const, name: `Địa điểm ${String(i + 1).padStart(2, '0')}`, city: 'Đà Nẵng', description: 'Điểm tham quan', price: null, lat: 16.06, lng: 108.22}))
+    exploreChatMock.mockResolvedValue({conversationId: 'many-results', intent: 'recommendation', status: 'answered', message: 'Gợi ý 10 địa điểm đầu tiên.', messageSource: 'gemini', degraded: false, result: {type: 'recommendation', pois}})
+    renderWithDataRouter('/trips/trip-saved-1')
+    await user.click(await screen.findByRole('button', {name: 'Mở Trợ lý AI chỉnh sửa lịch trình'}))
+    await user.type(screen.getByRole('textbox', {name: 'Nhập câu hỏi cho trợ lý AI'}), '/search địa điểm tham quan{Enter}')
+    expect(await screen.findByRole('link', {name: 'Xem chi tiết Địa điểm 10'})).toBeInTheDocument()
+    expect(screen.queryByRole('link', {name: 'Xem chi tiết Địa điểm 11'})).not.toBeInTheDocument()
+    expect(screen.getByTestId('discovery-map')).toHaveTextContent('Địa điểm 10')
+    expect(screen.getByTestId('discovery-map')).not.toHaveTextContent('Địa điểm 11')
+    await user.click(screen.getByRole('button', {name: 'Xem thêm địa điểm'}))
+    expect(await screen.findByRole('link', {name: 'Xem chi tiết Địa điểm 20'})).toBeInTheDocument()
+    expect(screen.queryByRole('link', {name: 'Xem chi tiết Địa điểm 21'})).not.toBeInTheDocument()
+    expect(screen.getByTestId('discovery-map')).toHaveTextContent('Địa điểm 20')
+    expect(screen.getByTestId('discovery-map')).not.toHaveTextContent('Địa điểm 21')
+    await user.click(screen.getByRole('button', {name: 'Xem thêm địa điểm'}))
+    expect(await screen.findByRole('link', {name: 'Xem chi tiết Địa điểm 23'})).toBeInTheDocument()
+    expect(screen.getByTestId('discovery-map')).toHaveTextContent('Địa điểm 23')
+    expect(screen.queryByRole('button', {name: 'Xem thêm địa điểm'})).not.toBeInTheDocument()
+    expect(exploreChatMock).toHaveBeenCalledTimes(1)
+    expect(chatMock).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['/search', 'search', 'Bãi biển đẹp ở Đà Nẵng'],
     ['/recommend', 'recommendation', 'Nơi yên tĩnh ở Đà Nẵng'],

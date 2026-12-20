@@ -49,6 +49,12 @@ def stamp(day, minute):
     return (datetime.combine(day,datetime.min.time(),tzinfo=timezone(timedelta(hours=7)))+timedelta(minutes=minute)).isoformat()
 
 def schedule_route( route, day_number, req, candidates, matrix, anchor):
+    first_id=req.day_start_place_ids.get(day_number)
+    if first_id:
+        ids=[candidates[i]['place']['place_id'] for i in route]
+        if first_id in ids and ids[0]!=first_id:return None
+        if any(pid in req.day_start_place_ids.values() and pid!=first_id for pid in ids):return None
+    elif any(candidates[i]['place']['place_id'] in req.day_start_place_ids.values() for i in route):return None
     day = req.start_date+timedelta(days=day_number-1)
     window = req.day_windows.get(day_number,req.daily_window)
     begin,end = minutes(window.start),minutes(window.end)

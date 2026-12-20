@@ -205,7 +205,7 @@ export class TravelAiService {
             {
               ...item,
               placeId: idMap[item.placeId],
-              type: item.type === 'Hotel' ? ('Attraction' as const) : item.type,
+              type: item.type,
             },
           ]
         : [],
@@ -306,7 +306,7 @@ export class TravelAiService {
             {
               ...item,
               placeId: idMap[item.placeId],
-              type: item.type === 'Hotel' ? ('Attraction' as const) : item.type,
+              type: item.type,
             },
           ]
         : [],
@@ -720,9 +720,7 @@ export class TravelAiService {
     candidates: Recommendation[],
     options?: { allowEmpty?: boolean },
   ): Promise<TravelRecommendationResponse[]> {
-    const placeIds = candidates
-      .filter((candidate) => candidate.type !== 'Hotel')
-      .map((candidate) => candidate.placeId);
+    const placeIds = candidates.map((candidate) => candidate.placeId);
     const activePlaces = await this.loadActivePlacesByIds(placeIds);
     const results = await Promise.all(
       candidates.map((candidate) =>
@@ -748,7 +746,7 @@ export class TravelAiService {
       score: candidate.score,
       reason: candidate.reasons.join(' · '),
     };
-    if (candidate.type === 'Hotel') {
+    if (candidate.type === 'Hotel' && !activePlaces?.has(candidate.placeId)) {
       if (typeof this.hotels.findPublicPage !== 'function') return null;
       const { items } = await this.hotels.findPublicPage({
         placeId: candidate.placeId,
@@ -800,7 +798,7 @@ export class TravelAiService {
     return {
       ...common,
       id: record.place.id,
-      type: candidate.type === 'Restaurant' ? 'restaurant' : 'destination',
+      type: candidate.type === 'Hotel' ? 'hotel' : candidate.type === 'Restaurant' ? 'restaurant' : 'destination',
       name: record.place.name,
       city: record.place.city ?? candidate.city,
       address: record.place.address ?? null,
