@@ -16,7 +16,7 @@ import { useSession } from '@/stores/session'
 import { useBooking, useBookingsPage } from '@/hooks/data'
 import { api } from '@/services/api/client'
 import type { Booking, PaymentStatus } from '@/types/domain'
-import { BookingCancellationDialog } from './BookingCancellationDialog'
+import { BookingCancellationDialog } from './booking-cancellation-dialog'
 
 function CancellationSnapshot({ booking }: { booking: Booking }) {
   const snapshot = booking.cancellationPolicySnapshot
@@ -64,7 +64,7 @@ function BookingReviewForm({ bookingId }: { bookingId: string }) {
   return <form className="mt-4 grid gap-4" onSubmit={submit}><FormField label="Số sao"><select required value={stars || ''} onChange={event => setStars(Number(event.target.value))}><option value="">Chọn số sao</option>{[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{value} sao</option>)}</select></FormField><FormField label="Nhận xét" hint="Nhập ít nhất 10 ký tự"><textarea required minLength={10} maxLength={5000} value={content} onChange={event => setContent(event.target.value)} placeholder="Chia sẻ trải nghiệm lưu trú..." /></FormField><Feedback message={message} kind={message.startsWith('Đã') ? 'success' : 'error'} /><Button disabled={busy || stars < 1}>{busy ? 'Đang gửi...' : 'Gửi đánh giá'}</Button></form>
 }
 
-export { BookingCheckoutPage as BookingNewPage } from './BookingCheckoutPage'
+export { BookingCheckoutPage as BookingNewPage } from './booking-checkout-page'
 
 export function BookingsPage() {
   const [params, setParams] = useSearchParams()

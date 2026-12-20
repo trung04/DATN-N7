@@ -14,8 +14,8 @@ import { api } from '@/services/api/client'
 import { FavoriteButton } from '../components/favorite-button'
 import { HotelImage } from '../components/hotel-card'
 import { hotelDisplayName, MAX_SEARCH_CHILDREN } from '../components/hotel-display'
-import { HotelReviews } from '../HotelReviews'
-import { RoomTypePicker } from '../RoomTypePicker'
+import { HotelReviews } from '../hotel-reviews'
+import { HotelRoomTypePicker } from '../hotel-room-type-picker'
 
 const LazyDestinationMap = lazy(() =>
   import('../destination-map').then(module => ({ default: module.DestinationMap })),
@@ -162,7 +162,7 @@ export function HotelDetailPage() {
             + ` · ${requestedRooms} phòng`
           }
         />
-        <RoomTypePicker
+        <HotelRoomTypePicker
           hotel={hotel}
           groups={matchingGroups}
           checkIn={checkIn}

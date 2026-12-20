@@ -22,7 +22,7 @@ type Props = {
   guestPolicies: RoomGuestPolicy[]
 }
 
-export function RoomTypePicker({ hotel, groups, checkIn, checkOut, adults, children, childAges, guestPolicies }: Props) {
+export function HotelRoomTypePicker({ hotel, groups, checkIn, checkOut, adults, children, childAges, guestPolicies }: Props) {
   const navigate = useNavigate()
   const [quantities, setQuantities] = useState<Record<string, number>>({})
   const stayNights = nights(checkIn, checkOut)

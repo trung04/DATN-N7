@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { DomainError } from '@/lib/errors'
 import { api } from '@/services/api/client'
 import type { CancellationPreview } from '@/types/domain'
-import { BookingCancellationDialog } from './BookingCancellationDialog'
+import { BookingCancellationDialog } from './booking-cancellation-dialog'
 
 vi.mock('@/services/api/client', () => ({
   api: { previewBookingCancellation: vi.fn(), cancelBooking: vi.fn() },
