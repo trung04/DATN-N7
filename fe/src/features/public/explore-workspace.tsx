@@ -47,6 +47,8 @@ export function ExploreWorkspacePage() {
   const latestParams = useRef(catalogParams)
   useLayoutEffect(() => {
     latestParams.current = catalogParams
+  }, [catalogParams])
+  useEffect(() => {
     if (catalogParams !== params) setParams(catalogParams, { replace: true })
   }, [catalogParams, params, setParams])
 

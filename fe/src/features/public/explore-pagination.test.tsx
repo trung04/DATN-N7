@@ -77,7 +77,7 @@ describe('ExplorePage pagination', () => {
       page: 1,
       limit: 12,
       search: undefined,
-      city: undefined,
+      city: 'Hội An',
       categoryCode: undefined,
       sortBy: 'name',
       sortOrder: 'ASC',
