@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Card, Feedback, FormField } from '@/components/common'
 import { Button } from '@/components/ui/button'
-import { isMock, repo } from '@/services'
+import { api } from '@/services/api/client'
 import { passwordResetErrorMessage } from '../auth-shared'
 import { startOtpResendCooldown } from '../otp-cooldown'
 
@@ -26,7 +26,7 @@ export function ForgotPasswordPage() {
           setMessage('')
           const normalizedEmail = email.trim().toLowerCase()
           try {
-            await repo.requestOtp(normalizedEmail)
+            await api.requestOtp(normalizedEmail)
             startOtpResendCooldown(normalizedEmail, 'password-reset')
             navigate('/auth/reset-password?email=' + encodeURIComponent(normalizedEmail))
           } catch (error) {
@@ -48,7 +48,6 @@ export function ForgotPasswordPage() {
         <Feedback message={message} kind="error" />
         <Button disabled={busy}>{busy ? 'Đang gửi...' : 'Gửi mã xác nhận'}</Button>
       </form>
-      {isMock && <p className="mt-4 text-xs text-slate-500">Chế độ demo dùng mã 123456, không gửi email thật.</p>}
       <p className="mt-6 text-center text-sm text-slate-600">
         Nhớ lại mật khẩu?{' '}
         <Link className="font-semibold text-[#10545b] hover:underline" to="/dang-nhap">

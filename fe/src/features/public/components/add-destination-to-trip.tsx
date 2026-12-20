@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { useMyItineraries } from '@/hooks/data'
 import { day, errorMessage } from '@/lib/utils'
-import { repo } from '@/services'
+import { api } from '@/services/api/client'
 import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
 import type { Destination, Stopover } from '@/types/domain'
@@ -58,7 +58,7 @@ export function AddDestinationToTrip({ place }: { place: Destination }) {
       }
       const slot = findNextStopTime(trip.startDate, trip.endDate, stops)
       const order = Math.max(0, ...stops.map(stop => stop.order)) + 1
-      await repo.saveStop(user.id, {
+      await api.saveStop(user.id, {
         id: '',
         tripId: trip.id,
         placeId: place.id,

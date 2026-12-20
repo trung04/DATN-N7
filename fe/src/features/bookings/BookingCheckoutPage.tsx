@@ -7,13 +7,11 @@ import { ArrowRight, BedDouble, CalendarDays, ChevronDown, Hotel, LoaderCircle, 
 import { Button } from '@/components/ui/button'
 import { CancellationPolicyTerms } from '@/components/cancellation-policy-terms'
 import { Card, EmptyState, ErrorState, Feedback, FormField, LoadingState, PageHeader } from '@/components/common'
-import { repo, isMock } from '@/services'
 import { addDay, currency, day, errorMessage, nights, stayDays, todayPlus } from '@/lib/utils'
 import { allocateGuestsToRooms, readChildAges, roomGuestLimits } from '@/lib/room-occupancy'
 import { useSession } from '@/stores/session'
 import { usePublicHotel, usePublicHotelRooms } from '@/hooks/data'
 import { api } from '@/services/api/client'
-import { queryKeys } from '@/services/query-keys'
 import type { BookingInput, RoomType } from '@/types/domain'
 import { normalizeVietnamesePhone } from './booking-phone'
 
@@ -67,14 +65,8 @@ export function BookingCheckoutPage() {
   })
   const hotelQuery = usePublicHotel(form.hotelId || undefined)
   const roomsQuery = usePublicHotelRooms(form.hotelId || undefined)
-  const mockCatalogQuery = useQuery({
-    queryKey: queryKeys.catalog,
-    queryFn: repo.publicData,
-    enabled: isMock && Boolean(form.hotelId),
-  })
-  const isLoading = Boolean(form.hotelId) && (hotelQuery.isPending || roomsQuery.isPending || (isMock && mockCatalogQuery.isPending))
-  const error = hotelQuery.error ?? roomsQuery.error ?? (isMock ? mockCatalogQuery.error : null)
-  const data = mockCatalogQuery.data
+  const isLoading = Boolean(form.hotelId) && (hotelQuery.isPending || roomsQuery.isPending)
+  const error = hotelQuery.error ?? roomsQuery.error
   const bookingPhone = normalizeVietnamesePhone(form.guestPhone)
   const firstBookableDay = todayPlus(0)
   const earliestCheckout = addDay(Number.isFinite(nights(form.checkIn, form.checkIn)) ? form.checkIn : firstBookableDay, 1)
@@ -82,17 +74,17 @@ export function BookingCheckoutPage() {
   const availabilityQuery = useQuery({
     queryKey: ['room-availability', form.hotelId, form.checkIn, form.checkOut],
     queryFn: () => api.searchRoomAvailability({ hotelId: form.hotelId, checkInDate: form.checkIn, checkOutDate: form.checkOut }),
-    enabled: !isMock && Boolean(form.hotelId) && stayIsValid,
+    enabled: Boolean(form.hotelId) && stayIsValid,
   })
   const cancellationPolicyQuery = useQuery({
     queryKey: ['cancellation-policy-schedule', form.hotelId],
     queryFn: () => api.cancellationPolicySchedule(form.hotelId),
-    enabled: !isMock && Boolean(form.hotelId),
+    enabled: Boolean(form.hotelId),
   })
   const guestPoliciesQuery = useQuery({
     queryKey: ['room-guest-policies', form.hotelId],
     queryFn: () => api.roomGuestPolicies(form.hotelId),
-    enabled: !isMock && Boolean(form.hotelId),
+    enabled: Boolean(form.hotelId),
   })
 
   const hotel = hotelQuery.data
@@ -102,9 +94,8 @@ export function BookingCheckoutPage() {
   const hotelRooms = roomsQuery.data ?? []
   const guestPolicies = guestPoliciesQuery.data ?? []
   const roomsById = new Map(hotelRooms.map(room => [room.id, room]))
-  const availableQuantity = (room: RoomType) => isMock
-    ? dates.length && Math.min(...dates.map(date => data?.availability.find(item => item.roomId === room.id && item.date === date)?.available ?? 0))
-    : Number(room.operationalStatus === 'AVAILABLE' && apiAvailableIds.has(room.id))
+  const availableQuantity = (room: RoomType) =>
+    Number(room.operationalStatus === 'AVAILABLE' && apiAvailableIds.has(room.id))
   const legacyRoom = roomsById.get(form.roomId)
   const legacyLimits = legacyRoom && roomGuestLimits(legacyRoom, guestPolicies)
   const legacyChoices = legacyRoom && legacyLimits ? hotelRooms
@@ -120,14 +111,14 @@ export function BookingCheckoutPage() {
     : (legacyAvailable.length >= form.rooms ? legacyAvailable : legacyChoices).slice(0, form.rooms)
   const requestedCounts = new Map<RoomType, number>()
   for (const room of requestedRooms) requestedCounts.set(room, (requestedCounts.get(room) ?? 0) + 1)
-  const checkingRooms = !isMock && stayIsValid && availabilityQuery.isPending
-  const checkingGuestPolicies = !isMock && guestPoliciesQuery.isPending
-  const roomsAvailable = stayIsValid && !checkingRooms && (isMock || !availabilityQuery.isError)
+  const checkingRooms = stayIsValid && availabilityQuery.isPending
+  const checkingGuestPolicies = guestPoliciesQuery.isPending
+  const roomsAvailable = stayIsValid && !checkingRooms && !availabilityQuery.isError
     && form.rooms > 0 && form.rooms <= 10 && requestedRooms.length === form.rooms
     && [...requestedCounts].every(([room, quantity]) => availableQuantity(room) >= quantity)
   const ageThresholds = requestedRooms.map(room => roomGuestLimits(room, guestPolicies).adultAgeFrom)
   const adultAge = ageThresholds[0] ?? 12
-  const allocation = roomsAvailable && !checkingGuestPolicies && (isMock || !guestPoliciesQuery.isError)
+  const allocation = roomsAvailable && !checkingGuestPolicies && !guestPoliciesQuery.isError
     ? allocateGuestsToRooms(requestedRooms, form.adults, childAges, guestPolicies) : null
   const bookedAdults = allocation?.reduce((sum, room) => sum + room.adultCount, 0) ?? form.adults
   const bookedChildAges = allocation?.flatMap(room => room.childAges).sort((a, b) => a - b) ?? childAges
@@ -137,8 +128,8 @@ export function BookingCheckoutPage() {
   requestedRooms.forEach(room => {
     const group = priceGroups.get(room.name) ?? { quantity: 0, rates: new Set<number>(), amount: 0 }
     group.quantity++
-    if (roomsAvailable) dates.forEach((date, i) => {
-      const price = data?.inventory.find(item => item.roomId === room.id && item.date === date)?.price ?? room.basePrice
+    if (roomsAvailable) dates.forEach((_date, i) => {
+      const price = room.basePrice
       group.rates.add(price)
       group.amount += price
       byNight[i] = (byNight[i] ?? 0) + price
@@ -147,8 +138,8 @@ export function BookingCheckoutPage() {
   })
   const total = byNight.reduce((sum, price) => sum + price, 0)
   const cancellationPolicy = cancellationPolicyQuery.data
-  const policyReady = isMock || Boolean(cancellationPolicy?.complete)
-  const policyAccepted = isMock || Boolean(cancellationPolicy?.version && acceptedPolicyVersion === cancellationPolicy.version)
+  const policyReady = Boolean(cancellationPolicy?.complete)
+  const policyAccepted = Boolean(cancellationPolicy?.version && acceptedPolicyVersion === cancellationPolicy.version)
   const cancellationRule = cancellationPolicy?.rules[0]
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
     setForm(current => ({ ...current, [key]: value }))
@@ -158,9 +149,9 @@ export function BookingCheckoutPage() {
   const next = () => {
     setMessage('')
     if (step === 1) {
-      if (!isMock && availabilityQuery.isPending) { setMessage('Đang kiểm tra phòng trống.'); return }
-      if (!isMock && availabilityQuery.isError) { setMessage(errorMessage(availabilityQuery.error)); return }
-      if (!isMock && (cancellationPolicyQuery.isPending || cancellationPolicyQuery.isError || !cancellationPolicy?.complete)) {
+      if (availabilityQuery.isPending) { setMessage('Đang kiểm tra phòng trống.'); return }
+      if (availabilityQuery.isError) { setMessage(errorMessage(availabilityQuery.error)); return }
+      if (cancellationPolicyQuery.isPending || cancellationPolicyQuery.isError || !cancellationPolicy?.complete) {
         setMessage(cancellationPolicy?.complete === false
           ? 'Khách sạn chưa thiết lập chính sách hủy nên hiện chưa thể nhận đặt phòng.'
           : 'Chưa tải được chính sách hủy của khách sạn.')
@@ -193,11 +184,11 @@ export function BookingCheckoutPage() {
     setBusy(true)
     setMessage('')
     try {
-      const booking = await repo.createBooking(user?.id ?? '', {
+      const booking = await api.createBooking(user?.id ?? '', {
         ...bookingInput,
         idempotencyKey: currentAttempt.key,
       })
-      navigate('/bookings/' + booking.id + '/payment' + (isMock ? '' : '?auto=1'))
+      navigate('/bookings/' + booking.id + '/payment?auto=1')
     } catch (err) {
       setMessage(errorMessage(err))
     } finally {
@@ -260,7 +251,7 @@ export function BookingCheckoutPage() {
                 </div>
                 <p className="mt-3 text-xs leading-relaxed text-slate-600">{ageThresholds.every(age => age === adultAge) ? `Từ ${adultAge} tuổi được tính là người lớn.` : 'Độ tuổi tính là người lớn tùy theo loại phòng.'}{bookedAdults > form.adults && ` Đơn này tính ${bookedAdults} người lớn và ${bookedChildAges.length} trẻ em.`}</p>
               </>}
-              {roomsAvailable && !checkingGuestPolicies && (isMock || !guestPoliciesQuery.isError) && !available && <div className="mt-3">
+              {roomsAvailable && !checkingGuestPolicies && !guestPoliciesQuery.isError && !available && <div className="mt-3">
                 <Feedback kind="error" message="Các phòng đã chọn chưa phù hợp với số khách hoặc độ tuổi. Hãy điều chỉnh số khách hoặc đổi phòng." />
               </div>}
             </section>
@@ -273,9 +264,9 @@ export function BookingCheckoutPage() {
               {priceGroups.size > 0 && <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 px-3.5 sm:px-4">
                 {[...priceGroups].map(([name, group]) => <li key={name} className="flex items-center justify-between gap-3 py-3 text-sm"><span className="min-w-0 font-medium text-slate-800">{name}</span><span className="shrink-0 text-slate-600">{group.quantity} phòng</span></li>)}
               </ul>}
-              {stayIsValid && !checkingRooms && (isMock || !availabilityQuery.isError) && !roomsAvailable && <Feedback kind="error" message="Các phòng đã chọn không còn đủ cho kỳ lưu trú này. Hãy chọn kỳ khác hoặc đổi phòng." />}
-              {!isMock && availabilityQuery.isError && <Feedback kind="error" message={errorMessage(availabilityQuery.error)} />}
-              {!isMock && guestPoliciesQuery.isError && <Feedback kind="error" message={errorMessage(guestPoliciesQuery.error)} />}
+              {stayIsValid && !checkingRooms && !availabilityQuery.isError && !roomsAvailable && <Feedback kind="error" message="Các phòng đã chọn không còn đủ cho kỳ lưu trú này. Hãy chọn kỳ khác hoặc đổi phòng." />}
+              {availabilityQuery.isError && <Feedback kind="error" message={errorMessage(availabilityQuery.error)} />}
+              {guestPoliciesQuery.isError && <Feedback kind="error" message={errorMessage(guestPoliciesQuery.error)} />}
             </section>
           </div>
         </div>}
@@ -323,12 +314,12 @@ export function BookingCheckoutPage() {
             </section>
             <section aria-labelledby="confirmation-policy" className="space-y-2 rounded-xl border border-[#DBE8F3] bg-[#F2F7FB] p-4">
               <h3 id="confirmation-policy" className="flex items-center gap-2.5 font-semibold text-slate-900"><ShieldCheck size={18} className="text-[#1E3A5F]" aria-hidden="true" />Chính sách hủy</h3>
-              {isMock || cancellationPolicy?.complete
+              {cancellationPolicy?.complete
                 ? <div id="confirmation-policy-summary" className="text-sm leading-relaxed text-slate-700">
-                  {isMock ? hotel.cancellationPolicy : cancellationRule && <CancellationPolicyTerms {...cancellationRule} />}
+                  {cancellationRule && <CancellationPolicyTerms {...cancellationRule} />}
                 </div>
                 : <Feedback kind="error" message={cancellationPolicy?.issue ?? 'Chính sách hủy chưa hoàn chỉnh; khách sạn chưa thể nhận đơn đặt phòng.'} />}
-              {!isMock && cancellationPolicy?.complete && <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-lg border border-[#DBE8F3] bg-white px-3 py-2.5 text-sm leading-5 text-slate-800 hover:border-slate-400">
+              {cancellationPolicy?.complete && <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-lg border border-[#DBE8F3] bg-white px-3 py-2.5 text-sm leading-5 text-slate-800 hover:border-slate-400">
                 <input type="checkbox" className="mt-0.5! size-4! min-h-0! shrink-0 p-0! accent-[#1E3A5F] focus-visible:outline-2! focus-visible:outline-offset-2 focus-visible:outline-[#1E3A5F]" aria-describedby="confirmation-policy-summary" checked={policyAccepted} onChange={event => setAcceptedPolicyVersion(event.target.checked ? cancellationPolicy.version : '')} />
                 <span>Tôi đã đọc và đồng ý với chính sách hủy của khách sạn.</span>
               </label>}

@@ -5,7 +5,6 @@ import { Heart } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useFavorites } from '@/hooks/data'
 import { errorMessage } from '@/lib/utils'
-import { isMock, repo } from '@/services'
 import { api } from '@/services/api/client'
 import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
@@ -32,10 +31,9 @@ export function FavoriteButton({ id, targetType }: { id: string; targetType: 'PL
             return
           }
           try {
-            if (isMock) await repo.toggleFavorite(user.id, id)
-            else await api.toggleMyFavorite(targetType, id)
+            await api.toggleMyFavorite(targetType, id)
             if (targetType === 'PLACE') {
-              void repo.recordRecommendationInteraction(id, 'favorite').catch(() => undefined)
+              void api.recordRecommendationInteraction(id, 'favorite').catch(() => undefined)
             }
             await queryClient.invalidateQueries({ queryKey: queryKeys.favorites(user.id) })
             setMessage(saved ? 'Đã bỏ yêu thích' : 'Đã lưu yêu thích')

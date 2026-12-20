@@ -6,7 +6,7 @@ import { Card, EmptyState, Feedback, FormField, LoadingState, PageHeader } from 
 import { Button } from '@/components/ui/button'
 import { useMyItineraries, usePublicPlace, usePublicPlaceOptions } from '@/hooks/data'
 import { errorMessage, todayPlus } from '@/lib/utils'
-import { repo } from '@/services'
+import { api } from '@/services/api/client'
 import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
 import { useTripDraftStore } from '@/stores/trip-draft'
@@ -116,7 +116,7 @@ export function TripFormPage() {
                 return
               }
 
-              const saved = await repo.saveTrip(user?.id ?? '', form)
+              const saved = await api.saveTrip(user?.id ?? '', form)
               await queryClient.invalidateQueries({ queryKey: queryKeys.myItineraries(user?.id) })
               navigate(`/trips/${saved.id}`)
             } catch (saveError) {

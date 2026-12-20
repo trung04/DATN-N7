@@ -6,7 +6,6 @@ import { PaginatedList } from '@/components/paginated-list'
 import { Card, EmptyState } from '@/components/common'
 import { PublicRoomGallery } from '@/components/room-images'
 import { currency, nights } from '@/lib/utils'
-import { seededRoomPhoto } from '@/lib/hotel-media'
 import type { Hotel, RoomGuestPolicy } from '@/types/domain'
 import { allocateGuestsToRooms, type MatchingRoomGroup } from '@/lib/room-occupancy'
 
@@ -21,10 +20,9 @@ type Props = {
   children: number
   childAges: number[]
   guestPolicies: RoomGuestPolicy[]
-  isMock: boolean
 }
 
-export function RoomTypePicker({ hotel, groups, checkIn, checkOut, adults, children, childAges, guestPolicies, isMock }: Props) {
+export function RoomTypePicker({ hotel, groups, checkIn, checkOut, adults, children, childAges, guestPolicies }: Props) {
   const navigate = useNavigate()
   const [quantities, setQuantities] = useState<Record<string, number>>({})
   const stayNights = nights(checkIn, checkOut)
@@ -76,7 +74,7 @@ export function RoomTypePicker({ hotel, groups, checkIn, checkOut, adults, child
       const room = group.room
       const { maxAdults, maxChildren, adultAgeFrom } = group.limits
       return <Card key={group.key} className="grid gap-4 p-4 sm:grid-cols-[220px_1fr_auto]">
-        <PublicRoomGallery roomId={room.id} name={room.name} fallback={room.image ?? (isMock ? seededRoomPhoto(hotel.id, room.name) : undefined)} enabled={!isMock} />
+        <PublicRoomGallery roomId={room.id} name={room.name} fallback={room.image} />
         <div className="min-w-0 py-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h3 className="text-lg font-semibold">{room.name}</h3>

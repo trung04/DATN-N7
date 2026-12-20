@@ -6,7 +6,7 @@ import type { z } from 'zod'
 import { Card, Feedback, FormField, PasswordInput } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/lib/utils'
-import { isMock, repo } from '@/services'
+import { api } from '@/services/api/client'
 import { passwordResetErrorMessage, resetSchema } from '../auth-shared'
 import { OtpResendButton } from '../components/otp-resend-button'
 import { clearOtpResendCooldown, startOtpResendCooldown, useOtpResendCooldown } from '../otp-cooldown'
@@ -34,16 +34,11 @@ export function ResetPasswordPage() {
       <p className="mt-2 text-sm leading-6 text-slate-500">
         Tài khoản: <strong className="font-medium text-slate-700">{email || 'chưa chọn'}</strong>
       </p>
-      {isMock && (
-        <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-          Mã demo: <strong>123456</strong>
-        </p>
-      )}
       <form
         className="mt-6 grid gap-4"
         onSubmit={handleSubmit(async values => {
           try {
-            await repo.resetPassword(email, values.password, values.otp)
+            await api.resetPassword(email, values.password, values.otp)
             clearOtpResendCooldown(email, 'password-reset')
             navigate('/dang-nhap?reset=1')
           } catch (error) {
@@ -72,9 +67,9 @@ export function ResetPasswordPage() {
         onClick={async () => {
           setResending(true)
           try {
-            await repo.requestOtp(email)
+            await api.requestOtp(email)
             startOtpResendCooldown(email, 'password-reset')
-            setResendMessage(isMock ? 'Đã tạo lại mã xác thực demo.' : 'Mã đặt lại mật khẩu đã được gửi.')
+            setResendMessage('Mã đặt lại mật khẩu đã được gửi.')
             setMessage('')
           } catch (error) {
             setResendMessage('')

@@ -9,10 +9,77 @@ import { fetchAllPages, type DataPage } from '@/lib/pagination'
 import { aiRequestTimeoutMs, apiAssetUrl, apiBaseURL as baseURL, request } from './http'
 export { apiAssetUrl }
 import type { HotelLocationResult } from '@/lib/hotel-location-search'
-import type { RoomImage, AdminHotelReviewCommand, AdminHotelReviewHistory, AdminPlace, AdminUser, AdminUserPage, AdminUserQuery, AmenityOption, Booking, BookingInput, BookingListQuery, CancellationPolicy, CancellationPolicyInput, CancellationPolicySchedule, CancellationPolicySnapshot, CreateAdminUserInput, Destination, Hotel, HotelOwnerPage, HotelOwnerProfile, HotelRoomSummary, Itinerary, ItineraryRoutingSummary, ManagedBooking, ManagedRoom, ManagedRoomInput, ManagedRoomPage, Notification, PartnerHotel, PartnerHotelDocumentInput, PartnerHotelInput, PartnerHotelPage, PartnerHotelQuery, Payment, PlaceAdminListItem, PlaceAdminRequest, PlaceCatalogOptions, PlannerResult, Refund, ReportQuery, ReportSummary, ReportTimeseries, Review, ReviewManagementQuery, ReviewModerationAction, ReviewModerationHistory, ReviewSummary, Role, RoomType, RoomGuestPolicy, RoomGuestPolicyInput, RoutePreviewRequest, SaveItineraryPlanInput, SettlementBatch, SettlementStatus, Stopover, TouristBookingQuery, TravelActivity, TravelChatResponse, TravelPreference, TravelRecommendation, UpdateAdminUserInput, User, UserProfileInput } from '@/types/domain'
+import type {
+  AdminHotelReviewCommand,
+  AdminHotelReviewHistory,
+  AdminPlace,
+  AdminUser,
+  AdminUserPage,
+  AdminUserQuery,
+  AmenityOption,
+  Booking,
+  BookingInput,
+  BookingListQuery,
+  CancellationPolicy,
+  CancellationPolicyInput,
+  CancellationPolicySchedule,
+  CancellationPolicySnapshot,
+  CreateAdminUserInput,
+  CreateManagedRoomBatchInput,
+  Destination,
+  Hotel,
+  HotelOwnerPage,
+  HotelOwnerProfile,
+  HotelRoomSummary,
+  Itinerary,
+  ItineraryRoutingSummary,
+  ManagedBooking,
+  ManagedRoom,
+  ManagedRoomInput,
+  ManagedRoomPage,
+  Notification,
+  PartnerHotel,
+  PartnerHotelDocumentInput,
+  PartnerHotelInput,
+  PartnerHotelPage,
+  PartnerHotelQuery,
+  Payment,
+  PlaceAdminListItem,
+  PlaceAdminRequest,
+  PlaceCatalogOptions,
+  PlannerInput,
+  PlannerResult,
+  Refund,
+  ReportQuery,
+  ReportSummary,
+  ReportTimeseries,
+  Review,
+  ReviewManagementQuery,
+  ReviewModerationAction,
+  ReviewModerationHistory,
+  ReviewSummary,
+  Role,
+  RoomGuestPolicy,
+  RoomGuestPolicyInput,
+  RoomImage,
+  RoomType,
+  RoutePreviewRequest,
+  SaveItineraryPlanInput,
+  SettlementBatch,
+  SettlementStatus,
+  Stopover,
+  TouristBookingQuery,
+  TravelActivity,
+  TravelChatInput,
+  TravelChatResponse,
+  TravelPreference,
+  TravelPreferenceInput,
+  TravelRecommendation,
+  UpdateAdminUserInput,
+  User,
+  UserProfileInput,
+} from '@/types/domain'
 import type { SettlementBulkInput, SettlementCreationResult, SettlementPreviewDetailsInput, SettlementPreviewInput, SettlementPreviewItem, SettlementPreviewRow } from '@/types/domain'
-import type { MockRepository } from '../mock/logic'
-import type { CreateManagedRoomBatchInput } from '@/types/domain'
 
 interface Page<T> { data: T[]; meta: { page: number; limit: number; total: number } }
 interface BackendHotel {
@@ -575,17 +642,77 @@ async function loadMyItineraries(userId: string) {
   return { trips, stops, activities }
 }
 
-export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotelsApi & PartnerRoomsApi & HotelOwnersApi & PlaceManagementApi & CancellationPoliciesApi & BookingsManagementApi & SettlementsApi & ReviewsApi & ReportsApi & {
+type CoreApi = {
+  publicData: () => Promise<{
+    destinations: Destination[]
+    hotels: Hotel[]
+    rooms: RoomType[]
+    inventory: Array<{ roomId: string; date: string; offered: number; price: number; revision: number }>
+    availability: Array<{ roomId: string; date: string; offered: number; price: number; revision: number; sold: number; held: number; available: number }>
+    restaurants: unknown[]
+    reviews: Review[]
+    categories: unknown[]
+    services: unknown[]
+  }>
+  currentUser: () => Promise<User | null>
+  login: (username: string, password: string) => Promise<User | TwoFactorRequired>
+  logout: () => Promise<void>
+  register: (name: string, username: string, email: string, password: string) => Promise<unknown>
   registerHotelOwner: (name: string, username: string, email: string, password: string) => Promise<unknown>
+  verifyOtp: (email: string, otp: string) => Promise<User>
+  requestOtp: (email: string) => Promise<unknown>
+  resendOtp: (email: string) => Promise<unknown>
+  resetPassword: (email: string, password: string, otp: string) => Promise<unknown>
+  verifyTwoFactor: (code: string) => Promise<TwoFactorVerification>
+  setupTwoFactor: () => Promise<TwoFactorSetup>
+  confirmTwoFactor: (code: string) => Promise<TwoFactorRecoveryCodes>
+  regenerateTwoFactorRecoveryCodes: (code: string) => Promise<TwoFactorRecoveryCodes>
+  disableTwoFactor: (code: string) => Promise<void>
   myProfile: () => Promise<User>
+  saveProfile: (userId: string, values: UserProfileInput) => Promise<User>
+  requestDeletion: (userId: string, password: string) => Promise<unknown>
+  myPreference: () => Promise<TravelPreference | null>
+  preferenceOptions: () => Promise<PreferenceOptions>
+  savePreference: (userId: string, pref: TravelPreferenceInput) => Promise<TravelPreference>
+  clearPreference: (userId: string) => Promise<void>
   myFavorites: () => Promise<ApiFavorite[]>
+  toggleFavorite: (userId: string, id: string) => Promise<string[]>
   toggleMyFavorite: (targetType: FavoriteTargetType, targetId: string) => Promise<{ saved: boolean }>
   myItineraries: (userId: string) => Promise<{ trips: Itinerary[]; stops: Stopover[]; activities: TravelActivity[] }>
-  myPreference: () => Promise<TravelPreference | null>
+  recommend: (query: string, options?: { userId?: string; usePreferences?: boolean }) => Promise<unknown>
+  chat: (input: TravelChatInput) => Promise<TravelChatResponse>
+  exploreChat: (input: {
+    message: string
+    mode?: 'search' | 'recommendation'
+    city?: string
+    categoryCode?: string
+    conversationId?: string
+    preferences?: string[]
+  }) => Promise<TravelChatResponse>
+  exploreRecommendations: (input?: { query?: string; city?: string; categoryCode?: string; preferences?: string[]; excludePlaceIds?: string[] }, signal?: AbortSignal) => Promise<{ items: TravelRecommendation[]; personalized: boolean; source?: 'ai' | 'rating_fallback' }>
+  recordRecommendationInteraction: (placeId: string, action: 'view' | 'favorite') => Promise<{ recorded: boolean }>
+  calculateItineraryRoute: (input: RoutePreviewRequest) => Promise<ItineraryRoutingSummary>
+  plan: (input: PlannerInput) => Promise<PlannerResult>
+  saveItineraryPlan: (userId: string, input: SaveItineraryPlanInput) => Promise<Itinerary>
+  savePlannedTrip: (userId: string, result: PlannerResult) => Promise<Itinerary>
+  saveTrip: (userId: string, values: Itinerary) => Promise<Itinerary>
+  deleteTrip: (userId: string, tripId: string) => Promise<void>
+  saveStop: (userId: string, stop: Stopover) => Promise<void>
+  deleteStop: (userId: string, stopId: string, tripId?: string) => Promise<void>
+  saveActivity: (userId: string, activity: TravelActivity) => Promise<void>
+  deleteActivity: (userId: string, activityId: string, stopId?: string) => Promise<void>
   searchRoomAvailability: (query: { hotelId?: string; checkInDate: string; checkOutDate: string }) => Promise<{ hotelId: string | null; checkInDate: string; checkOutDate: string; availableRoomIds: string[] }>
   touristBookings: () => Promise<{ bookings: Booking[]; payments: Payment[]; refunds: Refund[] }>
   touristBookingsPage: (query: TouristBookingQuery, signal?: AbortSignal) => Promise<DataPage<Booking>>
   touristBooking: (bookingId: string) => Promise<{ booking: Booking; payment: Payment; refund: Refund | null; reviewed: false }>
+  createBooking: (userId: string, values: BookingInput) => Promise<Booking>
+  refreshPayosPayment: (bookingId: string) => Promise<ManagedBooking>
+  refreshPayosRefund: (bookingId: string) => Promise<ManagedBooking>
+  createPayosPayment: (bookingId: string) => Promise<{ bookingId: string; paymentUrl: string; expiresAt: string }>
+  payBooking: (userId: string, bookingId: string, outcome?: 'success' | 'failure' | 'expire') => Promise<Booking>
+  previewBookingCancellation: (userId: string, bookingId: string) => Promise<CancellationPreview>
+  cancelBooking: (userId: string, bookingId: string, previewVersion?: string) => Promise<Booking>
+  addReview: (userId: string, bookingId: string, stars: number, content: string) => Promise<unknown>
   publicHotel: (hotelId: string, signal?: AbortSignal) => Promise<Hotel>
   publicHotelRooms: (hotelId: string, signal?: AbortSignal) => Promise<RoomType[]>
   publicHotelsPage: (query: {
@@ -601,13 +728,18 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
   publicHotelsCatalog: (signal?: AbortSignal) => Promise<Hotel[]>
   publicRoomsCatalog: (signal?: AbortSignal) => Promise<RoomType[]>
   publicPlacesByIds: (ids: string[], signal?: AbortSignal) => Promise<Destination[]>
-  refreshPayosPayment: (bookingId: string) => Promise<ManagedBooking>
-  refreshPayosRefund: (bookingId: string) => Promise<ManagedBooking>
-  createPayosPayment: (bookingId: string) => Promise<{ bookingId: string; paymentUrl: string; expiresAt: string }>
   notifications: (page?: number, limit?: number) => Promise<Page<Notification> & { meta: Page<Notification>['meta'] & { unreadCount: number } }>
   markNotificationRead: (notificationId: string) => Promise<Notification>
   markAllNotificationsRead: () => Promise<{ updated: number }>
-} & PublicPlacesApi & PlaceTaxonomiesApi & { login: (username: string, password: string) => Promise<User | TwoFactorRequired>; preferenceOptions: () => Promise<PreferenceOptions> } = {
+  adminUsers: (query: AdminUserQuery) => Promise<AdminUserPage>
+  adminUser: (userId: string) => Promise<AdminUser>
+  createAdminUser: (input: CreateAdminUserInput) => Promise<AdminUser>
+  updateAdminUser: (userId: string, input: UpdateAdminUserInput) => Promise<AdminUser>
+  resetAdminUserPassword: (userId: string, newPassword: string) => Promise<void>
+  deleteAdminUser: (userId: string) => Promise<void>
+}
+
+export const api: CoreApi & PartnerHotelsApi & AdminHotelsApi & PartnerRoomsApi & HotelOwnersApi & PlaceManagementApi & CancellationPoliciesApi & BookingsManagementApi & SettlementsApi & ReviewsApi & ReportsApi & PublicPlacesApi & PlaceTaxonomiesApi = {
   publicPlaces: async (query, signal) => {
     const { relevance, search, searchMode, ids, ...filters } = query
     const keyword = search?.trim()
@@ -748,10 +880,7 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
   disableTwoFactor: (code: string) => request<void>({ method: 'POST', url: '/auth/2fa/disable', data: { code } }),
   preferenceOptions: () => request<PreferenceOptions>({ method: 'GET', url: '/users/me/preference-options' }),
   publicData: publicCatalog,
-  touristData: userId => request({ method: 'GET', url: '/users/' + userId + '/overview' }),
   myItineraries: loadMyItineraries,
-  partnerData: userId => request({ method: 'GET', url: '/partners/by-user/' + userId + '/overview' }),
-  adminData: () => request({ method: 'GET', url: '/admin/overview' }),
   adminPlaces: query => request<Page<PlaceAdminListItem>>({ method: 'GET', url: '/places', params: { page: 1, limit: 100, sortBy: 'name', sortOrder: 'ASC', ...query } }),
   adminPlace: placeId => request<AdminPlace>({ method: 'GET', url: '/places/' + placeId }),
   placeCatalogOptions: () => request<PlaceCatalogOptions>({ method: 'GET', url: '/places/options' }),
@@ -1166,14 +1295,7 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
   automaticSettlementSchedule: () => request<AutomaticSettlementSchedule>({ method: 'GET', url: '/admin/settings/automatic-settlements' }),
   saveAutomaticSettlementSchedule: input => request<AutomaticSettlementSchedule>({ method: 'PUT', url: '/admin/settings/automatic-settlements', data: input }),
   previewAutomaticSettlementSchedule: input => request<AutomaticSettlementPreview>({ method: 'POST', url: '/admin/settings/automatic-settlements/preview', data: input }),
-  resolveRefund: () => { throw new DomainError('API_ONLY', 'Trạng thái hoàn tiền do máy chủ/cổng thanh toán xác nhận.') },
   addReview: (_userId, bookingId, stars, content) => request({ method: 'POST', url: '/bookings/' + bookingId + '/reviews', data: { stars, content } }),
-  saveRoom: (userId, room) => request({ method: room.id ? 'PUT' : 'POST', url: '/partners/by-user/' + userId + '/rooms' + (room.id ? '/' + room.id : ''), data: room }),
-  saveInventory: (userId, roomId, rows) => request({ method: 'PUT', url: '/partners/by-user/' + userId + '/rooms/' + roomId + '/inventory', data: rows }),
-  verifyPartner: (id, status, note, revision) => request({ method: 'POST', url: '/admin/partners/' + id + '/verification', data: { status, note, revision } }),
-  saveCategory: (id, name, description, active) => request({ method: id ? 'PUT' : 'POST', url: '/admin/service-categories' + (id ? '/' + id : ''), data: { name, description, active } }),
-  toggleService: id => request({ method: 'POST', url: '/admin/services/' + id + '/toggle' }),
-  moderateReview: (id, status, reason) => request({ method: 'POST', url: '/admin/reviews/' + id + '/moderation', data: { status, reason } }),
   settlementBatches: filters => request<SettlementBatch[]>({ method: 'GET', url: '/settlements', params: filters }),
   partnerSettlementBatches: () => request<SettlementBatch[]>({ method: 'GET', url: '/settlements/mine' }),
   requestSettlementPayout: (id, revision) => request<SettlementBatch>({ method: 'POST', url: '/settlements/' + id + '/payout', data: { revision } }),
@@ -1186,8 +1308,6 @@ export const api: Omit<MockRepository, 'login'> & PartnerHotelsApi & AdminHotels
   startSettlementBatch: id => request<SettlementBatch>({ method: 'POST', url: '/settlements/' + id + '/start' }),
   confirmSettlementBatch: (id, transferReference) => request<SettlementBatch>({ method: 'POST', url: '/settlements/' + id + '/confirm', data: { transferReference } }),
   failSettlementBatch: (id, reason) => request<SettlementBatch>({ method: 'POST', url: '/settlements/' + id + '/fail', data: { reason } }),
-  transitionSettlement: (_id: string, _next: 'APPROVED' | 'PROCESSING' | 'PAID' | 'FAILED', _revision: number) => { throw new DomainError('API_ONLY', 'Dùng quy trình kỳ đối soát tại trang quản trị.') },
-  reset: () => { throw new DomainError('API_ONLY', 'Không hỗ trợ đặt lại dữ liệu trong chế độ kết nối máy chủ.') },
 }
 
 interface BackendMapPlacePoint {

@@ -4,7 +4,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { Feedback, FormField } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/lib/utils'
-import { repo } from '@/services'
+import { api } from '@/services/api/client'
 import { useSession } from '@/stores/session'
 import type { TwoFactorSetup } from '@/types/domain'
 
@@ -61,7 +61,7 @@ export function TwoFactorSecuritySection() {
               setSecurityMessage('')
               setRecoveryCodes([])
               try {
-                setTwoFactorSetup(await repo.setupTwoFactor())
+                setTwoFactorSetup(await api.setupTwoFactor())
               } catch (cause) {
                 setSecurityMessage(errorMessage(cause))
               } finally {
@@ -99,7 +99,7 @@ export function TwoFactorSecuritySection() {
                 setSecurityBusy(true)
                 setSecurityMessage('')
                 try {
-                  const result = await repo.confirmTwoFactor(twoFactorCode)
+                  const result = await api.confirmTwoFactor(twoFactorCode)
                   setRecoveryCodes(result.recoveryCodes)
                   setTwoFactorSetup(null)
                   setTwoFactorCode('')
@@ -150,11 +150,11 @@ export function TwoFactorSecuritySection() {
             setSecurityMessage('')
             try {
               if (twoFactorAction === 'disable') {
-                await repo.disableTwoFactor(twoFactorCode)
+                await api.disableTwoFactor(twoFactorCode)
                 if (user) login({ ...user, isTwoFactorEnabled: false })
                 setSecurityMessage('Đã tắt xác thực 2 bước.')
               } else {
-                const result = await repo.regenerateTwoFactorRecoveryCodes(twoFactorCode)
+                const result = await api.regenerateTwoFactorRecoveryCodes(twoFactorCode)
                 setRecoveryCodes(result.recoveryCodes)
               }
               setTwoFactorAction(null)

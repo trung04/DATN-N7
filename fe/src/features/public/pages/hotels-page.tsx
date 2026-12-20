@@ -18,7 +18,6 @@ import { findMatchingRoomGroups, readChildAges, readRequestedRoomCount } from '@
 import { travelImage } from '@/lib/travel-images'
 import { useSearchDraft } from '@/lib/use-search-filters'
 import { day, errorMessage, nights, todayPlus } from '@/lib/utils'
-import { isMock, repo } from '@/services'
 import { api } from '@/services/api/client'
 import { HotelCard } from '../components/hotel-card'
 import { HOTELS_PER_PAGE, hotelPageTokens, MAX_SEARCH_CHILDREN } from '../components/hotel-display'
@@ -71,21 +70,15 @@ export function HotelsPage() {
   const validDates = checkIn >= todayPlus(0) && nights(checkIn, checkOut) > 0
   const hotelIds = useMemo(() => hotels.map(hotel => hotel.id), [hotels])
 
-  const mockAvailabilityQuery = useQuery({
-    queryKey: ['mock-availability', 'hotels-page'],
-    queryFn: async () => (await repo.publicData()).availability,
-    enabled: isMock,
-    staleTime: 5 * 60 * 1000,
-  })
   const availabilityQuery = useQuery({
     queryKey: ['room-availability', 'all-hotels', checkIn, checkOut],
     queryFn: () => api.searchRoomAvailability({ checkInDate: checkIn, checkOutDate: checkOut }),
-    enabled: !isMock && validDates,
+    enabled: validDates,
   })
   const guestPoliciesQuery = useQuery({
     queryKey: ['room-guest-policies', 'hotel-search', hotelIds],
     queryFn: () => api.roomGuestPolicies(hotelIds),
-    enabled: !isMock && hotelIds.length > 0,
+    enabled: hotelIds.length > 0,
     staleTime: 5 * 60 * 1000,
   })
 
@@ -106,9 +99,7 @@ export function HotelsPage() {
     if (!hotelsQuery.data || !roomsQuery.data) return []
     const matchingGroups = findMatchingRoomGroups(
       allRooms,
-      isMock
-        ? { checkIn, checkOut, inventory: mockAvailabilityQuery.data ?? [] }
-        : { roomIds: availabilityQuery.data?.availableRoomIds ?? [] },
+      { roomIds: availabilityQuery.data?.availableRoomIds ?? [] },
       { requestedRooms: rooms, adults, childAges },
       guestPoliciesQuery.data,
     )
@@ -158,8 +149,6 @@ export function HotelsPage() {
     allRooms,
     selectedDestinations,
     appliedDestination,
-    checkIn,
-    checkOut,
     adults,
     rooms,
     childAges,
@@ -168,7 +157,6 @@ export function HotelsPage() {
     maxPrice,
     sort,
     selectedAmenities,
-    mockAvailabilityQuery.data,
     availabilityQuery.data,
     guestPoliciesQuery.data,
   ])
@@ -194,8 +182,7 @@ export function HotelsPage() {
     () => [...new Set(hotels.flatMap(hotel => hotel.amenities))].sort((a, b) => a.localeCompare(b, 'vi')),
     [hotels],
   )
-  const isSearching = isLoading
-    || (isMock ? mockAvailabilityQuery.isPending : (availabilityQuery.isPending || guestPoliciesQuery.isPending))
+  const isSearching = isLoading || availabilityQuery.isPending || guestPoliciesQuery.isPending
 
   return (
     <div className="container-app section-pad !pt-8">
@@ -265,7 +252,7 @@ export function HotelsPage() {
         <LoadingState />
       ) : error ? (
         <ErrorState message={errorMessage(error)} />
-      ) : !isMock && (availabilityQuery.isError || guestPoliciesQuery.isError) ? (
+      ) : availabilityQuery.isError || guestPoliciesQuery.isError ? (
         <ErrorState
           message={errorMessage(availabilityQuery.error ?? guestPoliciesQuery.error)}
           retry={() => {

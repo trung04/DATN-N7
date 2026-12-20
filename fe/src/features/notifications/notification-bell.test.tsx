@@ -11,10 +11,6 @@ const { notificationsMock, markNotificationReadMock } = vi.hoisted(() => ({
   markNotificationReadMock: vi.fn(),
 }))
 
-vi.mock('@/services', () => ({
-  isMock: false,
-}))
-
 vi.mock('@/services/api/client', () => ({
   api: {
     notifications: notificationsMock,

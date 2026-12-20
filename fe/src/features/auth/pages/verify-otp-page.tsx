@@ -4,7 +4,7 @@ import { Card, Feedback, FormField } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { loginDestination } from '@/lib/auth-navigation'
 import { errorMessage } from '@/lib/utils'
-import { isMock, repo } from '@/services'
+import { api } from '@/services/api/client'
 import { useSession } from '@/stores/session'
 import { apiErrorCode, partnerRegisterPath, partnerVerificationPath } from '../auth-shared'
 import { OtpResendButton } from '../components/otp-resend-button'
@@ -30,7 +30,7 @@ export function VerifyOtpPage({ partner = false }: { partner?: boolean }) {
     setBusy(true)
     setMessage('')
     try {
-      const verifiedUser = await repo.verifyOtp(email, otp)
+      const verifiedUser = await api.verifyOtp(email, otp)
       clearOtpResendCooldown(email, 'verification')
       login(verifiedUser)
       navigate(loginDestination(verifiedUser.role, null), { replace: true })
@@ -53,13 +53,9 @@ export function VerifyOtpPage({ partner = false }: { partner?: boolean }) {
     setResendMessage('')
     setResending(true)
     try {
-      await repo.resendOtp(email)
+      await api.resendOtp(email)
       startOtpResendCooldown(email, 'verification')
-      setResendMessage(
-        isMock
-          ? 'Đã tạo lại mã xác thực.'
-          : 'Nếu tài khoản đang chờ xác minh, mã mới sẽ được gửi qua thư điện tử.',
-      )
+      setResendMessage('Nếu tài khoản đang chờ xác minh, mã mới sẽ được gửi qua thư điện tử.')
       setOtp('')
       if (deliveryFailed) {
         navigate(verificationPath + '?email=' + encodeURIComponent(email), { replace: true })

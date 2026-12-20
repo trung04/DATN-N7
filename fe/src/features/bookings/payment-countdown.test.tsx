@@ -7,8 +7,7 @@ import { useBooking } from '@/hooks/data'
 import { api } from '@/services/api/client'
 import { BookingDetailPage, PaymentPage, PaymentResultPage } from './pages'
 
-vi.mock('@/hooks/data', () => ({ useBooking: vi.fn(), useCatalog: () => ({}) }))
-vi.mock('@/services', () => ({ isMock: false, repo: {} }))
+vi.mock('@/hooks/data', () => ({ useBooking: vi.fn() }))
 
 const start = Date.parse('2026-11-27T03:00:00Z')
 

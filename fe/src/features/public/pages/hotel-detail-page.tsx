@@ -10,9 +10,7 @@ import { Button } from '@/components/ui/button'
 import { usePublicHotel, usePublicHotelRooms } from '@/hooks/data'
 import { findMatchingRoomGroups, readChildAges, readRequestedRoomCount } from '@/lib/room-occupancy'
 import { errorMessage, nights, todayPlus } from '@/lib/utils'
-import { isMock, repo } from '@/services'
 import { api } from '@/services/api/client'
-import { queryKeys } from '@/services/query-keys'
 import { FavoriteButton } from '../components/favorite-button'
 import { HotelImage } from '../components/hotel-card'
 import { hotelDisplayName, MAX_SEARCH_CHILDREN } from '../components/hotel-display'
@@ -28,18 +26,13 @@ export function HotelDetailPage() {
   const [params] = useSearchParams()
   const hotelQuery = usePublicHotel(id)
   const roomsQuery = usePublicHotelRooms(id)
-  const mockCatalogQuery = useQuery({
-    queryKey: queryKeys.catalog,
-    queryFn: repo.publicData,
-    enabled: isMock && Boolean(id),
-  })
-  const isLoading = Boolean(id) && (hotelQuery.isPending || roomsQuery.isPending || (isMock && mockCatalogQuery.isPending))
+  const isLoading = Boolean(id) && (hotelQuery.isPending || roomsQuery.isPending)
   const isNotFound = (hotelQuery.error as { status?: number } | null)?.status === 404
-  const error = isNotFound ? null : (hotelQuery.error ?? roomsQuery.error ?? (isMock ? mockCatalogQuery.error : null))
+  const error = isNotFound ? null : (hotelQuery.error ?? roomsQuery.error)
   const reviewSummary = useQuery({
     queryKey: ['public-review-summary', id],
     queryFn: () => api.publicReviewSummary(id!),
-    enabled: Boolean(id) && !isMock,
+    enabled: Boolean(id),
   })
   const checkIn = params.get('checkIn') ?? todayPlus(7)
   const checkOut = params.get('checkOut') ?? todayPlus(9)
@@ -52,34 +45,34 @@ export function HotelDetailPage() {
   const availabilityQuery = useQuery({
     queryKey: ['room-availability', id, checkIn, checkOut],
     queryFn: () => api.searchRoomAvailability({ hotelId: id!, checkInDate: checkIn, checkOutDate: checkOut }),
-    enabled: Boolean(id) && !isMock && checkIn >= todayPlus(0) && nights(checkIn, checkOut) > 0,
+    enabled: Boolean(id) && checkIn >= todayPlus(0) && nights(checkIn, checkOut) > 0,
   })
   const guestPoliciesQuery = useQuery({
     queryKey: ['room-guest-policies', id],
     queryFn: () => api.roomGuestPolicies(id!),
-    enabled: Boolean(id) && !isMock,
+    enabled: Boolean(id),
     staleTime: 5 * 60 * 1000,
   })
   const cancellationScheduleQuery = useQuery({
     queryKey: ['cancellation-policy-schedule', id],
     queryFn: () => api.cancellationPolicySchedule(id!),
-    enabled: Boolean(id) && !isMock,
+    enabled: Boolean(id),
   })
 
   if (isLoading) return <LoadingState />
-  if (!isMock && checkIn >= todayPlus(0) && nights(checkIn, checkOut) > 0 && availabilityQuery.isPending) {
+  if (checkIn >= todayPlus(0) && nights(checkIn, checkOut) > 0 && availabilityQuery.isPending) {
     return <LoadingState />
   }
-  if (!isMock && guestPoliciesQuery.isPending) return <LoadingState />
+  if (guestPoliciesQuery.isPending) return <LoadingState />
   if (error) return <div className="container-app section-pad"><ErrorState message={errorMessage(error)} /></div>
-  if (!isMock && availabilityQuery.isError) {
+  if (availabilityQuery.isError) {
     return (
       <div className="container-app section-pad">
         <ErrorState message={errorMessage(availabilityQuery.error)} retry={() => { void availabilityQuery.refetch() }} />
       </div>
     )
   }
-  if (!isMock && guestPoliciesQuery.isError) {
+  if (guestPoliciesQuery.isError) {
     return (
       <div className="container-app section-pad">
         <ErrorState message={errorMessage(guestPoliciesQuery.error)} retry={() => { void guestPoliciesQuery.refetch() }} />
@@ -103,13 +96,10 @@ export function HotelDetailPage() {
   const guestPolicies = guestPoliciesQuery.data ?? []
   const matchingGroups = findMatchingRoomGroups(
     hotelRooms,
-    isMock
-      ? { checkIn, checkOut, inventory: mockCatalogQuery.data?.availability ?? [] }
-      : { roomIds: availabilityQuery.data?.availableRoomIds ?? [] },
+    { roomIds: availabilityQuery.data?.availableRoomIds ?? [] },
     { requestedRooms, adults, childAges },
     guestPolicies,
   )
-  const mockReviews = isMock ? (mockCatalogQuery.data?.reviews ?? []).filter(review => review.hotelId === id && review.status === 'VISIBLE') : []
 
   return (
     <div className="container-app section-pad">
@@ -138,11 +128,7 @@ export function HotelDetailPage() {
               </span>
             ))}
           </div>
-          {isMock ? (
-            <p className="mt-5 text-sm text-slate-600">
-              <strong>Chính sách hủy:</strong> {hotel.cancellationPolicy}
-            </p>
-          ) : cancellationScheduleQuery.data?.complete ? (
+          {cancellationScheduleQuery.data?.complete ? (
             <section className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4">
               <h2 className="font-semibold">Chính sách hủy</h2>
               <div className="mt-2 grid gap-2">
@@ -185,10 +171,9 @@ export function HotelDetailPage() {
           children={children}
           childAges={childAges}
           guestPolicies={guestPolicies}
-          isMock={isMock}
         />
       </div>
-      <HotelReviews key={hotel.id} hotelId={hotel.id} mockReviews={mockReviews} />
+      <HotelReviews key={hotel.id} hotelId={hotel.id} />
     </div>
   )
 }

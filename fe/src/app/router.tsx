@@ -5,7 +5,6 @@ import { AppErrorBoundary } from './error-boundary'
 import { AuthLayout, DashboardLayout, NotFound, TouristLayout } from './layouts'
 import { SessionBootstrap } from './session-bootstrap'
 import { useSession } from '@/stores/session'
-import { isMock } from '@/services'
 import type { Role } from '@/types/domain'
 
 const Home = lazy(() => import('@/features/public/home').then(m => ({ default: m.HomePage })))
@@ -113,10 +112,8 @@ const appRouteElements = (
     <Route element={<AuthLayout />}>
       <Route path="/dang-nhap" element={<Login expectedRole="tourist" />} />
       <Route path="/chu-khach-san/dang-nhap" element={<Login expectedRole="partner" />} />
-      {!isMock && <>
-        <Route path="/chu-khach-san/dang-ky" element={<Register partner />} />
-        <Route path="/chu-khach-san/xac-minh-email" element={<VerifyOtp partner />} />
-      </>}
+      <Route path="/chu-khach-san/dang-ky" element={<Register partner />} />
+      <Route path="/chu-khach-san/xac-minh-email" element={<VerifyOtp partner />} />
       <Route path="/admin/dang-nhap" element={<Login expectedRole="admin" />} />
       <Route path="/auth/login" element={<Login />} />
       <Route path="/auth/google/complete" element={<GoogleComplete />} />
@@ -160,7 +157,7 @@ const appRouteElements = (
         <Route path="settlements/:id" element={<AdminSettlementDetail />} />
         <Route path="reviews" element={<ReviewManagement admin />} />
         <Route path="reports" element={<ReportDashboard admin />} />
-        {!isMock && <Route path="settings" element={<AdminSettings />} />}
+        <Route path="settings" element={<AdminSettings />} />
       </Route>
     </Route>
   </>

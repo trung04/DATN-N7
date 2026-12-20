@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useMyPreference, usePreferenceOptions } from '@/hooks/data'
 import { currency, errorMessage } from '@/lib/utils'
-import { repo } from '@/services'
+import { api } from '@/services/api/client'
 import { useSession } from '@/stores/session'
 
 const preferenceStyles = [
@@ -92,7 +92,7 @@ export function PreferencesPage() {
             onSubmit={async event => {
               event.preventDefault()
               try {
-                await repo.savePreference(user?.id ?? '', {
+                await api.savePreference(user?.id ?? '', {
                   categoryCodes: selectedCategories,
                   topicCodes: selectedTopics,
                   budget,
@@ -246,7 +246,7 @@ export function PreferencesPage() {
         confirmLabel="Xóa toàn bộ sở thích"
         onConfirm={async () => {
           try {
-            await repo.clearPreference(user?.id ?? '')
+            await api.clearPreference(user?.id ?? '')
             await queryClient.invalidateQueries({ queryKey: ['my-preference', user?.id] })
             setClearOpen(false)
             setMessage('Đã xóa toàn bộ sở thích.')

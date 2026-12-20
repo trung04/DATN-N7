@@ -7,8 +7,7 @@ import { DateField } from '@/components/ui/date-input'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { useMyProfile } from '@/hooks/data'
 import { day, errorMessage } from '@/lib/utils'
-import { repo } from '@/services'
-import { googleLinkUrl } from '@/services/api/client'
+import { api, googleLinkUrl } from '@/services/api/client'
 import { useSession } from '@/stores/session'
 import { TwoFactorSecuritySection } from './two-factor-section'
 
@@ -79,7 +78,7 @@ export function ProfilePage() {
                 if (name.trim().length < 2) {
                   throw new Error('Họ tên cần ít nhất 2 ký tự.')
                 }
-                const next = await repo.saveProfile(user?.id ?? '', {
+                const next = await api.saveProfile(user?.id ?? '', {
                   name: name.trim(),
                   phone: phone.trim() || null,
                   dateOfBirth: dateOfBirth || null,
@@ -245,7 +244,7 @@ export function ProfilePage() {
             onSubmit={async event => {
               event.preventDefault()
               try {
-                await repo.requestDeletion(user?.id ?? '', password)
+                await api.requestDeletion(user?.id ?? '', password)
                 setDeleteOpen(false)
                 logout()
                 navigate('/')

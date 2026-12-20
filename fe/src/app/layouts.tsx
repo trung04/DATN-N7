@@ -5,8 +5,7 @@ import { Brand } from '@/components/shared/brand'
 import { Button } from '@/components/ui/button'
 import { NotificationBell } from '@/features/notifications/notification-bell'
 import { useSession } from '@/stores/session'
-import { isMock, repo } from '@/services'
-import { errorMessage } from '@/lib/utils'
+import { api } from '@/services/api/client'
 import { heroImage } from '@/lib/travel-images'
 
 const publicNav = [
@@ -41,7 +40,7 @@ const adminNav = [
   { to: '/admin/hotels', label: 'Duyệt khách sạn', icon: Hotel },
   { to: '/admin/amenities', label: 'Tiện nghi', icon: Tags },
   { to: '/admin/places', label: 'Điểm đến', icon: MapPin },
-  ...(!isMock ? [{ to: '/admin/settings', label: 'Cấu hình', icon: Settings }] : []),
+  { to: '/admin/settings', label: 'Cấu hình', icon: Settings },
 ]
 
 export function TouristLayout() {
@@ -56,9 +55,8 @@ export function TouristLayout() {
   const user = useSession(s => s.user)
   const logout = useSession(s => s.logout)
   const navigate = useNavigate()
-  const [notice, setNotice] = useState('')
   const signOut = async () => {
-    try { await repo.logout() }
+    try { await api.logout() }
     finally { logout(); navigate('/dang-nhap', { replace: true }) }
   }
   const isHome = location.pathname === '/'
@@ -75,7 +73,6 @@ export function TouristLayout() {
       <div className="hidden items-center gap-2 sm:flex"><Link className="link-nav inline-flex items-center gap-1" to="/favorites"><Heart size={16} />Yêu thích</Link>{user?.role === 'tourist' && <><Link className="link-nav inline-flex items-center gap-1" to="/bookings"><CalendarDays size={16} />Đơn đặt phòng của tôi</Link><NotificationBell /></>}{user ? <><Link className="link-nav inline-flex items-center gap-1" to={user.role === 'admin' ? '/admin' : user.role === 'partner' ? '/partner' : '/profile'}><UserRound size={16} />{user.name}</Link><Button size="icon" variant="ghost" aria-label="Đăng xuất" onClick={() => { void signOut() }}><LogOut size={17} /></Button></> : <Button className="home-login-button" asChild size="sm"><Link to="/dang-nhap">Đăng nhập</Link></Button>}</div>
       <Button className="xl:hidden" variant="ghost" size="icon" aria-label={menuOpen ? 'Đóng menu' : 'Mở menu'} aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</Button>
     </div>{menuOpen && <nav aria-label="Điều hướng trên điện thoại" className="container-travel grid gap-1 border-t border-slate-100 py-3 xl:hidden">{[...publicNav, { to: '/favorites', label: 'Yêu thích' }, ...(user?.role === 'tourist' ? [{ to: '/bookings', label: 'Đơn đặt phòng của tôi' }, { to: '/notifications', label: 'Thông báo' }] : []), { to: user ? user.role === 'admin' ? '/admin' : user.role === 'partner' ? '/partner' : '/profile' : '/dang-nhap', label: user ? 'Tài khoản' : 'Đăng nhập' }].map(n => <Link className="rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50" key={n.to} onClick={() => setMenuOpen(false)} to={n.to}>{n.label}</Link>)}</nav>}</header>
-    {isMock && <div className="border-b border-slate-100 bg-white px-4 py-1.5"><div className="container-travel flex items-center justify-end gap-3 text-xs text-slate-500"><button className="font-medium hover:text-[#1E3A5F]" onClick={async () => { try { await repo.reset(); setNotice('Đã đặt lại dữ liệu.'); logout(); navigate('/') } catch (e) { setNotice(errorMessage(e)) } }}>Đặt lại dữ liệu</button>{notice && <span>{notice}</span>}</div></div>}
     <main id="main" className="flex-1"><Outlet /></main>
     {!hideFooter && <footer className="tourist-footer border-t border-slate-200 bg-[#F8FAFC]"><div className="container-travel grid gap-8 py-10 md:grid-cols-3"><div><Brand /><p className="mt-3 max-w-xs text-sm text-slate-500">Lên kế hoạch chuyến đi rõ ràng, phù hợp với sở thích của bạn.</p></div><div><h2 className="font-semibold">Khám phá</h2><div className="mt-3 grid gap-2 text-sm text-slate-600"><Link to="/explore">Điểm đến</Link><Link to="/hotels">Khách sạn</Link></div></div><div><h2 className="font-semibold">Lên kế hoạch</h2><div className="mt-3 grid gap-2 text-sm text-slate-600"><Link to="/ai/trip-planner">Lập lịch trình</Link><Link to="/trips">Chuyến đi của tôi</Link></div></div></div><div className="border-t border-slate-200 py-4 text-center text-xs text-slate-500">© Hành Trình Việt</div></footer>}
   </div>
@@ -90,7 +87,7 @@ export function DashboardLayout({ kind }: { kind: 'partner' | 'admin' }) {
   const settingsPage = kind === 'admin' && pathname === '/admin/settings'
   const partnerEditorPage = kind === 'partner' && /^\/partner\/(hotels|rooms)\/(new|[^/]+\/edit)\/?$/.test(pathname)
   const signOut = async () => {
-    try { await repo.logout() }
+    try { await api.logout() }
     finally { logout(); navigate(kind === 'admin' ? '/admin/dang-nhap' : '/chu-khach-san/dang-nhap', { replace: true }) }
   }
   return <div className="dashboard-shell min-h-screen bg-[#F5F7F9]">

@@ -22,21 +22,24 @@ const { saveProfile, setupTwoFactor, confirmTwoFactor } = vi.hoisted(() => ({
   confirmTwoFactor: vi.fn(),
 }))
 
-vi.mock('@/services', () => ({
-  repo: {
-    saveProfile,
-    setupTwoFactor,
-    confirmTwoFactor,
-    requestDeletion: vi.fn(),
-    clearPreference: vi.fn(),
-    savePreference: vi.fn(),
-  },
-}))
+vi.mock('@/services/api/client', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/services/api/client')>()
+  return {
+    ...actual,
+    api: {
+      saveProfile,
+      setupTwoFactor,
+      confirmTwoFactor,
+      requestDeletion: vi.fn(),
+      clearPreference: vi.fn(),
+      savePreference: vi.fn(),
+    },
+  }
+})
 
 vi.mock('@/hooks/data', () => ({
   useMyProfile: () => ({ data: profile, isLoading: false, error: null }),
   useMyPreference: () => ({ data: { preference: null }, isLoading: false, error: null }),
-  useCatalog: () => ({ data: undefined }),
   useFavorites: () => ({ data: [], isLoading: false, error: null }),
 }))
 

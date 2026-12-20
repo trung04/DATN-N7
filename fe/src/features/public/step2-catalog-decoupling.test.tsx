@@ -10,7 +10,6 @@ import { FavoritesPage } from './account/favorites-page'
 import { HomePage } from './home'
 import { HotelDetailPage } from './pages/hotel-detail-page'
 
-vi.mock('@/services', () => ({ isMock: false, repo: { publicData: vi.fn() } }))
 vi.mock('./destination-map', () => ({
   DestinationMap: ({ place }: { place: { name: string } }) => <div data-testid="destination-map">{place.name}</div>,
 }))

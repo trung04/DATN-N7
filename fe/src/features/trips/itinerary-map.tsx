@@ -27,7 +27,6 @@ import {
   searchPermanentMapboxAddress,
   type MapboxGeocodingResult,
 } from '@/lib/mapbox-geocoding'
-import { isMock } from '@/services'
 import { api } from '@/services/api/client'
 import { distanceKm, nextLiveStop } from './itinerary-live-progress'
 import {
@@ -261,10 +260,10 @@ export function ItineraryMap({
 
   // Local viewport substring filter + full-city Web DB search results (deduplicated)
   const effectiveDbSearchResults = useMemo(
-    () => (!isMock && searchOpen && searchQuery.trim().length >= 2 ? dbSearchResults : []),
+    () => (searchOpen && searchQuery.trim().length >= 2 ? dbSearchResults : []),
     [dbSearchResults, searchOpen, searchQuery],
   )
-  const effectiveDbSearching = !isMock && searchOpen && searchQuery.trim().length >= 2 && dbSearching
+  const effectiveDbSearching = searchOpen && searchQuery.trim().length >= 2 && dbSearching
 
   const searchResults = useMemo(() => {
     const query = searchQuery.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase()
@@ -408,7 +407,7 @@ export function ItineraryMap({
   // Full-city Web DB POI search (0 Mapbox requests)
   useEffect(() => {
     const query = searchQuery.trim()
-    if (isMock || !searchOpen || query.length < 2) return
+    if (!searchOpen || query.length < 2) return
     let cancelled = false
     const timer = window.setTimeout(() => {
       setDbSearching(true)

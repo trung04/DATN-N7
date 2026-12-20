@@ -14,7 +14,7 @@ import { PoiResultsMap } from '@/features/ai-assistant/poi-results-map'
 import { recommendationToPoi } from '@/features/public/explore/explore-mappers'
 import { useUnsavedChangesGuard } from '@/lib/use-unsaved-changes-guard'
 import { addDay, errorMessage, nights, uid } from '@/lib/utils'
-import { repo } from '@/services'
+import { api } from '@/services/api/client'
 import { queryKeys } from '@/services/query-keys'
 import { useMyItineraries, usePublicPlace } from '@/hooks/data'
 import { useSession } from '@/stores/session'
@@ -511,7 +511,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
 
     setCalculatingRoute(true)
     try {
-      const calculated = await repo.calculateItineraryRoute({
+      const calculated = await api.calculateItineraryRoute({
         profile: routingProfile,
         days: targetDays.map(({ date, coords }) => ({
           date,
@@ -577,7 +577,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
             }
           : null
 
-      const saved = await repo.saveItineraryPlan(user.id, {
+      const saved = await api.saveItineraryPlan(user.id, {
         trip,
         stops,
         activities,
@@ -621,7 +621,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
     try {
       if (discoveryCommand?.[2]) {
         const discoveryMode = discoveryCommand[1]?.toLowerCase() === 'search' ? 'search' : 'recommendation'
-        const response = await repo.exploreChat({
+        const response = await api.exploreChat({
           message: text.trim(),
           mode: discoveryMode,
           ...(trip.city.trim() ? { city: trip.city.trim() } : {}),
@@ -655,7 +655,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
           ? crypto.randomUUID()
           : undefined
-      const response = await repo.chat({
+      const response = await api.chat({
         intent: 'trip_planning',
         message: selectedPlaceCommand ?? text,
         ...(requestId ? { requestId } : {}),

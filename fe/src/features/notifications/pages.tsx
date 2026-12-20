@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button'
 import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/common'
 import { api } from '@/services/api/client'
 import { queryKeys } from '@/services/query-keys'
-import { isMock } from '@/services'
 import { useSession } from '@/stores/session'
 import { dateTime } from '@/lib/utils'
 import { formatNotificationText } from './notification-format'
@@ -18,7 +17,7 @@ export function NotificationsPage() {
   const notifications = useQuery({
     queryKey: ['notifications', user?.id, page],
     queryFn: () => api.notifications(page, 20),
-    enabled: user?.role === 'tourist' && !isMock,
+    enabled: user?.role === 'tourist',
   })
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.notifications(user?.id) })
   const markRead = useMutation({
@@ -30,9 +29,6 @@ export function NotificationsPage() {
     onSuccess: refresh,
   })
 
-  if (isMock) {
-    return <div className="container-app section-pad"><PageHeader title="Thông báo" /><EmptyState title="Chưa có thông báo" /></div>
-  }
   if (notifications.isLoading) return <div className="container-app section-pad"><LoadingState /></div>
   if (notifications.error) return <div className="container-app section-pad"><ErrorState message="Không tải được thông báo." retry={() => { void notifications.refetch() }} /></div>
 

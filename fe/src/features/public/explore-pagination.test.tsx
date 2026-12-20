@@ -17,15 +17,13 @@ const destinations: Destination[] = Array.from({ length: 10 }, (_, index) => ({
   price: 0,
 }))
 
-const { useCatalog, usePublicPlace, usePublicPlaces, usePublicPlaceOptions } = vi.hoisted(() => ({
-  useCatalog: vi.fn(),
+const { usePublicPlace, usePublicPlaces, usePublicPlaceOptions } = vi.hoisted(() => ({
   usePublicPlace: vi.fn(),
   usePublicPlaces: vi.fn(),
   usePublicPlaceOptions: vi.fn(),
 }))
 
 vi.mock('@/hooks/data', () => ({
-  useCatalog,
   usePublicPlace,
   usePublicPlaces,
   usePublicPlaceOptions,
@@ -56,15 +54,9 @@ describe('ExplorePage pagination', () => {
   afterEach(cleanup)
 
   beforeEach(() => {
-    useCatalog.mockReset()
     usePublicPlace.mockReset()
     usePublicPlaces.mockReset()
     usePublicPlaceOptions.mockReset()
-    useCatalog.mockReturnValue({
-      data: { destinations: Array.from({ length: 25 }, (_, index) => ({ ...destinations[index % destinations.length]!, id: `legacy-${index}` })) },
-      isLoading: false,
-      error: null,
-    })
     usePublicPlace.mockReturnValue({ data: destinations[0], isLoading: false, error: null })
     usePublicPlaces.mockReturnValue({
       data: { data: destinations, meta: { page: 1, limit: 12, total: 25 } },
@@ -108,7 +100,6 @@ describe('ExplorePage pagination', () => {
     renderAt(<Routes><Route path="/explore/:id" element={<DestinationDetailPage />} /></Routes>, '/explore/place-1')
 
     expect(usePublicPlace).toHaveBeenCalledWith('place-1')
-    expect(useCatalog).not.toHaveBeenCalled()
     expect(screen.getByRole('heading', { name: 'Địa điểm 1' })).toBeInTheDocument()
   })
 })
