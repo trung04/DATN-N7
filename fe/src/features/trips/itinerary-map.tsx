@@ -29,17 +29,16 @@ import {
 } from '@/lib/mapbox-geocoding'
 import { api } from '@/services/api/client'
 import { distanceKm, nextLiveStop } from './itinerary-live-progress'
-import {
-  dayRouteColor,
-  formatRoutingSummaryLine,
-  isDayRoutingCurrent,
-} from './routing-summary'
+import { formatRoutingSummaryLine } from './routing-summary'
 import { stopOverlapsDay } from './trip-schedule'
 import { destinationToMapPoint, itineraryMapCenter, mapPlacesToGeoJson, toggleCategory } from './map-place-geojson'
 import { registerPoiPinIcons } from './map/pin-icons'
+import { MapPickedPointPopover } from './map/map-picked-point-popover'
 import { PoiDetailsCard } from './map/poi-details-card'
 import { ItineraryPoiHoverCard } from './map/poi-hover-card'
 import { SearchPlaceOption } from './map/search-place-option'
+import { useMapLiveLocation } from './map/use-map-live-location'
+import { useMapRoutesLayer } from './map/use-map-routes-layer'
 
 export { PoiDetailsCard }
 
@@ -96,8 +95,6 @@ export function ItineraryMap({
   const stopMarkersRef = useRef<Marker[]>([])
   const searchMarkerRef = useRef<Marker | null>(null)
   const pickedMarkerRef = useRef<Marker | null>(null)
-  const liveLocationMarkerRef = useRef<Marker | null>(null)
-  const centeredOnLiveLocationRef = useRef(false)
   const fittedInitialStopsRef = useRef(false)
   const viewportTimerRef = useRef<number | null>(null)
   const pendingCustomStopNameRef = useRef<string | null>(null)
@@ -126,9 +123,14 @@ export function ItineraryMap({
   const [selectingCustomStop, setSelectingCustomStop] = useState(false)
   const [permanentSearchError, setPermanentSearchError] = useState('')
   const [resolvingPermanentSearch, setResolvingPermanentSearch] = useState(false)
-  const [liveTracking, setLiveTracking] = useState(false)
-  const [liveLocation, setLiveLocation] = useState<{ coordinates: Coordinates; accuracy: number } | null>(null)
-  const [liveLocationError, setLiveLocationError] = useState('')
+  const {
+    liveTracking,
+    liveLocation,
+    liveLocationError,
+    startLiveTracking,
+    stopLiveTracking,
+    cleanupLiveMarker,
+  } = useMapLiveLocation({ mapRef, mapReady })
   const [completedStopIds, setCompletedStopIds] = useState<string[]>([])
   const [viewport, setViewport] = useState<Omit<MapPlaceQuery, 'categoryCodes'> | null>(null)
   const [selectedCategories, setSelectedCategories] = useState<string[]>([])
@@ -649,50 +651,21 @@ export function ItineraryMap({
       searchMarkerRef.current = null
       pickedMarkerRef.current?.remove()
       pickedMarkerRef.current = null
-      liveLocationMarkerRef.current?.remove()
-      liveLocationMarkerRef.current = null
+      cleanupLiveMarker()
       map.remove()
       mapRef.current = null
     }
-  }, [token])
+  }, [cleanupLiveMarker, token])
 
-  const renderedRouteDays = useMemo(() => {
-    if (!routingSummary?.days.length) return []
-    return routingSummary.days
-      .filter(day => {
-        if (!day.geometry || day.geometry.coordinates.length < 2) return false
-        if (!isDayRoutingCurrent(day, stops, day.date)) return false
-        return routeDisplayScope === 'all_days' || day.date === activeDay
-      })
-      .map(day => {
-        const dayIndex = Math.max(0, days.indexOf(day.date))
-        return {
-          ...day,
-          dayIndex,
-          color: dayRouteColor(dayIndex),
-          isActive: day.date === activeDay,
-        }
-      })
-  }, [activeDay, days, routeDisplayScope, routingSummary, stops])
-
-  useEffect(() => {
-    const map = mapRef.current
-    if (!map || !mapReady) return
-    const source = map.getSource('itinerary-routes') as GeoJSONSource | undefined
-    if (!source) return
-    source.setData({
-      type: 'FeatureCollection',
-      features: renderedRouteDays.map(day => ({
-        type: 'Feature',
-        properties: {
-          date: day.date,
-          color: day.color,
-          active: day.isActive,
-        },
-        geometry: day.geometry!,
-      })),
-    })
-  }, [mapReady, renderedRouteDays])
+  const renderedRouteDays = useMapRoutesLayer({
+    mapRef,
+    mapReady,
+    stops,
+    days,
+    activeDay,
+    routingSummary,
+    routeDisplayScope,
+  })
 
   useEffect(() => {
     const map = mapRef.current
@@ -757,67 +730,6 @@ export function ItineraryMap({
     const point = stop ? stopCoordinates(stop) : null
     if (point) mapRef.current?.flyTo({ center: point, zoom: 14, duration: 700 })
   }, [activeStopId, stops])
-
-  useEffect(() => {
-    if (!liveTracking) return
-    const watchId = navigator.geolocation.watchPosition(
-      position => {
-        const point: Coordinates = [position.coords.longitude, position.coords.latitude]
-        setLiveLocation({ coordinates: point, accuracy: position.coords.accuracy })
-        if (!centeredOnLiveLocationRef.current) {
-          centeredOnLiveLocationRef.current = true
-          mapRef.current?.flyTo({ center: point, zoom: 15, duration: 700 })
-        }
-      },
-      error => {
-        const message = error.code === error.PERMISSION_DENIED
-          ? 'Bạn chưa cấp quyền vị trí cho trình duyệt.'
-          : error.code === error.TIMEOUT
-            ? 'Chưa lấy được vị trí. Hãy kiểm tra GPS hoặc kết nối mạng.'
-            : 'Không thể xác định vị trí hiện tại.'
-        setLiveLocationError(message)
-        setLiveTracking(false)
-      },
-      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 15_000 },
-    )
-    return () => navigator.geolocation.clearWatch(watchId)
-  }, [liveTracking])
-
-  useEffect(() => {
-    const map = mapRef.current
-    if (!map || !mapReady || !liveLocation) {
-      if (!liveLocation) {
-        liveLocationMarkerRef.current?.remove()
-        liveLocationMarkerRef.current = null
-      }
-      return
-    }
-    if (liveLocationMarkerRef.current) {
-      liveLocationMarkerRef.current.setLngLat(liveLocation.coordinates)
-      return
-    }
-    const element = document.createElement('div')
-    element.className = 'itinerary-map-user-location'
-    element.setAttribute('aria-label', 'Vị trí hiện tại của bạn')
-    liveLocationMarkerRef.current = new mapboxgl.Marker({ element, anchor: 'center' })
-      .setLngLat(liveLocation.coordinates)
-      .addTo(map)
-  }, [liveLocation, mapReady])
-
-  const startLiveTracking = () => {
-    if (!navigator.geolocation) {
-      setLiveLocationError('Trình duyệt này không hỗ trợ theo dõi vị trí.')
-      return
-    }
-    setLiveLocationError('')
-    setLiveTracking(true)
-  }
-
-  const stopLiveTracking = () => {
-    setLiveTracking(false)
-    setLiveLocation(null)
-    centeredOnLiveLocationRef.current = false
-  }
 
   const completedDayStops = dayStops.filter(stop => completedStopIds.includes(stop.id)).length
   const popoverPlace = popoverPoiId
@@ -1227,54 +1139,18 @@ export function ItineraryMap({
       )}
 
       {pickedPoint && (
-        <div
-          role="dialog"
-          aria-label="Thêm điểm dừng tại vị trí đã chọn"
-          style={{ left: `${pickedPoint.x}px`, top: `${pickedPoint.y}px` }}
-          className="absolute z-30 w-[260px] -translate-x-1/2 -translate-y-full rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-[#1E3A5F]">Thêm điểm dừng vào lịch trình</p>
-              <p className="mt-0.5 text-[11px] tabular-nums text-slate-500">
-                {pickedPoint.coordinates[1].toFixed(5)}, {pickedPoint.coordinates[0].toFixed(5)}
-              </p>
-            </div>
-            <button
-              type="button"
-              aria-label="Đóng popover thêm điểm dừng"
-              onClick={clearPickedPoint}
-              className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            >
-              <X size={14} />
-            </button>
-          </div>
-          <p className="mt-1.5 text-[11px] leading-4 text-slate-600">
-            Tự động gợi ý địa chỉ (nếu Mapbox hỗ trợ) và mở khung chỉnh sửa điểm dừng.
-          </p>
-          <div className="mt-2.5 flex items-center justify-end gap-1.5">
-            <button
-              type="button"
-              disabled={resolvingPickedAddress}
-              onClick={clearPickedPoint}
-              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-            >
-              Hủy
-            </button>
-            <button
-              type="button"
-              disabled={resolvingPickedAddress}
-              onClick={() => {
-                const coords = pickedPoint.coordinates
-                clearPickedPoint()
-                void resolveAddressAndAddCustomStop(coords)
-              }}
-              className="rounded-lg bg-[#1E3A5F] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#294E7B] disabled:opacity-60"
-            >
-              {resolvingPickedAddress ? 'Đang lấy địa chỉ...' : 'Thêm điểm dừng'}
-            </button>
-          </div>
-        </div>
+        <MapPickedPointPopover
+          coordinates={pickedPoint.coordinates}
+          x={pickedPoint.x}
+          y={pickedPoint.y}
+          resolvingAddress={resolvingPickedAddress}
+          onClose={clearPickedPoint}
+          onConfirm={() => {
+            const coords = pickedPoint.coordinates
+            clearPickedPoint()
+            void resolveAddressAndAddCustomStop(coords)
+          }}
+        />
       )}
 
       {!mapReady && !mapError && (
