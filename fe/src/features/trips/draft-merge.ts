@@ -13,7 +13,7 @@ export interface FormPromptConflict {
   patch: Partial<PlannerInput>
 }
 
-function foldVi(value: string): string {
+function stripVietnameseDiacritics(value: string): string {
   return value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -28,16 +28,16 @@ export function detectFormPromptConflicts(
 ): FormPromptConflict[] {
   const note = form.note.trim()
   if (!note) return []
-  const foldedNote = foldVi(note)
+  const normalizedNote = stripVietnameseDiacritics(note)
   const conflicts: FormPromptConflict[] = []
 
   // Check city conflict
-  const formCityFolded = foldVi(form.city)
+  const normalizedFormCity = stripVietnameseDiacritics(form.city)
   const mentionedCities = knownCities.filter(city => {
-    const foldedCity = foldVi(city)
-    if (!foldedCity || foldedCity === formCityFolded) return false
-    const escaped = foldedCity.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(foldedNote)
+    const normalizedCity = stripVietnameseDiacritics(city)
+    if (!normalizedCity || normalizedCity === normalizedFormCity) return false
+    const escaped = normalizedCity.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(normalizedNote)
   })
   if (mentionedCities.length === 1) {
     const targetCity = mentionedCities[0]!
@@ -49,7 +49,7 @@ export function detectFormPromptConflicts(
   }
 
   // Check days conflict
-  const dayMatch = foldedNote.match(/\b(\d{1,2})\s*ngay\b/)
+  const dayMatch = normalizedNote.match(/\b(\d{1,2})\s*ngay\b/)
   if (dayMatch) {
     const noteDays = Number(dayMatch[1])
     const formDays = nights(form.startDate, form.endDate) + 1
@@ -63,7 +63,7 @@ export function detectFormPromptConflicts(
   }
 
   // Check guests conflict
-  const guestMatch = foldedNote.match(/\b(\d{1,2})\s*nguoi\b/)
+  const guestMatch = normalizedNote.match(/\b(\d{1,2})\s*nguoi\b/)
   if (guestMatch) {
     const noteGuests = Number(guestMatch[1])
     const formGuests = form.adults + form.children
@@ -95,15 +95,15 @@ function clampActivitiesIntoStop(
   newStop: Stopover,
 ): TravelActivity[] {
   return activities
-    .sort((a, b) => a.start.localeCompare(b.start))
-    .map((act, index) => {
-      const fits = act.start >= newStop.start && act.end <= newStop.end && act.start < act.end
+    .sort((left, right) => left.start.localeCompare(right.start))
+    .map((activity, index) => {
+      const fitsWithinStop = activity.start >= newStop.start && activity.end <= newStop.end && activity.start < activity.end
       return {
-        ...act,
+        ...activity,
         stopId: newStop.id,
         order: index + 1,
-        start: fits ? act.start : newStop.start,
-        end: fits ? act.end : newStop.end,
+        start: fitsWithinStop ? activity.start : newStop.start,
+        end: fitsWithinStop ? activity.end : newStop.end,
       }
     })
 }
@@ -134,14 +134,14 @@ export function mergeAiPreviewIntoDraft({
     start: normalizeDateTimeLocal(stop.start),
     end: normalizeDateTimeLocal(stop.end),
   }))
-  const incomingActivities: TravelActivity[] = preview.activities.map(act => ({
-    ...act,
-    start: normalizeDateTimeLocal(act.start),
-    end: normalizeDateTimeLocal(act.end),
-    cost: act.cost ?? 0,
+  const incomingActivities: TravelActivity[] = preview.activities.map(activity => ({
+    ...activity,
+    start: normalizeDateTimeLocal(activity.start),
+    end: normalizeDateTimeLocal(activity.end),
+    cost: activity.cost ?? 0,
   }))
 
-  const sameCity = foldVi(currentTrip.city) === foldVi(preview.trip.city)
+  const sameCity = stripVietnameseDiacritics(currentTrip.city) === stripVietnameseDiacritics(preview.trip.city)
   const sameRange =
     currentTrip.startDate === preview.trip.startDate &&
     currentTrip.endDate === preview.trip.endDate
@@ -166,10 +166,10 @@ export function mergeAiPreviewIntoDraft({
   // Index previous catalog stops by "YYYY-MM-DD::placeId" to preserve user-edited activities & costs
   const prevStopByDatePlace = new Map<string, Stopover>()
   const prevActivitiesByStopId = new Map<string, TravelActivity[]>()
-  for (const act of currentActivities) {
-    const list = prevActivitiesByStopId.get(act.stopId) ?? []
-    list.push(act)
-    prevActivitiesByStopId.set(act.stopId, list)
+  for (const activity of currentActivities) {
+    const stopActivities = prevActivitiesByStopId.get(activity.stopId) ?? []
+    stopActivities.push(activity)
+    prevActivitiesByStopId.set(activity.stopId, stopActivities)
   }
   for (const stop of currentStops) {
     if (stop.placeId) {
@@ -188,8 +188,8 @@ export function mergeAiPreviewIntoDraft({
       }
     }
     return incomingActivities
-      .filter(act => act.stopId === stop.id)
-      .map((act, index) => ({ ...act, order: index + 1 }))
+      .filter(activity => activity.stopId === stop.id)
+      .map((activity, index) => ({ ...activity, order: index + 1 }))
   }
 
   // Single-day surgical merge: keep all other days + custom stops intact
@@ -199,8 +199,8 @@ export function mergeAiPreviewIntoDraft({
       stop => stop.start.slice(0, 10) !== changedDate || !stop.placeId,
     )
     const preservedStopIds = new Set(preservedStops.map(stop => stop.id))
-    const preservedActivities = currentActivities.filter(act =>
-      preservedStopIds.has(act.stopId),
+    const preservedActivities = currentActivities.filter(activity =>
+      preservedStopIds.has(activity.stopId),
     )
 
     const replacementDayStops = incomingStops.filter(
@@ -232,8 +232,8 @@ export function mergeAiPreviewIntoDraft({
     : []
   const droppedCustomStopsCount = customStops.length - keptCustomStops.length
   const keptCustomIds = new Set(keptCustomStops.map(stop => stop.id))
-  const keptCustomActivities = currentActivities.filter(act =>
-    keptCustomIds.has(act.stopId),
+  const keptCustomActivities = currentActivities.filter(activity =>
+    keptCustomIds.has(activity.stopId),
   )
 
   const resolvedIncomingActivities = incomingStops.flatMap(resolveIncomingActivities)

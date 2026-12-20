@@ -29,34 +29,34 @@ export function HotelRoomTypePicker({ hotel, groups, checkIn, checkOut, adults, 
   if (!groups.length) return <EmptyState title="Không có phòng phù hợp"
     description="Thử tăng số phòng hoặc đổi ngày lưu trú." />
 
-  const selected = groups.flatMap(group => {
+  const selectedRoomEntries = groups.flatMap(group => {
     const roomIds = group.availableRoomIds.slice(0, quantities[group.key] ?? 0)
     return roomIds.map(roomId => ({ group, roomId }))
   })
-  const selectedCount = selected.length
+  const selectedCount = selectedRoomEntries.length
   const guestAllocation = selectedCount > 0
-    ? allocateGuestsToRooms(selected.map(item => item.group.room), adults, childAges, guestPolicies)
+    ? allocateGuestsToRooms(selectedRoomEntries.map(item => item.group.room), adults, childAges, guestPolicies)
     : null
-  const enoughCapacity = selectedCount > 0 && Boolean(guestAllocation)
-  const nightlyTotal = selected.reduce((sum, item) => sum + item.group.room.basePrice, 0)
+  const hasSufficientCapacity = selectedCount > 0 && Boolean(guestAllocation)
+  const nightlyTotal = selectedRoomEntries.reduce((sum, item) => sum + item.group.room.basePrice, 0)
   const stayTotal = nightlyTotal * stayNights
-  const roomLimit = 10
+  const maxRoomsPerBooking = 10
 
-  const changeQuantity = (group: MatchingRoomGroup, delta: number) => {
+  const handleQuantityChange = (group: MatchingRoomGroup, delta: number) => {
     setQuantities(current => {
       const currentQuantity = Math.min(current[group.key] ?? 0, group.availableRoomIds.length)
-      const maxQuantity = Math.min(group.availableRoomIds.length, roomLimit - (selectedCount - currentQuantity))
+      const maxQuantity = Math.min(group.availableRoomIds.length, maxRoomsPerBooking - (selectedCount - currentQuantity))
       const nextQuantity = Math.max(0, Math.min(maxQuantity, currentQuantity + delta))
       return { ...current, [group.key]: nextQuantity }
     })
   }
 
-  const proceed = () => {
-    if (!enoughCapacity || stayNights <= 0 || selectedCount > roomLimit) return
+  const handleProceedToCheckout = () => {
+    if (!hasSufficientCapacity || stayNights <= 0 || selectedCount > maxRoomsPerBooking) return
     const query = new URLSearchParams({
       hotelId: hotel.id,
-      roomId: selected[0]?.roomId ?? '',
-      roomIds: JSON.stringify(selected.map(item => item.roomId)),
+      roomId: selectedRoomEntries[0]?.roomId ?? '',
+      roomIds: JSON.stringify(selectedRoomEntries.map(item => item.roomId)),
       checkIn,
       checkOut,
       rooms: String(selectedCount),
@@ -92,9 +92,9 @@ export function HotelRoomTypePicker({ hotel, groups, checkIn, checkOut, adults, 
         <div className="flex min-w-36 flex-row items-center justify-between gap-3 border-t border-slate-100 pt-3 sm:flex-col sm:items-end sm:justify-center sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
           <p className="text-lg font-semibold text-[#1E3A5F]">{currency(room.basePrice)}<span className="ml-1 text-xs font-normal text-slate-500">/ đêm</span></p>
           <div className="flex items-center gap-2">
-            <Button type="button" variant="secondary" size="icon" aria-label={`Giảm ${room.name}`} disabled={!quantity} onClick={() => changeQuantity(group, -1)}><Minus size={16} /></Button>
+            <Button type="button" variant="secondary" size="icon" aria-label={`Giảm ${room.name}`} disabled={!quantity} onClick={() => handleQuantityChange(group, -1)}><Minus size={16} /></Button>
             <span className="w-6 text-center text-sm font-semibold" aria-live="polite">{quantity}</span>
-            <Button type="button" variant="secondary" size="icon" aria-label={`Tăng ${room.name}`} disabled={availableCount <= quantity || selectedCount >= roomLimit} onClick={() => changeQuantity(group, 1)}><Plus size={16} /></Button>
+            <Button type="button" variant="secondary" size="icon" aria-label={`Tăng ${room.name}`} disabled={availableCount <= quantity || selectedCount >= maxRoomsPerBooking} onClick={() => handleQuantityChange(group, 1)}><Plus size={16} /></Button>
           </div>
         </div>
       </Card>
@@ -103,9 +103,9 @@ export function HotelRoomTypePicker({ hotel, groups, checkIn, checkOut, adults, 
       <div>
         <p className="font-semibold">{selectedCount} phòng · {stayNights} đêm</p>
         <p className="mt-1 text-sm text-slate-500">Tạm tính {currency(stayTotal)}</p>
-        {selectedCount > 0 && !enoughCapacity && <p className="mt-1 text-sm text-red-700">Cấu hình phòng chưa đáp ứng {adults} người lớn{children ? ` và trẻ ${childAges.map(age => `${age} tuổi`).join(', ')}` : ''}. Hãy chọn thêm phòng hoặc loại phòng khác.</p>}
+        {selectedCount > 0 && !hasSufficientCapacity && <p className="mt-1 text-sm text-red-700">Cấu hình phòng chưa đáp ứng {adults} người lớn{children ? ` và trẻ ${childAges.map(age => `${age} tuổi`).join(', ')}` : ''}. Hãy chọn thêm phòng hoặc loại phòng khác.</p>}
       </div>
-      <Button disabled={!enoughCapacity || stayNights <= 0} onClick={proceed}>Tiếp tục đặt phòng</Button>
+      <Button disabled={!hasSufficientCapacity || stayNights <= 0} onClick={handleProceedToCheckout}>Tiếp tục đặt phòng</Button>
     </Card>
   </div>
 }
