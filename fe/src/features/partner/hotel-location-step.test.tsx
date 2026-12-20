@@ -26,6 +26,14 @@ vi.mock('mapbox-gl', () => ({
   },
 }))
 vi.mock('@/lib/use-mapbox-token', () => ({ useMapboxToken: () => 'test-token' }))
+vi.mock('@/lib/mapbox-geocoding', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/mapbox-geocoding')>('@/lib/mapbox-geocoding')
+  return {
+    ...actual,
+    searchMapboxAddresses: vi.fn().mockResolvedValue([]),
+    reverseGeocodeMapboxAddress: vi.fn().mockResolvedValue(null),
+  }
+})
 
 const sampleHotel: PartnerHotel = {
   id: 'bdcee652-3860-4f7e-82d3-918c77088976',
@@ -91,6 +99,7 @@ describe('PartnerHotelFormPage location step', () => {
     renderLocationStep()
 
     expect(await screen.findByLabelText('Địa chỉ')).toHaveValue(sampleHotel.address)
+    expect(screen.getAllByLabelText('Địa chỉ')).toHaveLength(1)
     expect(screen.queryByRole('button', { name: /Sửa vị trí|Chọn vị trí/ })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Bản đồ chọn vị trí khách sạn')).toBeInTheDocument()
     expect(screen.getByLabelText('Vĩ độ khách sạn')).toHaveValue(21.0273111)
