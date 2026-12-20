@@ -1,10 +1,14 @@
+import type { UserSummary } from '../../users/interfaces/user.repository.interface';
 import { HotelDocumentEntity } from '../entities/hotel-document.entity';
 import { HotelReviewHistoryEntity } from '../entities/hotel-review-history.entity';
 import { HotelEntity } from '../entities/hotel.entity';
 import { toHotelImageResponse } from './hotel-image.mapper';
 import {
+  AdminHotelListResponse,
+  AdminHotelResponse,
   HotelDocumentResponse,
   HotelListResponse,
+  HotelOwnerSummaryResponse,
   HotelResponse,
   HotelReviewHistoryResponse,
 } from '../dtos/responses/hotel.response';
@@ -49,6 +53,46 @@ export class HotelMapper {
   ): HotelListResponse {
     return {
       data: hotels.map((hotel) => this.toResponse(hotel)),
+      meta: { page, limit, total },
+    };
+  }
+
+  static toOwnerSummary(
+    owner: UserSummary | undefined,
+  ): HotelOwnerSummaryResponse | null {
+    if (!owner) return null;
+    const name =
+      owner.displayName?.trim() ||
+      [owner.firstName, owner.lastName].filter(Boolean).join(' ').trim() ||
+      owner.username;
+    return {
+      id: owner.id,
+      name,
+      username: owner.username,
+      email: owner.email,
+    };
+  }
+
+  static toAdminResponse(
+    hotel: HotelEntity,
+    owner?: UserSummary,
+  ): AdminHotelResponse {
+    return Object.assign(new AdminHotelResponse(), this.toResponse(hotel), {
+      owner: this.toOwnerSummary(owner),
+    });
+  }
+
+  static toAdminListResponse(
+    hotels: HotelEntity[],
+    owners: Map<string, UserSummary>,
+    page: number,
+    limit: number,
+    total: number,
+  ): AdminHotelListResponse {
+    return {
+      data: hotels.map((hotel) =>
+        this.toAdminResponse(hotel, owners.get(hotel.ownerUserId)),
+      ),
       meta: { page, limit, total },
     };
   }

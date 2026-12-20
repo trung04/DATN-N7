@@ -74,7 +74,9 @@ describe('HotelsService', () => {
   let repository: jest.Mocked<HotelRepository>;
   let hotelOwnersService: jest.Mocked<Pick<HotelOwnersService, 'findByUserId'>>;
   let placesService: jest.Mocked<Pick<PlacesService, 'findById'>>;
-  let usersService: jest.Mocked<Pick<UsersService, 'findById'>>;
+  let usersService: jest.Mocked<
+    Pick<UsersService, 'findById' | 'findSummariesByIds'>
+  >;
   let service: HotelsService;
 
   beforeEach(() => {
@@ -95,7 +97,10 @@ describe('HotelsService', () => {
     };
     hotelOwnersService = { findByUserId: jest.fn() };
     placesService = { findById: jest.fn() };
-    usersService = { findById: jest.fn() };
+    usersService = {
+      findById: jest.fn(),
+      findSummariesByIds: jest.fn(),
+    };
     service = new HotelsService(
       repository,
       hotelOwnersService as unknown as HotelOwnersService,
@@ -397,6 +402,24 @@ describe('HotelsService', () => {
 
     await expect(service.findNamesByIds([hotelId])).resolves.toBe(names);
     expect(repository.findNamesByIds).toHaveBeenCalledWith([hotelId]);
+  });
+
+  it('delegates batch owner summary lookups to usersService', async () => {
+    const summary = {
+      id: ownerUserId,
+      username: 'owner1',
+      email: 'owner1@example.com',
+      displayName: 'Nguyễn Văn An',
+      firstName: 'An',
+      lastName: 'Nguyễn',
+    };
+    const summaries = new Map([[ownerUserId, summary]]);
+    usersService.findSummariesByIds.mockResolvedValue(summaries);
+
+    await expect(service.findOwnerSummaries([ownerUserId])).resolves.toBe(
+      summaries,
+    );
+    expect(usersService.findSummariesByIds).toHaveBeenCalledWith([ownerUserId]);
   });
 
   it('forwards ids filter when listing public hotels', async () => {

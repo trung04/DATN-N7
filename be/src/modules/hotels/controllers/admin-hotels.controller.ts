@@ -19,8 +19,8 @@ import {
 import { ListHotelsRequest } from '../dtos/requests/list-hotels.request';
 import { ReviewHotelRequest } from '../dtos/requests/review-hotel.request';
 import {
-  HotelListResponse,
-  HotelResponse,
+  AdminHotelListResponse,
+  AdminHotelResponse,
   HotelReviewHistoryResponse,
 } from '../dtos/responses/hotel.response';
 import { HotelMapper } from '../mappers/hotel.mapper';
@@ -33,13 +33,17 @@ export class AdminHotelsController {
   constructor(private readonly hotelsService: HotelsService) {}
 
   @Get()
-  @ApiListOperation('List hotels for review', HotelListResponse)
+  @ApiListOperation('List hotels for review', AdminHotelListResponse)
   async findPage(
     @Query() query: ListHotelsRequest,
-  ): Promise<HotelListResponse> {
+  ): Promise<AdminHotelListResponse> {
     const page = await this.hotelsService.findReviewPage(query);
-    return HotelMapper.toListResponse(
+    const owners = await this.hotelsService.findOwnerSummaries(
+      page.items.map((hotel) => hotel.ownerUserId),
+    );
+    return HotelMapper.toAdminListResponse(
       page.items,
+      owners,
       query.page,
       query.limit,
       page.total,
@@ -57,22 +61,28 @@ export class AdminHotelsController {
   }
 
   @Get(':hotelId')
-  @ApiDetailOperation('Get a hotel for review', HotelResponse, 'hotelId')
+  @ApiDetailOperation('Get a hotel for review', AdminHotelResponse, 'hotelId')
   async findById(
     @Param('hotelId', new ParseUUIDPipe({ version: '4' })) id: string,
-  ): Promise<HotelResponse> {
-    return HotelMapper.toResponse(await this.hotelsService.findForReview(id));
+  ): Promise<AdminHotelResponse> {
+    const hotel = await this.hotelsService.findForReview(id);
+    const owners = await this.hotelsService.findOwnerSummaries([
+      hotel.ownerUserId,
+    ]);
+    return HotelMapper.toAdminResponse(hotel, owners.get(hotel.ownerUserId));
   }
 
   @Patch(':hotelId/status')
-  @ApiUpdateOperation('Review or change hotel status', HotelResponse, 'hotelId')
+  @ApiUpdateOperation('Review or change hotel status', AdminHotelResponse, 'hotelId')
   async review(
     @CurrentUser() user: UserEntity,
     @Param('hotelId', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() input: ReviewHotelRequest,
-  ): Promise<HotelResponse> {
-    return HotelMapper.toResponse(
-      await this.hotelsService.review(id, user.id, input),
-    );
+  ): Promise<AdminHotelResponse> {
+    const hotel = await this.hotelsService.review(id, user.id, input);
+    const owners = await this.hotelsService.findOwnerSummaries([
+      hotel.ownerUserId,
+    ]);
+    return HotelMapper.toAdminResponse(hotel, owners.get(hotel.ownerUserId));
   }
 }
