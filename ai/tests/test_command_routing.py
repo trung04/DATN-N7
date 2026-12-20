@@ -123,6 +123,24 @@ class CommandApiTests(unittest.TestCase):
 
 
 class CommandPlanTests(unittest.TestCase):
+    def test_selected_hotel_is_first_only_on_selected_day_and_not_auto_generated(self):
+        from app.modules.trip_planner.schemas import TripRequest
+        from app.modules.trip_planner.itinerary_optimizer import PlanningEngine
+        self.plan();before=self.snapshot()
+        self.seed(discovery.fixtures.place('hotel',name='Villa đã chọn',place_type='Hotel',opening_hours='24/7',duration_minutes=None))
+        with patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=self.matrix):
+            generated=PlanningEngine(self.app.state.recommendation).build(TripRequest.model_validate(before['request']))
+        self.assertNotIn('hotel',{a['place_id'] for d in generated['days'] for a in d['activities']})
+        with patch('app.llm.client.GeminiClient.propose_tool',side_effect=AssertionError('No LLM')),patch('app.llm.client.GeminiClient.generate',side_effect=AssertionError('No LLM')),patch('app.modules.trip_planner.ors_matrix.OrsMatrix.build',side_effect=self.matrix):
+            result=self.request('/add [place:hotel] day:2')
+        self.assertEqual(result['status'],'preview_updated',result)
+        after=self.snapshot()
+        self.assertEqual(after['result']['days'][1]['activities'][0]['place_id'],'hotel')
+        self.assertEqual(after['result']['days'][0],before['result']['days'][0])
+        self.assertEqual(after['result']['days'][2],before['result']['days'][2])
+        self.assertEqual({a['place_id'] for a in after['result']['days'][1]['activities']},{a['place_id'] for a in before['result']['days'][1]['activities']}|{'hotel'})
+        self.assertEqual(result['message'],'Mình đã thêm Villa đã chọn vào ngày 2 theo yêu cầu của bạn.')
+
     def test_decrease_and_increase_pace_with_required_evening_stop(self):
         from app.modules.trip_planner.schemas import TripRequest,minutes
         from app.workflows.draft_planning_workflow import DraftPlanningWorkflow

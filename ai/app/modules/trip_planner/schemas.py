@@ -50,6 +50,7 @@ class TripRequest(Contract):
     fill_day: bool = False
     day_stop_limits: dict[int,int] = Field(default_factory=dict,max_length=14)
     day_activity_limits: dict[int,int] = Field(default_factory=dict,max_length=14)
+    day_start_place_ids: dict[int,Identifier] = Field(default_factory=dict,max_length=14)
     include_types: list[Literal["Attraction", "Restaurant"]] = Field(default_factory=lambda: ["Attraction", "Restaurant"], min_length=1, max_length=2)
     daily_window: TimeWindow = Field(default_factory=lambda: TimeWindow(start="09:00", end="18:00"))
     day_windows: dict[int, TimeWindow] = Field(default_factory=dict, max_length=14)
@@ -109,6 +110,7 @@ class TripRequest(Contract):
             raise ValueError("day_windows phải nằm trong số ngày chuyến đi")
         if any(day<1 or day>self.days or count<1 or count>30 for day,count in self.day_stop_limits.items()):raise ValueError('day_stop_limits must contain valid days and 1–30 stops')
         if any(day<1 or day>self.days or value<30 or value>1440 for day,value in self.day_activity_limits.items()):raise ValueError('Invalid per-day activity budget')
+        if any(day<1 or day>self.days for day in self.day_start_place_ids):raise ValueError('Invalid first-stop day')
         if any(v < 10 or v > 720 for v in self.duration_overrides.values()):
             raise ValueError("Thời lượng override phải trong [10,720] phút")
         if len(set(self.required_place_ids)) != len(self.required_place_ids):

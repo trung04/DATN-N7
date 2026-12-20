@@ -27,6 +27,8 @@ def assert_plan_valid(store,request,result,allow_partial=False):
         ids=[a['place_id'] for d in result['days'] for a in d['activities']]
         selected={r['id']:json.loads(r['data']) for r in store.places_by_ids(ids)}
     for index,day in enumerate(result['days'],1):
+        first_id=request.day_start_place_ids.get(index)
+        if first_id and (not day['activities'] or day['activities'][0]['place_id']!=first_id):raise PlanningInfeasible('Hotel start stop must remain first in its selected day')
         expected=request.start_date+timedelta(days=index-1)
         if day['day']!=index or day['date']!=expected.isoformat():raise PlanningInfeasible('Invalid itinerary day/date sequence')
         if day.get('routing') and day['routing']['transport']!=request.transport:raise PlanningInfeasible('Day transport mismatch')

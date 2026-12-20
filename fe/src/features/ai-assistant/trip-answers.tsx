@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
 import { Check, Plus } from 'lucide-react'
 import type { TripAnswerEntry, TripAnswersHandle } from './types'
-import { experienceOptions } from './experience-options'
+import { experienceOptions, extraHoiAnExperiences, hoiAnExperiences } from './experience-options'
 import { suggestionChipClass } from './suggestion-styles'
 
 const groups = [
@@ -26,6 +26,11 @@ export const TripAnswers = forwardRef<
   const [answers, setAnswers] = useState<Record<string, string[]>>({})
   const [other, setOther] = useState<Record<string, boolean>>({})
   const [showAllExperiences, setShowAllExperiences] = useState(false)
+  const city = knownCity || answers.city?.[0] || ''
+  const isHoiAn = city.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase() === 'hoi an'
+  const cityExperiences = isHoiAn
+    ? [...hoiAnExperiences.slice(0, 3), ...extraHoiAnExperiences.filter(option => showAllExperiences || answers.interests?.includes(option)), hoiAnExperiences[3]]
+    : experienceOptions(city).filter((option, index) => showAllExperiences || index < 5 || answers.interests?.includes(option))
 
   const choose = (key: string, value: string, multi = false) =>
     setAnswers(current => ({
@@ -78,16 +83,18 @@ export const TripAnswers = forwardRef<
     <div aria-label="Câu hỏi cho chuyến đi" className="space-y-5 bg-white py-1">
       {groups.filter(group => (!paceOnly || group.key === 'pace') && !(group.key === 'city' && knownCity) && !(group.key === 'days' && knownDays)).map(group => (
         <section key={group.key} className="space-y-3">
-          <h4 className="text-base font-semibold leading-6 text-[#003b1d]">{paceOnly ? 'Bạn muốn đổi nhịp độ chuyến đi như thế nào?' : group.question}</h4>
-          <div className="flex flex-wrap gap-x-2.5 gap-y-2">
-            {(group.key === 'interests' ? experienceOptions(knownCity || answers.city?.[0]).filter((option, index) => showAllExperiences || index < 5 || answers.interests?.includes(option)) : group.options).map(option => {
+          <h4 className="text-base font-semibold leading-6 text-[#003b1d]">{paceOnly ? 'Bạn muốn đổi nhịp độ chuyến đi như thế nào?' : group.key === 'interests' && isHoiAn ? 'Bạn muốn khám phá gì ở Hội An?' : group.question}</h4>
+          <div className={group.key === 'interests' && isHoiAn
+            ? 'flex flex-wrap gap-x-2.5 gap-y-2'
+            : 'flex flex-wrap gap-x-2.5 gap-y-2'}>
+            {(group.key === 'interests' ? cityExperiences : group.options).map(option => {
               const pressed = answers[group.key]?.includes(option) ?? false
               return (
                 <button
                   key={option}
                   type="button"
                   disabled={busy}
-                  className={chip}
+                  className={isHoiAn && group.key === 'interests' && option === hoiAnExperiences[3] ? `${chip} min-w-0 basis-[calc(100%-8rem)]` : chip}
                   aria-pressed={pressed}
                   onClick={() => {
                     choose(group.key, option, Boolean(group.multi))

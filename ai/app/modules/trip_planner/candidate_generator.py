@@ -18,7 +18,8 @@ class CandidateGenerator:
         self.rec=rec
     def generate(self, req, required=None, excluded=None, query=None):
         remote=getattr(self.rec,'remote_retrieval',False)
-        initial_ids=set(req.required_place_ids if required is None else required)|set(req.selected_place_ids)|set(req.optional_place_ids)
+        hotel_starts=set(req.day_start_place_ids.values())
+        initial_ids=set(req.required_place_ids if required is None else required)|set(req.selected_place_ids)|set(req.optional_place_ids)|hotel_starts
         source=(self.rec.store.places_by_ids(initial_ids) if remote else self.rec.store.places())
         rows = {r["id"]:json.loads(r["data"]) for r in source}
         excluded = set(req.excluded_place_ids) | set(excluded or [])
@@ -39,7 +40,7 @@ class CandidateGenerator:
         if missing:
             raise ValueError("Địa điểm bắt buộc không tồn tại: "+", ".join(sorted(missing)))
         blocked = [pid for pid in required if pid in excluded or not rows[pid]["active"] or
-                   folded(rows[pid]["city"]) != folded(req.city) or rows[pid]["place_type"] not in req.include_types or
+                   folded(rows[pid]["city"]) != folded(req.city) or (rows[pid]["place_type"] not in req.include_types and not (pid in hotel_starts and rows[pid]['place_type']=='Hotel')) or
                    rows[pid]["latitude"] is None or rows[pid]["longitude"] is None]
         if blocked:
             raise ValueError("Địa điểm bắt buộc bị loại, sai thành phố/loại hoặc thiếu tọa độ: "+", ".join(sorted(blocked)))
@@ -93,7 +94,7 @@ class CandidateGenerator:
                 if any(re.search(r'\b'+re.escape(folded(t))+r'\b',content) for t in req.avoided_preferences):scores[pid]*=.5
         if req.selected_place_ids:
             scores={pid:scores.get(pid,.5) for pid in req.selected_place_ids if pid not in excluded and rows[pid]['active']
-                    and folded(rows[pid]['city'])==folded(req.city) and rows[pid]['place_type'] in req.include_types
+                    and folded(rows[pid]['city'])==folded(req.city) and (rows[pid]['place_type'] in req.include_types or pid in hotel_starts and rows[pid]['place_type']=='Hotel')
                     and rows[pid]['latitude'] is not None and rows[pid]['longitude'] is not None}
             if len(scores)!=len(req.selected_place_ids):raise ValueError('Selected place is inactive, filtered or missing coordinates')
         ordered = sorted(scores,key=lambda pid:(-int(pid in required),-scores[pid],pid))[:max(req.candidate_limit,len(required))]

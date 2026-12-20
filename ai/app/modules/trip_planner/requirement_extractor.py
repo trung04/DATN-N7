@@ -89,7 +89,7 @@ class RequirementExtractor:
 
     def llm(self,message,context):
         from app.llm.client import GeminiClient
-        return GeminiClient().extract(message,context,RequirementFields)
+        return GeminiClient().extract(message,context,RequirementFields)    
 
     def extract(self,message,context=None,use_llm=False,fields_override=None,strict_fields_override=False):
         text=folded(message)
@@ -322,10 +322,10 @@ class RequirementExtractor:
         if 'may bay' in text and not explicit_transport and not (context or {}).get('transport'):
             draft.pop('transport',None)
         if fields.get('city') and (context or {}).get('city') and folded(fields['city'])!=folded(context['city']):
-            for key in ('required_place_ids','optional_place_ids','excluded_place_ids','selected_place_ids','start_location','end_location','opening_overrides','duration_overrides','visit_windows'):
+            for key in ('required_place_ids','optional_place_ids','excluded_place_ids','selected_place_ids','start_location','end_location','opening_overrides','duration_overrides','visit_windows','day_start_place_ids'):
                 draft.pop(key,None)
         if fields.get('days'):
-            for key in ('day_windows','day_stop_limits','day_activity_limits'):
+            for key in ('day_windows','day_stop_limits','day_activity_limits','day_start_place_ids'):
                 if key in draft:draft[key]={k:v for k,v in draft[key].items() if int(k)<=fields['days']}
         unresolved=[]
         needs_names=any(fields.get(k) for k in ('required_place_names','excluded_place_names','optional_place_names'))

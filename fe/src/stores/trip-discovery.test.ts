@@ -13,7 +13,7 @@ describe('Trip discovery lifecycle', () => {
     seed()
     if (action === 'initBlankAiDraft') useTripDraftStore.getState().initBlankAiDraft('guest')
     else useTripDraftStore.getState()[action]()
-    expect(useTripDiscoveryStore.getState()).toMatchObject({ turns: [], activeId: null, selectedId: null, visible: false, conversationIds: {} })
+    expect(useTripDiscoveryStore.getState()).toMatchObject({ turns: [], activeId: null, selectedId: null, visible: false, conversationIds: {}, visibleCounts: {} })
     const persisted = JSON.parse(sessionStorage.getItem('smarttravel.trip-discovery') ?? '{}')
     expect(persisted.state.turns).toEqual([])
     expect(persisted.state.conversationIds).toEqual({})

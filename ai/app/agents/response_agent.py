@@ -66,7 +66,7 @@ def tool_evidence(output):
              for k, v in row.items() if k in ('name', 'city', 'place_type', 'description',
                  'address', 'rating', 'review_count', 'opening_hours', 'duration_minutes',
                  'amenities','tags','suitable_for','missing_fields','reasons')}
-            for row in rows[:5]
+            for row in rows[:10 if output.get('discovery') else 5]
         ]
         evidence['shown'] = len(evidence['places'])
         evidence['warnings'] = [str(w)[:300] for w in result.get('warnings', [])[:4]]
@@ -99,7 +99,10 @@ def present(message, output, confirmed_state=None):
     try:
         # Prose is optional: don't spend another full 30 seconds after the plan
         # has already been computed when Gemini is overloaded.
-        answer = GeminiClient().generate(RESPONSE_SYSTEM, payload, GroundedResponse,timeout_seconds=8).answer.strip()
+        system=RESPONSE_SYSTEM
+        if output.get('discovery'):
+            system+='\nFor discovery, introduce only the supplied top places (up to 10) in their ranked order with brief descriptions. The list and map initially show these places. Mention Xem thêm địa điểm if the traveler wants more. Do not invent further names or claim the full catalog is displayed.'
+        answer = GeminiClient().generate(system, payload, GroundedResponse,timeout_seconds=8).answer.strip()
         # A prose-only pass must not reinterpret a nonempty tool result as empty.
         if evidence.get('places') and re.search(r'(?:không|chưa)\s+(?:tìm\s+)?(?:thấy|có)\s+(?:địa điểm|kết quả)|no\s+(?:matching\s+)?(?:results|places)',answer,re.I):
             return None

@@ -33,6 +33,8 @@ def _stage(conversation,old,draft_id,query,request,trial,pid,day,rebuild=False,r
         metadata=rec.store.place_display_metadata([a['place_id'] for a in activities])
         for a in activities:a.update({k:v for k,v in metadata.get(a['place_id'],{}).items() if v is not None})
     activity=next(a for d in trial['days'] for a in d['activities'] if a['place_id']==pid)
+    if activity.get('place_type')=='Hotel':
+        trial['warnings']=list(dict.fromkeys([*trial.get('warnings',[]),'Khách sạn được thêm theo lựa chọn người dùng làm điểm dừng đầu ngày, chưa phải xác nhận đặt phòng hoặc giờ nhận phòng. Thời gian dừng 30 phút là ước tính, có thể điều chỉnh.']))
     before={a['place_id']:a for d in old['result']['days'] for a in d['activities']}
     after={a['place_id']:a for d in trial['days'] for a in d['activities']}
     removed=[a['name'] for key,a in before.items() if key not in after]
@@ -126,7 +128,7 @@ def propose_addition(rec, body, conversation, fields):
     if selected_id:
         selected=json.loads(rec.store.place(selected_id)['data'])
         if (not selected.get('active') or folded(selected['city'])!=folded(request.city)
-                or selected['place_type'] not in request.include_types
+                or (selected['place_type'] not in request.include_types and selected['place_type']!='Hotel')
                 or selected['latitude'] is None or selected['longitude'] is None):
             return {'status':'needs_clarification','message':'Địa điểm đã chọn không phù hợp với điểm đến hoặc thiếu dữ liệu để xếp lịch.'}
         named=selected['name']
@@ -210,16 +212,21 @@ def propose_addition(rec, body, conversation, fields):
         if pid in excluded:
             continue
         for day in ordered_days:
+            if selected is not None and selected['place_type']=='Hotel' and day['day'] in request.day_start_place_ids:
+                return {'status':'needs_clarification','message':'Ngày này đã có khách sạn ở đầu lịch. Bạn bỏ hoặc thay khách sạn đó trước khi chọn nơi lưu trú khác nhé.'}
             if len(day['activities']) >= 30:
                 continue
             if attempts >= 3:
                 break
             attempts += 1
             edit = DayEdit(user_id=body.user_id, expected_version=old['version'], add_place_ids=[pid], target_stops=len(day['activities']) + 1)
-            alternatives=[base_request]
+            day_request=base_request.model_copy(deep=True)
+            if selected is not None and selected['place_type']=='Hotel':
+                day_request.day_start_place_ids[day['day']]=pid
+            alternatives=[day_request]
             if not window_locked(body.message):
                 for extra_minutes in (60,120):
-                    extended=_extend_window(base_request,day['day'],extra_minutes)
+                    extended=_extend_window(day_request,day['day'],extra_minutes)
                     if extended is not None and all(extended.day_windows!=item.day_windows for item in alternatives):alternatives.append(extended)
                 for candidate_request in list(alternatives):
                     flexible=_relax_pace_budget(candidate_request,day['day'],conversation,body.message)

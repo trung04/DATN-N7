@@ -173,8 +173,7 @@ def make_queries(catalog):
 
 @lru_cache(maxsize=32768)
 def evidence_text(text):
-    # Accent folding belongs to entity lookup, not semantic evidence: "hàng"
-    # is not "hang", "Đông" is not "động", and "chạy" is not "chay".
+    
     return ' '+re.sub(r'[\W_]+',' ',unicodedata.normalize('NFC',str(text)).casefold()).strip()+' '
 
 def has(text,terms):
