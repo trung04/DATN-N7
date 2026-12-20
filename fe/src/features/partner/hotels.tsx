@@ -235,10 +235,17 @@ export function PartnerHotelFormPage() {
             <FormField label="Giờ nhận phòng"><input type="time" required disabled={busy || locked} value={form.checkInTime} onChange={event => updateField('checkInTime', event.target.value)} /></FormField>
             <FormField label="Giờ trả phòng"><input type="time" required disabled={busy || locked} value={form.checkOutTime} onChange={event => updateField('checkOutTime', event.target.value)} /></FormField>
           </div>}
-          {step === 2 && <>
-            <FormField label="Địa chỉ"><input required pattern=".*\S.*" maxLength={500} disabled={busy || locked} value={form.address} onChange={event => updateField('address', event.target.value)} /></FormField>
-            <HotelLocationPicker latitude={form.latitude} longitude={form.longitude} address={form.address} disabled={busy || locked} onChange={updateLocation} />
-          </>}
+          {step === 2 && (
+            <HotelLocationPicker
+              latitude={form.latitude}
+              longitude={form.longitude}
+              address={form.address}
+              disabled={busy || locked}
+              required
+              onChange={updateLocation}
+              onAddressChange={value => updateField('address', value)}
+            />
+          )}
         </form>}
 
         {hotel && <>
