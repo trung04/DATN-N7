@@ -15,7 +15,7 @@ export function NotificationsPage() {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
   const notifications = useQuery({
-    queryKey: ['notifications', user?.id, page],
+    queryKey: queryKeys.notificationPage(user?.id, page),
     queryFn: () => api.notifications(page, 20),
     enabled: user?.role === 'tourist',
   })

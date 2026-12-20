@@ -19,6 +19,7 @@ import { travelImage } from '@/lib/travel-images'
 import { useSearchDraft } from '@/lib/use-search-filters'
 import { day, errorMessage, nights, todayPlus } from '@/lib/utils'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { HotelCard } from '../components/hotel-card'
 import { HOTELS_PER_PAGE, hotelPageTokens, MAX_SEARCH_CHILDREN } from '../components/hotel-display'
 
@@ -71,12 +72,12 @@ export function HotelsPage() {
   const hotelIds = useMemo(() => hotels.map(hotel => hotel.id), [hotels])
 
   const availabilityQuery = useQuery({
-    queryKey: ['room-availability', 'all-hotels', checkIn, checkOut],
+    queryKey: queryKeys.roomAvailability('all-hotels', checkIn, checkOut),
     queryFn: () => api.searchRoomAvailability({ checkInDate: checkIn, checkOutDate: checkOut }),
     enabled: validDates,
   })
   const guestPoliciesQuery = useQuery({
-    queryKey: ['room-guest-policies', 'hotel-search', hotelIds],
+    queryKey: queryKeys.roomGuestPolicies('hotel-search', hotelIds),
     queryFn: () => api.roomGuestPolicies(hotelIds),
     enabled: hotelIds.length > 0,
     staleTime: 5 * 60 * 1000,

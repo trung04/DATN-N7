@@ -5,6 +5,7 @@ import { Feedback, FormField } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/lib/utils'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
 import type { TwoFactorSetup } from '@/types/domain'
 
@@ -104,7 +105,7 @@ export function TwoFactorSecuritySection() {
                   setTwoFactorSetup(null)
                   setTwoFactorCode('')
                   if (user) login({ ...user, isTwoFactorEnabled: true })
-                  await queryClient.invalidateQueries({ queryKey: ['my-profile', user?.id] })
+                  await queryClient.invalidateQueries({ queryKey: queryKeys.myProfile(user?.id) })
                 } catch (cause) {
                   setSecurityMessage(errorMessage(cause))
                 } finally {
@@ -159,7 +160,7 @@ export function TwoFactorSecuritySection() {
               }
               setTwoFactorAction(null)
               setTwoFactorCode('')
-              await queryClient.invalidateQueries({ queryKey: ['my-profile', user?.id] })
+              await queryClient.invalidateQueries({ queryKey: queryKeys.myProfile(user?.id) })
             } catch (cause) {
               setSecurityMessage(errorMessage(cause))
             } finally {

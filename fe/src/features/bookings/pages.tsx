@@ -15,6 +15,7 @@ import { currency, day, dateTime, errorMessage, formatStatus } from '@/lib/utils
 import { useSession } from '@/stores/session'
 import { useBooking, useBookingsPage } from '@/hooks/data'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import type { Booking, PaymentStatus } from '@/types/domain'
 import { BookingCancellationDialog } from './booking-cancellation-dialog'
 
@@ -43,7 +44,7 @@ function CancellationSnapshot({ booking }: { booking: Booking }) {
 
 function BookingReviewForm({ bookingId }: { bookingId: string }) {
   const queryClient = useQueryClient()
-  const savedReview = useQuery({ queryKey: ['my-booking-review', bookingId], queryFn: () => api.myBookingReview(bookingId) })
+  const savedReview = useQuery({ queryKey: queryKeys.myBookingReview(bookingId), queryFn: () => api.myBookingReview(bookingId) })
   const [stars, setStars] = useState(0)
   const [content, setContent] = useState('')
   const [message, setMessage] = useState('')
@@ -53,8 +54,8 @@ function BookingReviewForm({ bookingId }: { bookingId: string }) {
     event.preventDefault(); setBusy(true); setMessage('')
     try {
       await api.createBookingReview(bookingId, stars, content)
-      await queryClient.invalidateQueries({ queryKey: ['my-booking-review', bookingId] })
-      await queryClient.invalidateQueries({ queryKey: ['managed-reviews'] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.myBookingReview(bookingId) })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.managedReviewsRoot })
       setMessage('Đã gửi đánh giá, đánh giá đang chờ kiểm duyệt.')
     } catch (error) { setMessage(errorMessage(error)) } finally { setBusy(false) }
   }
@@ -133,9 +134,9 @@ function usePayosPaymentRefresh(booking: Booking | undefined, status: PaymentSta
         const updated = await api.refreshPayosPayment(bookingId)
         if (stop || updated.paymentStatus === 'PAYMENT_PENDING') return
         stop = true
-        const tasks = [refetch(), queryClient.invalidateQueries({ queryKey: ['tourist-bookings'] })]
+        const tasks = [refetch(), queryClient.invalidateQueries({ queryKey: queryKeys.touristBookingsRoot })]
         if (updated.bookingStatus === 'CANCELLED' || updated.bookingStatus === 'CONFIRMED') {
-          tasks.push(queryClient.invalidateQueries({ queryKey: ['room-availability'] }))
+          tasks.push(queryClient.invalidateQueries({ queryKey: queryKeys.roomAvailabilityRoot }))
         }
         await Promise.all(tasks)
       } catch {
@@ -181,9 +182,9 @@ export function BookingDetailPage() {
   const canCancel = holdingRoom || (booking.status === 'CONFIRMED' && booking.cancellationAllowedNow === true)
   const onCancelled = async () => {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['tourist-booking'] }),
-      queryClient.invalidateQueries({ queryKey: ['tourist-bookings'] }),
-      queryClient.invalidateQueries({ queryKey: ['room-availability'] }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.touristBookingRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.touristBookingsRoot }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.roomAvailabilityRoot }),
     ])
     setCancelOpen(false)
     setCancelledBookingId(booking.id)

@@ -6,6 +6,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useMyPreference, usePreferenceOptions } from '@/hooks/data'
 import { currency, errorMessage } from '@/lib/utils'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
 
 const preferenceStyles = [
@@ -103,7 +104,7 @@ export function PreferencesPage() {
                     .map(value => value.trim())
                     .filter(Boolean),
                 })
-                await queryClient.invalidateQueries({ queryKey: ['my-preference', user?.id] })
+                await queryClient.invalidateQueries({ queryKey: queryKeys.myPreference(user?.id) })
                 setEdit(false)
                 setMessage('Đã lưu sở thích.')
               } catch (cause) {
@@ -247,7 +248,7 @@ export function PreferencesPage() {
         onConfirm={async () => {
           try {
             await api.clearPreference(user?.id ?? '')
-            await queryClient.invalidateQueries({ queryKey: ['my-preference', user?.id] })
+            await queryClient.invalidateQueries({ queryKey: queryKeys.myPreference(user?.id) })
             setClearOpen(false)
             setMessage('Đã xóa toàn bộ sở thích.')
           } catch (cause) {

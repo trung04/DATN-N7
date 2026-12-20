@@ -5,6 +5,7 @@ import { Pagination } from '@/components/pagination'
 import { PAGE_SIZE } from '@/lib/pagination'
 import { errorMessage } from '@/lib/utils'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import type { Review } from '@/types/domain'
 
 function ReviewCards({ reviews }: { reviews: Review[] }) {
@@ -25,7 +26,7 @@ export function HotelReviews({ hotelId }: { hotelId: string }) {
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(PAGE_SIZE)
   const reviews = useQuery({
-    queryKey: ['public-reviews', hotelId, page, size],
+    queryKey: queryKeys.publicReviews(hotelId, page, size),
     queryFn: () => api.publicReviewPage({ hotelId, page, limit: size, sortBy: 'createdAt', sortOrder: 'DESC' }),
     placeholderData: keepPreviousData,
   })

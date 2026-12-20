@@ -8,6 +8,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { useMyProfile } from '@/hooks/data'
 import { day, errorMessage } from '@/lib/utils'
 import { api, googleLinkUrl } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
 import { TwoFactorSecuritySection } from './two-factor-section'
 
@@ -88,8 +89,7 @@ export function ProfilePage() {
                   bio: bio.trim() || null,
                 })
                 login(next)
-                await queryClient.invalidateQueries({ queryKey: ['my-profile', user?.id] })
-                await queryClient.invalidateQueries({ queryKey: ['tourist', user?.id] })
+                await queryClient.invalidateQueries({ queryKey: queryKeys.myProfile(user?.id) })
                 setEditing(false)
                 setMessage('Đã cập nhật hồ sơ.')
               } catch (saveError) {

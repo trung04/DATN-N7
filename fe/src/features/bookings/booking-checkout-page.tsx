@@ -12,6 +12,7 @@ import { allocateGuestsToRooms, readChildAges, roomGuestLimits } from '@/lib/roo
 import { useSession } from '@/stores/session'
 import { usePublicHotel, usePublicHotelRooms } from '@/hooks/data'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import type { BookingInput, RoomType } from '@/types/domain'
 import { normalizeVietnamesePhone } from './booking-phone'
 
@@ -72,17 +73,17 @@ export function BookingCheckoutPage() {
   const earliestCheckout = addDay(Number.isFinite(nights(form.checkIn, form.checkIn)) ? form.checkIn : firstBookableDay, 1)
   const stayIsValid = form.checkIn >= firstBookableDay && nights(form.checkIn, form.checkOut) > 0
   const availabilityQuery = useQuery({
-    queryKey: ['room-availability', form.hotelId, form.checkIn, form.checkOut],
+    queryKey: queryKeys.roomAvailability(form.hotelId, form.checkIn, form.checkOut),
     queryFn: () => api.searchRoomAvailability({ hotelId: form.hotelId, checkInDate: form.checkIn, checkOutDate: form.checkOut }),
     enabled: Boolean(form.hotelId) && stayIsValid,
   })
   const cancellationPolicyQuery = useQuery({
-    queryKey: ['cancellation-policy-schedule', form.hotelId],
+    queryKey: queryKeys.cancellationPolicySchedule(form.hotelId),
     queryFn: () => api.cancellationPolicySchedule(form.hotelId),
     enabled: Boolean(form.hotelId),
   })
   const guestPoliciesQuery = useQuery({
-    queryKey: ['room-guest-policies', form.hotelId],
+    queryKey: queryKeys.roomGuestPolicies(form.hotelId),
     queryFn: () => api.roomGuestPolicies(form.hotelId),
     enabled: Boolean(form.hotelId),
   })

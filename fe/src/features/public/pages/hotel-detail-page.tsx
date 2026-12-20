@@ -11,6 +11,7 @@ import { usePublicHotel, usePublicHotelRooms } from '@/hooks/data'
 import { findMatchingRoomGroups, readChildAges, readRequestedRoomCount } from '@/lib/room-occupancy'
 import { errorMessage, nights, todayPlus } from '@/lib/utils'
 import { api } from '@/services/api/client'
+import { queryKeys } from '@/services/query-keys'
 import { FavoriteButton } from '../components/favorite-button'
 import { HotelImage } from '../components/hotel-card'
 import { hotelDisplayName, MAX_SEARCH_CHILDREN } from '../components/hotel-display'
@@ -30,7 +31,7 @@ export function HotelDetailPage() {
   const isNotFound = (hotelQuery.error as { status?: number } | null)?.status === 404
   const error = isNotFound ? null : (hotelQuery.error ?? roomsQuery.error)
   const reviewSummary = useQuery({
-    queryKey: ['public-review-summary', id],
+    queryKey: queryKeys.publicReviewSummary(id),
     queryFn: () => api.publicReviewSummary(id!),
     enabled: Boolean(id),
   })
@@ -43,18 +44,18 @@ export function HotelDetailPage() {
   const back = '/hotels' + (params.toString() ? '?' + params.toString() : '')
 
   const availabilityQuery = useQuery({
-    queryKey: ['room-availability', id, checkIn, checkOut],
+    queryKey: queryKeys.roomAvailability(id, checkIn, checkOut),
     queryFn: () => api.searchRoomAvailability({ hotelId: id!, checkInDate: checkIn, checkOutDate: checkOut }),
     enabled: Boolean(id) && checkIn >= todayPlus(0) && nights(checkIn, checkOut) > 0,
   })
   const guestPoliciesQuery = useQuery({
-    queryKey: ['room-guest-policies', id],
+    queryKey: queryKeys.roomGuestPolicies(id),
     queryFn: () => api.roomGuestPolicies(id!),
     enabled: Boolean(id),
     staleTime: 5 * 60 * 1000,
   })
   const cancellationScheduleQuery = useQuery({
-    queryKey: ['cancellation-policy-schedule', id],
+    queryKey: queryKeys.cancellationPolicySchedule(id),
     queryFn: () => api.cancellationPolicySchedule(id!),
     enabled: Boolean(id),
   })

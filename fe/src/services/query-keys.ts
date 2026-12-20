@@ -2,7 +2,6 @@ import type { AdminUserQuery, MapPlaceQuery, PartnerHotelQuery, SettlementPrevie
 import type { PublicPlaceQuery } from './api/client'
 
 export const queryKeys = {
-  catalog: ['catalog'] as const,
   publicPlaces: (query: PublicPlaceQuery) => ['public-places', query] as const,
   publicPlaceOptions: ['public-place-options'] as const,
   publicPlace: (placeId: string | undefined) => ['public-place', placeId] as const,
@@ -32,29 +31,43 @@ export const queryKeys = {
   publicHotelsCatalog: ['public-hotels', 'catalog'] as const,
   publicRoomsCatalog: ['public-rooms', 'catalog'] as const,
   publicHotelSearchCatalog: ['public-hotels', 'search-options'] as const,
+  publicHotel: (hotelId: string | undefined) => ['public-hotel', hotelId] as const,
+  publicHotelRooms: (hotelId: string | undefined) => ['public-hotel-rooms', hotelId] as const,
+  publicReviewSummary: (hotelId: string | undefined) => ['public-review-summary', hotelId] as const,
+  publicReviews: (hotelId: string, page: number, size: number) => ['public-reviews', hotelId, page, size] as const,
+  roomAvailabilityRoot: ['room-availability'] as const,
+  roomAvailability: (hotelIdOrScope: string | undefined, checkIn: string, checkOut: string) =>
+    ['room-availability', hotelIdOrScope, checkIn, checkOut] as const,
+  roomGuestPolicies: (scope: string | undefined, hotelIds?: readonly string[]) =>
+    hotelIds ? (['room-guest-policies', scope, hotelIds] as const) : (['room-guest-policies', scope] as const),
+  cancellationPolicySchedule: (hotelId: string | undefined) => ['cancellation-policy-schedule', hotelId] as const,
   myItineraries: (userId: string | undefined) => ['my-itineraries', userId] as const,
   myProfile: (userId: string | undefined) => ['my-profile', userId] as const,
   myPreference: (userId: string | undefined) => ['my-preference', userId] as const,
   preferenceOptions: ['preference-options'] as const,
   notifications: (userId: string | undefined) => ['notifications', userId] as const,
+  notificationPage: (userId: string | undefined, page: number) => ['notifications', userId, page] as const,
   notificationPreview: (userId: string | undefined) => ['notifications', userId, 'preview'] as const,
   settlementBatches: ['settlement-batches'] as const,
-  settlementPreviewDetails: (hotelId: string, input: SettlementPreviewDetailsInput) => ['settlement-preview-details', hotelId, input] as const,
+  settlementPreviewDetails: (hotelId: string, input: SettlementPreviewDetailsInput) =>
+    ['settlement-preview-details', hotelId, input] as const,
+  touristBookingsRoot: ['tourist-bookings'] as const,
   touristBookings: (userId: string | undefined) => ['tourist-bookings', userId] as const,
   touristBookingsPage: (userId: string | undefined, query: TouristBookingQuery) =>
     ['tourist-bookings', userId, 'page', query] as const,
+  touristBookingRoot: ['tourist-booking'] as const,
   touristBooking: (userId: string | undefined, bookingId: string | undefined) =>
     ['tourist-booking', userId, bookingId] as const,
-  publicHotel: (hotelId: string | undefined) => ['public-hotel', hotelId] as const,
-  publicHotelRooms: (hotelId: string | undefined) => ['public-hotel-rooms', hotelId] as const,
+  bookingCancellationPreview: (userId: string, bookingId: string) =>
+    ['booking-cancellation-preview', userId, bookingId] as const,
+  myBookingReview: (bookingId: string) => ['my-booking-review', bookingId] as const,
+  managedReviewsRoot: ['managed-reviews'] as const,
   partner: {
-    data: (userId: string | undefined) => ['partner', userId] as const,
     hotelsOverview: (page: number, size: number) => ['partner-hotels', 'overview', page, size] as const,
     hotelsPendingCount: ['partner-hotels', 'pending-count'] as const,
     roomsOverview: ['partner-managed-rooms', 'overview'] as const,
   },
   admin: {
-    root: ['admin'] as const,
     overviewUsers: ['admin-overview-users'] as const,
     overviewOwners: ['admin-overview-owners'] as const,
     overviewHotels: ['admin-overview-hotels'] as const,
