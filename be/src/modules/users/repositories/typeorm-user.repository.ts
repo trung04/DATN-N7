@@ -1,7 +1,7 @@
 import { TouristEntity } from '../entities/tourist.entity';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, IsNull, Not, QueryFailedError, Repository } from 'typeorm';
+import { DataSource, In, IsNull, Not, QueryFailedError, Repository } from 'typeorm';
 import { UserEntity, UserRole, UserStatus } from '../entities/user.entity';
 import { HotelOwnerEntity } from '../entities/hotel-owner.entity';
 import {
@@ -14,6 +14,7 @@ import type {
   FindUsersOptions,
   UserPage,
   UserRepository,
+  UserSummary,
 } from '../interfaces/user.repository.interface';
 
 @Injectable()
@@ -26,6 +27,31 @@ export class TypeOrmUserRepository implements UserRepository {
 
   findById(id: string): Promise<UserEntity | null> {
     return this.repository.findOneBy({ id });
+  }
+
+  async findSummariesByIds(ids: string[]): Promise<UserSummary[]> {
+    const uniqueIds = [...new Set(ids)];
+    if (!uniqueIds.length) return [];
+    const users = await this.repository.find({
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        displayName: true,
+        firstName: true,
+        lastName: true,
+      },
+      where: { id: In(uniqueIds) },
+      withDeleted: true,
+    });
+    return users.map(({ id, username, email, displayName, firstName, lastName }) => ({
+      id,
+      username,
+      email,
+      displayName,
+      firstName,
+      lastName,
+    }));
   }
 
   findByUsername(username: string): Promise<UserEntity | null> {

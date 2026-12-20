@@ -44,8 +44,18 @@ export interface CreateUserData {
   isTwoFactorEnabled: boolean;
 }
 
+export interface UserSummary {
+  id: string;
+  username: string;
+  email: string;
+  displayName: string | null;
+  firstName: string | null;
+  lastName: string | null;
+}
+
 export interface UserRepository {
   findById(id: string): Promise<UserEntity | null>;
+  findSummariesByIds(ids: string[]): Promise<UserSummary[]>;
   findByUsername(username: string): Promise<UserEntity | null>;
   findByEmail(email: string): Promise<UserEntity | null>;
   findByGoogleAccountId(googleAccountId: string): Promise<UserEntity | null>;

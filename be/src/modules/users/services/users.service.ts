@@ -21,6 +21,7 @@ import { USER_REPOSITORY } from '../interfaces/user.repository.interface';
 import type {
   UserPage,
   UserRepository,
+  UserSummary,
 } from '../interfaces/user.repository.interface';
 import { TOURIST_PROFILE_REPOSITORY } from '../interfaces/tourist-profile.repository.interface';
 import type { TouristProfileRepository } from '../interfaces/tourist-profile.repository.interface';
@@ -166,6 +167,13 @@ export class UsersService {
     const user = await this.repository.findById(id);
     if (!user) throw new UserNotFoundException(id);
     return user;
+  }
+
+  async findSummariesByIds(ids: string[]): Promise<Map<string, UserSummary>> {
+    const uniqueIds = [...new Set(ids)];
+    if (!uniqueIds.length) return new Map();
+    const summaries = await this.repository.findSummariesByIds(uniqueIds);
+    return new Map(summaries.map((summary) => [summary.id, summary]));
   }
 
   async findMyProfile(id: string): Promise<MyProfileData> {
