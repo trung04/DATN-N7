@@ -19,11 +19,14 @@ import { Roles } from '../../authorization/decorators/roles.decorator';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { UserEntity, UserRole } from '../../users/entities/user.entity';
 import { CreateItineraryRequest } from '../dtos/requests/create-itinerary.request';
+import { DuplicateItineraryRequest } from '../dtos/requests/duplicate-itinerary.request';
 import { ListItinerariesRequest } from '../dtos/requests/list-itineraries.request';
 import { RoutePreviewRequest } from '../dtos/requests/route-preview.request';
 import { SaveItineraryPlanRequest } from '../dtos/requests/save-itinerary-plan.request';
+import { ShareItineraryRequest } from '../dtos/requests/share-itinerary.request';
 import { UpdateItineraryRequest } from '../dtos/requests/update-itinerary.request';
 import type { ItineraryPlanResponse } from '../dtos/responses/itinerary-plan.response';
+import type { ShareItineraryResponse } from '../dtos/responses/share-itinerary.response';
 import {
   ItineraryListResponse,
   ItineraryResponse,
@@ -32,6 +35,7 @@ import { ItineraryMapper } from '../mappers/itinerary.mapper';
 import { ItinerariesService } from '../services/itineraries.service';
 import { ItineraryPlanService } from '../services/itinerary-plan.service';
 import { ItineraryRoutingService } from '../services/itinerary-routing.service';
+import { ItinerarySharingService } from '../services/itinerary-sharing.service';
 import type { ItineraryRoutingSummary } from '../types/itinerary-routing-summary';
 
 @Roles(UserRole.TOURIST)
@@ -40,6 +44,7 @@ export class ItinerariesController {
   constructor(
     private readonly itinerariesService: ItinerariesService,
     private readonly itineraryPlanService: ItineraryPlanService,
+    private readonly itinerarySharingService: ItinerarySharingService,
     @Optional()
     private readonly itineraryRoutingService?: ItineraryRoutingService,
   ) {}
@@ -134,5 +139,44 @@ export class ItinerariesController {
     @CurrentUser() user: UserEntity,
   ): Promise<void> {
     await this.itinerariesService.delete(id, user.id);
+  }
+
+  @Post(':itineraryId/duplicate')
+  async duplicate(
+    @Param('itineraryId', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() input: DuplicateItineraryRequest,
+    @CurrentUser() user: UserEntity,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<ItineraryPlanResponse> {
+    const plan = await this.itinerarySharingService.duplicate(
+      id,
+      user.id,
+      input,
+    );
+    response.setHeader('Location', `/api/v1/itineraries/${plan.itinerary.id}`);
+    return plan;
+  }
+
+  @Post(':itineraryId/share')
+  @HttpCode(HttpStatus.OK)
+  async enableShare(
+    @Param('itineraryId', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() input: ShareItineraryRequest,
+    @CurrentUser() user: UserEntity,
+  ): Promise<ShareItineraryResponse> {
+    return this.itinerarySharingService.enableShare(
+      id,
+      user.id,
+      input.regenerate ?? false,
+    );
+  }
+
+  @Delete(':itineraryId/share')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async disableShare(
+    @Param('itineraryId', new ParseUUIDPipe({ version: '4' })) id: string,
+    @CurrentUser() user: UserEntity,
+  ): Promise<void> {
+    await this.itinerarySharingService.disableShare(id, user.id);
   }
 }

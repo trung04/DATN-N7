@@ -29,6 +29,10 @@ const decimalNumberTransformer: ValueTransformer = {
     where: '"deleted_at" IS NULL',
   },
 )
+@Index('UQ_itineraries_share_token', ['shareToken'], {
+  unique: true,
+  where: '"share_token" IS NOT NULL AND "deleted_at" IS NULL',
+})
 export class ItineraryEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -80,6 +84,20 @@ export class ItineraryEntity {
 
   @Column({ name: 'routing_summary', type: 'jsonb', nullable: true })
   routingSummary: ItineraryRoutingSummary | null;
+
+  @Column({
+    name: 'share_token',
+    type: 'varchar',
+    length: 64,
+    nullable: true,
+  })
+  shareToken: string | null;
+
+  @Column({ name: 'is_shared', type: 'boolean', default: false })
+  isShared: boolean;
+
+  @Column({ name: 'shared_at', type: 'timestamptz', nullable: true })
+  sharedAt: Date | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
