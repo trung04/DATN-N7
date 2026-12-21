@@ -36,6 +36,71 @@ import { ItineraryMapper } from '../mappers/itinerary.mapper';
 import { validateAndNormalizeRoutingSummary } from '../types/itinerary-routing-summary';
 
 const MAX_STOPOVERS_PER_DAY = 10;
+const INSERT_BATCH_SIZE = 500;
+
+const STOPOVER_RETURNING_COLUMNS = [
+  'id',
+  'itinerary_id',
+  'place_id',
+  'custom_name',
+  'custom_address',
+  'latitude',
+  'longitude',
+  'stop_order',
+  'arrival_time',
+  'departure_time',
+  'description',
+  'created_at',
+  'updated_at',
+  'deleted_at',
+];
+
+const ACTIVITY_RETURNING_COLUMNS = [
+  'id',
+  'stopover_id',
+  'activity_order',
+  'name',
+  'description',
+  'start_time',
+  'end_time',
+  'estimated_cost',
+  'currency',
+  'created_at',
+  'updated_at',
+  'deleted_at',
+];
+
+interface RawStopoverRow {
+  id: string;
+  itinerary_id: string;
+  place_id: string | null;
+  custom_name: string | null;
+  custom_address: string | null;
+  latitude: number | string | null;
+  longitude: number | string | null;
+  stop_order: number | string;
+  arrival_time: Date | string;
+  departure_time: Date | string;
+  description: string | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+  deleted_at: Date | string | null;
+}
+
+interface RawActivityRow {
+  id: string;
+  stopover_id: string;
+  activity_order: number | string;
+  name: string;
+  description: string | null;
+  start_time: Date | string;
+  end_time: Date | string;
+  estimated_cost: number | string | null;
+  currency: string;
+  created_at: Date | string;
+  updated_at: Date | string;
+  deleted_at: Date | string | null;
+}
 
 interface NormalizedActivity {
   activityOrder: number;
@@ -168,6 +233,7 @@ export class ItineraryPlanService {
 
       const existingStopovers = await stopoverRepo.find({
         where: { itineraryId, deletedAt: IsNull() },
+        select: { id: true },
       });
       const existingStopoverIds = existingStopovers.map((item) => item.id);
       const now = new Date();
@@ -198,8 +264,36 @@ export class ItineraryPlanService {
       }
       itinerary.routingSummary =
         input.routingSummary === undefined ? null : routingSummary;
-      itinerary.updatedAt = new Date();
-      const savedItinerary = await itineraryRepo.save(itinerary);
+      itinerary.updatedAt = now;
+      const updateResult = await itineraryRepo
+        .createQueryBuilder()
+        .update(ItineraryEntity)
+        .set({
+          name: itinerary.name,
+          destinationCity: itinerary.destinationCity,
+          description: itinerary.description,
+          startDate: itinerary.startDate,
+          endDate: itinerary.endDate,
+          timezone: itinerary.timezone,
+          adultCount: itinerary.adultCount,
+          childCount: itinerary.childCount,
+          budget: itinerary.budget,
+          currency: itinerary.currency,
+          status: itinerary.status,
+          isAiGenerated: itinerary.isAiGenerated,
+          routingSummary: itinerary.routingSummary,
+          updatedAt: itinerary.updatedAt,
+        })
+        .where('id = :id', { id: itineraryId })
+        .returning(['updated_at'])
+        .execute();
+      const updatedAtRaw = (
+        updateResult.raw as Array<{ updated_at?: Date | string }> | undefined
+      )?.[0]?.updated_at;
+      if (updatedAtRaw !== undefined) {
+        itinerary.updatedAt = this.toDate(updatedAtRaw);
+      }
+      const savedItinerary = itinerary;
 
       const { stopovers, activities } = await this.insertStopoversAndActivities(
         stopoverRepo,
@@ -222,44 +316,147 @@ export class ItineraryPlanService {
     itineraryId: string,
     normalizedStopovers: NormalizedStopover[],
   ): Promise<{ stopovers: StopoverEntity[]; activities: ActivityEntity[] }> {
+    if (normalizedStopovers.length === 0) {
+      return { stopovers: [], activities: [] };
+    }
+
+    const stopoverRowsToInsert = normalizedStopovers.map((stop) => ({
+      itineraryId,
+      placeId: stop.placeId,
+      customName: stop.customName,
+      customAddress: stop.customAddress,
+      latitude: stop.latitude,
+      longitude: stop.longitude,
+      stopOrder: stop.stopOrder,
+      arrivalTime: stop.arrivalTime,
+      departureTime: stop.departureTime,
+      description: stop.description,
+    }));
+
     const savedStopovers: StopoverEntity[] = [];
-    const savedActivities: ActivityEntity[] = [];
-
-    for (const stop of normalizedStopovers) {
-      const savedStop = (await stopoverRepo.save(
-        stopoverRepo.create({
-          itineraryId,
-          placeId: stop.placeId,
-          customName: stop.customName,
-          customAddress: stop.customAddress,
-          latitude: stop.latitude,
-          longitude: stop.longitude,
-          stopOrder: stop.stopOrder,
-          arrivalTime: stop.arrivalTime,
-          departureTime: stop.departureTime,
-          description: stop.description,
-        }),
-      )) as StopoverEntity;
-      savedStopovers.push(savedStop);
-
-      for (const act of stop.activities) {
-        const savedAct = (await activityRepo.save(
-          activityRepo.create({
-            stopoverId: savedStop.id,
-            activityOrder: act.activityOrder,
-            name: act.name,
-            description: act.description,
-            startTime: act.startTime,
-            endTime: act.endTime,
-            estimatedCost: act.estimatedCost,
-            currency: act.currency,
-          }),
-        )) as ActivityEntity;
-        savedActivities.push(savedAct);
+    for (const chunk of this.chunkArray(
+      stopoverRowsToInsert,
+      INSERT_BATCH_SIZE,
+    )) {
+      const insertResult = await stopoverRepo
+        .createQueryBuilder()
+        .insert()
+        .into(StopoverEntity)
+        .values(chunk)
+        .returning(STOPOVER_RETURNING_COLUMNS)
+        .execute();
+      const rawRows = (insertResult.raw as RawStopoverRow[] | undefined) ?? [];
+      for (const row of rawRows) {
+        savedStopovers.push(this.mapRawStopoverRow(row));
       }
     }
 
+    savedStopovers.sort((a, b) => a.stopOrder - b.stopOrder);
+
+    const stopoverIdByOrder = new Map<number, string>();
+    const stopOrderById = new Map<string, number>();
+    for (const stop of savedStopovers) {
+      stopoverIdByOrder.set(stop.stopOrder, stop.id);
+      stopOrderById.set(stop.id, stop.stopOrder);
+    }
+
+    const activityRowsToInsert = normalizedStopovers.flatMap((stop) => {
+      const stopoverId = stopoverIdByOrder.get(stop.stopOrder);
+      if (!stopoverId) {
+        throw new Error(
+          `Missing inserted stopover id for stopOrder=${stop.stopOrder}`,
+        );
+      }
+      return stop.activities.map((act) => ({
+        stopoverId,
+        activityOrder: act.activityOrder,
+        name: act.name,
+        description: act.description,
+        startTime: act.startTime,
+        endTime: act.endTime,
+        estimatedCost: act.estimatedCost,
+        currency: act.currency,
+      }));
+    });
+
+    const savedActivities: ActivityEntity[] = [];
+    if (activityRowsToInsert.length > 0) {
+      for (const chunk of this.chunkArray(
+        activityRowsToInsert,
+        INSERT_BATCH_SIZE,
+      )) {
+        const insertResult = await activityRepo
+          .createQueryBuilder()
+          .insert()
+          .into(ActivityEntity)
+          .values(chunk)
+          .returning(ACTIVITY_RETURNING_COLUMNS)
+          .execute();
+        const rawRows =
+          (insertResult.raw as RawActivityRow[] | undefined) ?? [];
+        for (const row of rawRows) {
+          savedActivities.push(this.mapRawActivityRow(row));
+        }
+      }
+
+      savedActivities.sort((a, b) => {
+        const byStop =
+          (stopOrderById.get(a.stopoverId) ?? 0) -
+          (stopOrderById.get(b.stopoverId) ?? 0);
+        return byStop !== 0 ? byStop : a.activityOrder - b.activityOrder;
+      });
+    }
+
     return { stopovers: savedStopovers, activities: savedActivities };
+  }
+
+  private mapRawStopoverRow(row: RawStopoverRow): StopoverEntity {
+    return Object.assign(new StopoverEntity(), {
+      id: row.id,
+      itineraryId: row.itinerary_id,
+      placeId: row.place_id,
+      customName: row.custom_name,
+      customAddress: row.custom_address,
+      latitude: row.latitude === null ? null : Number(row.latitude),
+      longitude: row.longitude === null ? null : Number(row.longitude),
+      stopOrder: Number(row.stop_order),
+      arrivalTime: this.toDate(row.arrival_time),
+      departureTime: this.toDate(row.departure_time),
+      description: row.description,
+      createdAt: this.toDate(row.created_at),
+      updatedAt: this.toDate(row.updated_at),
+      deletedAt: row.deleted_at === null ? null : this.toDate(row.deleted_at),
+    });
+  }
+
+  private mapRawActivityRow(row: RawActivityRow): ActivityEntity {
+    return Object.assign(new ActivityEntity(), {
+      id: row.id,
+      stopoverId: row.stopover_id,
+      activityOrder: Number(row.activity_order),
+      name: row.name,
+      description: row.description,
+      startTime: this.toDate(row.start_time),
+      endTime: this.toDate(row.end_time),
+      estimatedCost:
+        row.estimated_cost === null ? null : Number(row.estimated_cost),
+      currency: row.currency,
+      createdAt: this.toDate(row.created_at),
+      updatedAt: this.toDate(row.updated_at),
+      deletedAt: row.deleted_at === null ? null : this.toDate(row.deleted_at),
+    });
+  }
+
+  private toDate(value: Date | string): Date {
+    return value instanceof Date ? value : new Date(value);
+  }
+
+  private chunkArray<T>(items: T[], chunkSize: number): T[][] {
+    const chunks: T[][] = [];
+    for (let i = 0; i < items.length; i += chunkSize) {
+      chunks.push(items.slice(i, i + chunkSize));
+    }
+    return chunks;
   }
 
   private async assertActivePlaces(
