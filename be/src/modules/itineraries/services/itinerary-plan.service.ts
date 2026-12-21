@@ -40,34 +40,34 @@ const INSERT_BATCH_SIZE = 500;
 
 const STOPOVER_RETURNING_COLUMNS = [
   'id',
-  'itinerary_id',
-  'place_id',
-  'custom_name',
-  'custom_address',
+  'itineraryId',
+  'placeId',
+  'customName',
+  'customAddress',
   'latitude',
   'longitude',
-  'stop_order',
-  'arrival_time',
-  'departure_time',
+  'stopOrder',
+  'arrivalTime',
+  'departureTime',
   'description',
-  'created_at',
-  'updated_at',
-  'deleted_at',
+  'createdAt',
+  'updatedAt',
+  'deletedAt',
 ];
 
 const ACTIVITY_RETURNING_COLUMNS = [
   'id',
-  'stopover_id',
-  'activity_order',
+  'stopoverId',
+  'activityOrder',
   'name',
   'description',
-  'start_time',
-  'end_time',
-  'estimated_cost',
+  'startTime',
+  'endTime',
+  'estimatedCost',
   'currency',
-  'created_at',
-  'updated_at',
-  'deleted_at',
+  'createdAt',
+  'updatedAt',
+  'deletedAt',
 ];
 
 interface RawStopoverRow {
@@ -285,7 +285,7 @@ export class ItineraryPlanService {
           updatedAt: itinerary.updatedAt,
         })
         .where('id = :id', { id: itineraryId })
-        .returning(['updated_at'])
+        .returning(['updatedAt'])
         .execute();
       const updatedAtRaw = (
         updateResult.raw as Array<{ updated_at?: Date | string }> | undefined

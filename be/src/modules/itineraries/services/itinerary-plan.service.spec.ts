@@ -304,8 +304,12 @@ describe('ItineraryPlanService', () => {
     );
     expect(stopoverInserts).toHaveLength(1);
     expect(stopoverInserts[0].values).toHaveLength(2);
+    expect(stopoverInserts[0].returning).toContain('stopOrder');
+    expect(stopoverInserts[0].returning).toContain('itineraryId');
     expect(activityInserts).toHaveLength(1);
     expect(activityInserts[0].values).toHaveLength(3);
+    expect(activityInserts[0].returning).toContain('stopoverId');
+    expect(activityInserts[0].returning).toContain('estimatedCost');
 
     // Check stopOrder-based foreign key linking despite reversed RETURNING rows.
     const stop1Id = result.stopovers[0].id;
@@ -445,6 +449,7 @@ describe('ItineraryPlanService', () => {
     expect(h.itineraryRepo.save).not.toHaveBeenCalled();
     expect(h.updateCalls).toHaveLength(1);
     expect(h.updateCalls[0].entity).toBe(ItineraryEntity);
+    expect(h.updateCalls[0].returning).toEqual(['updatedAt']);
     expect(h.insertCalls).toHaveLength(1);
     expect(h.insertCalls[0].entity).toBe(StopoverEntity);
     expect(result.itinerary.updatedAt).toBe(h.updatedFromDb.toISOString());
