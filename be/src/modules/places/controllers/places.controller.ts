@@ -34,7 +34,9 @@ import { ListPlaceReviewsRequest } from '../dtos/requests/list-place-reviews.req
 import { ListPlacesRequest } from '../dtos/requests/list-places.request';
 import { ListSimilarPlacesRequest } from '../dtos/requests/list-similar-places.request';
 import { MapPlacesRequest } from '../dtos/requests/map-places.request';
+import { PlaceDistanceRequest } from '../dtos/requests/place-distance.request';
 import { UpdatePlaceRequest } from '../dtos/requests/update-place.request';
+import { PlaceDistanceResponse } from '../dtos/responses/place-distance.response';
 import {
   PlaceListResponse,
   MapPlacesResponse,
@@ -44,13 +46,17 @@ import {
 } from '../dtos/responses/place.response';
 import { PlaceMapper } from '../mappers/place.mapper';
 import { PlaceFormDataInterceptor, PlaceImageUploadInterceptor } from '../interceptors/place-form-data.interceptor';
+import { PlaceDistanceService } from '../services/place-distance.service';
 import { PlacesService } from '../services/places.service';
 
 @ApiTags('Places')
 @Roles(UserRole.ADMIN)
 @Controller({ path: 'places', version: '1' })
 export class PlacesController {
-  constructor(private readonly placesService: PlacesService) {}
+  constructor(
+    private readonly placesService: PlacesService,
+    private readonly placeDistanceService: PlaceDistanceService,
+  ) {}
 
   @Post()
   @UseInterceptors(PlaceImageUploadInterceptor, PlaceFormDataInterceptor)
@@ -130,6 +136,16 @@ export class PlacesController {
   ): Promise<PlaceReviewsPageResponse> {
     const result = await this.placesService.findPlaceReviews(id, query);
     return PlaceMapper.toReviewsPageResponse(result, query.page, query.limit);
+  }
+
+  @Get(':placeId/distance')
+  @Public()
+  @ApiOperation({ summary: 'Calculate distance and route from a coordinate to a place' })
+  async calculateDistance(
+    @Param('placeId', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Query() query: PlaceDistanceRequest,
+  ): Promise<PlaceDistanceResponse> {
+    return this.placeDistanceService.calculateFromPoint(id, query);
   }
 
   @Get(':placeId')

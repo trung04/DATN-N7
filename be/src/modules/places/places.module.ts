@@ -12,7 +12,9 @@ import { ReferencePriceEntity } from './entities/reference-price.entity';
 import { PLACE_IMAGE_STORAGE, S3PlaceImageStorage } from './integrations/s3-place-image.storage';
 import { PLACE_REPOSITORY } from './interfaces/place.repository.interface';
 import { TypeOrmPlaceRepository } from './repositories/typeorm-place.repository';
+import { MapboxDirectionsClient } from '../../common/integrations/mapbox-directions.client';
 import { PlacesService } from './services/places.service';
+import { PlaceDistanceService } from './services/place-distance.service';
 import { PlaceTaxonomiesService } from './services/place-taxonomies.service';
 import { PLACE_TAXONOMY_REPOSITORY } from './interfaces/place-taxonomy.repository.interface';
 import { TypeOrmPlaceTaxonomyRepository } from './repositories/typeorm-place-taxonomy.repository';
@@ -34,6 +36,8 @@ import { TopicEntity } from '../users/entities/topic.entity';
   controllers: [PlacesController, PlaceCategoriesController, TopicsController],
   providers: [
     PlacesService,
+    PlaceDistanceService,
+    MapboxDirectionsClient,
     PlaceTaxonomiesService,
     { provide: PLACE_IMAGE_STORAGE, useClass: S3PlaceImageStorage },
     {
@@ -45,6 +49,6 @@ import { TopicEntity } from '../users/entities/topic.entity';
       useClass: TypeOrmPlaceTaxonomyRepository,
     },
   ],
-  exports: [PlacesService],
+  exports: [PlacesService, PlaceDistanceService],
 })
 export class PlacesModule {}
