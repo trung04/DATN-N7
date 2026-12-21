@@ -52,6 +52,8 @@ export function validateEnvironment(input: Record<string, unknown>) {
   integer('REDIS_DB', 0, 0, 15);
   integer('REDIS_CONNECT_TIMEOUT_MS', 5000, 1, 120000);
   integer('CACHE_TTL_MS', 60000, 1, 86400000);
+  integer('ROUTE_CACHE_TTL_MS', 86400000, 1000, 604800000);
+  integer('PLACES_CACHE_TTL_MS', 300000, 1000, 86400000);
   integer('AI_TIMEOUT_MS', 15000, 1, 120000);
   config.HOTEL_GEOCODER_ORIGIN ??= 'https://nominatim.openstreetmap.org';
   try {

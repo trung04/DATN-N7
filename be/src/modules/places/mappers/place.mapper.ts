@@ -66,7 +66,10 @@ export class PlaceMapper {
         sourceUrl: place.sourceUrl,
         attributionText: place.attributionText,
         licenseCode: place.licenseCode,
-        lastRefreshedAt: place.lastRefreshedAt?.toISOString() ?? null,
+        lastRefreshedAt:
+          typeof place.lastRefreshedAt === 'string'
+            ? place.lastRefreshedAt
+            : (place.lastRefreshedAt?.toISOString() ?? null),
       },
       catalogVersion: place.catalogVersion,
     });

@@ -1,5 +1,13 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import { ConfigService } from '@nestjs/config';
+import type { Cache } from 'cache-manager';
 import { randomUUID } from 'node:crypto';
+import {
+  hashCacheKey,
+  safeCacheGet,
+  safeCacheSet,
+} from '../../../common/cache/cache-helpers';
 import type { ImageStorage } from '../../media/image-storage.interface';
 import { normalizeLodgingImage, type UploadedLodgingImage } from '../../media/normalize-lodging-image';
 import { CreatePlaceRequest } from '../dtos/requests/create-place.request';
@@ -38,6 +46,12 @@ export type PlaceCatalogChangeListener = (
   event: PlaceCatalogChangeEvent,
 ) => void | Promise<void>;
 
+const DEFAULT_PLACES_CACHE_TTL_MS = 300_000;
+const PLACES_LIST_CACHE_TTL_MS = 120_000;
+const PLACES_MAP_CACHE_TTL_MS = 60_000;
+const PLACES_VERSION_KEY = 'places:version';
+const PLACES_VERSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class PlacesService {
   private readonly logger = new Logger(PlacesService.name);
@@ -48,7 +62,37 @@ export class PlacesService {
     private readonly repository: PlaceRepository,
     @Inject(PLACE_IMAGE_STORAGE)
     private readonly storage: ImageStorage,
+    @Optional() @Inject(CACHE_MANAGER) private readonly cache?: Cache,
+    @Optional() private readonly config?: ConfigService,
   ) {}
+
+  private get placesCacheTtlMs(): number {
+    return (
+      this.config?.get<number>('PLACES_CACHE_TTL_MS') ??
+      DEFAULT_PLACES_CACHE_TTL_MS
+    );
+  }
+
+  private async getCacheVersion(): Promise<string> {
+    return (
+      (await safeCacheGet<string>(
+        this.cache,
+        PLACES_VERSION_KEY,
+        this.logger,
+      )) ?? 'v0'
+    );
+  }
+
+  private async invalidatePlacesCache(): Promise<void> {
+    if (!this.cache) return;
+    await safeCacheSet(
+      this.cache,
+      PLACES_VERSION_KEY,
+      randomUUID().slice(0, 12),
+      PLACES_VERSION_TTL_MS,
+      this.logger,
+    );
+  }
 
   registerCatalogChangeListener(
     listener: PlaceCatalogChangeListener,
@@ -127,23 +171,40 @@ export class PlacesService {
     const created = await this.writeWithImage(input, file, (catalog) =>
       this.repository.create(data, catalog),
     );
+    await this.invalidatePlacesCache();
     this.notifyCatalogChanged({ placeId: created.id, operation: 'UPSERT' });
     return created;
   }
 
-  findCatalogOptions(): Promise<PlaceCatalogOptions> {
-    return this.repository.findCatalogOptions();
+  async findCatalogOptions(): Promise<PlaceCatalogOptions> {
+    const version = await this.getCacheVersion();
+    const key = `places:options:${version}`;
+    const cached = await safeCacheGet<PlaceCatalogOptions>(
+      this.cache,
+      key,
+      this.logger,
+    );
+    if (cached) return cached;
+    const options = await this.repository.findCatalogOptions();
+    await safeCacheSet(
+      this.cache,
+      key,
+      options,
+      this.placesCacheTtlMs,
+      this.logger,
+    );
+    return options;
   }
 
   findPreferenceOptions(): Promise<PlaceCatalogOptions> {
     return this.repository.findPreferenceOptions();
   }
 
-  findPage(
+  async findPage(
     input: ListPlacesRequest,
     rankedIds?: readonly string[],
   ): Promise<PlacePage> {
-    return this.repository.findPage({
+    const options = {
       page: input.page,
       limit: input.limit,
       search: input.search,
@@ -157,13 +218,26 @@ export class PlacesService {
       sortOrder: input.sortOrder,
       ...(input.ids && { ids: input.ids }),
       ...(rankedIds && { rankedIds }),
-    });
+    };
+    const version = await this.getCacheVersion();
+    const key = `places:list:${version}:${hashCacheKey(JSON.stringify(options))}`;
+    const cached = await safeCacheGet<PlacePage>(this.cache, key, this.logger);
+    if (cached) return cached;
+    const page = await this.repository.findPage(options);
+    await safeCacheSet(
+      this.cache,
+      key,
+      page,
+      Math.min(PLACES_LIST_CACHE_TTL_MS, this.placesCacheTtlMs),
+      this.logger,
+    );
+    return page;
   }
 
   async findMapPoints(input: MapPlacesRequest): Promise<MapPlaceResult> {
     const limit = this.mapPointLimit(input.zoom);
     const [west, south, east, north] = input.bbox;
-    const points = await this.repository.findMapPoints({
+    const mapParams = {
       west,
       south,
       east,
@@ -171,12 +245,29 @@ export class PlacesService {
       categoryCodes: input.categoryCodes,
       limit: limit + 1,
       includeCardDetails: input.view === MapPlacesView.CARD,
-    });
-    return {
+    };
+    const version = await this.getCacheVersion();
+    const key = `places:map:${version}:${hashCacheKey(JSON.stringify({ zoom: input.zoom, ...mapParams }))}`;
+    const cached = await safeCacheGet<MapPlaceResult>(
+      this.cache,
+      key,
+      this.logger,
+    );
+    if (cached) return cached;
+    const points = await this.repository.findMapPoints(mapParams);
+    const result: MapPlaceResult = {
       items: points.slice(0, limit),
       limit,
       truncated: points.length > limit,
     };
+    await safeCacheSet(
+      this.cache,
+      key,
+      result,
+      Math.min(PLACES_MAP_CACHE_TTL_MS, this.placesCacheTtlMs),
+      this.logger,
+    );
+    return result;
   }
 
   async findById(id: string): Promise<PlaceEntity> {
@@ -186,14 +277,45 @@ export class PlacesService {
   }
 
   async findDetailsById(id: string): Promise<PlaceDetailsData> {
+    const version = await this.getCacheVersion();
+    const key = `places:detail:${version}:${id}`;
+    const cached = await safeCacheGet<PlaceDetailsData>(
+      this.cache,
+      key,
+      this.logger,
+    );
+    if (cached) return cached;
     const place = await this.repository.findDetailsById(id);
     if (!place) throw new PlaceNotFoundException(id);
+    await safeCacheSet(
+      this.cache,
+      key,
+      place,
+      this.placesCacheTtlMs,
+      this.logger,
+    );
     return place;
   }
 
   async findSimilarPlaces(id: string, limit = 4): Promise<PlaceSummaryData[]> {
+    const version = await this.getCacheVersion();
+    const key = `places:similar:${version}:${id}:${limit}`;
+    const cached = await safeCacheGet<PlaceSummaryData[]>(
+      this.cache,
+      key,
+      this.logger,
+    );
+    if (cached) return cached;
     await this.findById(id);
-    return this.repository.findSimilarPlaces(id, limit);
+    const similar = await this.repository.findSimilarPlaces(id, limit);
+    await safeCacheSet(
+      this.cache,
+      key,
+      similar,
+      this.placesCacheTtlMs,
+      this.logger,
+    );
+    return similar;
   }
 
   async findPlaceReviews(
@@ -273,6 +395,7 @@ export class PlacesService {
     const updated = await this.writeWithImage(input, file, (catalog) =>
       this.repository.save(place, catalog),
     );
+    await this.invalidatePlacesCache();
     this.notifyCatalogChanged({ placeId: updated.id, operation: 'UPSERT' });
     return updated;
   }
@@ -280,6 +403,7 @@ export class PlacesService {
   async delete(id: string): Promise<void> {
     const place = await this.findById(id);
     await this.repository.delete(place);
+    await this.invalidatePlacesCache();
     this.notifyCatalogChanged({ placeId: place.id, operation: 'DELETE' });
   }
 
