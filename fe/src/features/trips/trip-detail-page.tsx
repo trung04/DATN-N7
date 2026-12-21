@@ -32,6 +32,7 @@ import type {
 import { TripChatEmptyGuide } from './components/trip-chat-guide'
 import { TripExitGuardDialog } from './components/trip-exit-dialog'
 import { TripMetaDialog } from './components/trip-meta-dialog'
+import { TripShareDialog } from './components/trip-share-dialog'
 import { WorkspaceNavRail } from './components/workspace-nav-rail'
 import { TripDiscoveryResults } from './components/trip-discovery-results'
 import { ItineraryMap } from './itinerary-map-adapter'
@@ -154,6 +155,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
   const [activityForm, setActivityForm] = useState<TravelActivity | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const [metaForm, setMetaForm] = useState<Itinerary | null>(null)
+  const [shareOpen, setShareOpen] = useState(false)
   const [selectedPlaceId, setSelectedPlaceId] = useState<string>()
   const [mobileTab, setMobileTab] = useState<'chat' | 'map' | 'tray'>(() =>
     isDraftRoute && draftStops.length === 0 && !draftTrip?.city?.trim() ? 'chat' : 'tray',
@@ -689,6 +691,20 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
             }}
             onDiscardDraft={mode === 'existing' ? handleDiscardInPage : undefined}
             onEditTripMeta={() => setMetaForm({ ...trip })}
+            onShareTrip={mode === 'existing' ? () => setShareOpen(true) : undefined}
+            onDuplicateTrip={mode === 'existing' ? () => {
+              if (!user) return
+              void (async () => {
+                try {
+                  const cloned = await api.duplicateTrip(trip.id)
+                  await queryClient.invalidateQueries({ queryKey: queryKeys.myItineraries(user.id) })
+                  showToast('Đã tạo bản sao lịch trình.', 'success')
+                  navigate(`/trips/${cloned.id}`)
+                } catch (err) {
+                  showToast(errorMessage(err), 'error')
+                }
+              })()
+            } : undefined}
             onChangeDay={setActiveDay}
             onAddStop={openStopForm}
             onEditStop={(stop, date) => {
@@ -740,6 +756,27 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
         onChange={setMetaForm}
         onSave={handleSaveMeta}
         onClose={() => setMetaForm(null)}
+      />
+
+      <TripShareDialog
+        trip={savedTrip ?? trip}
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        onShareChanged={next => {
+          if (!user) return
+          queryClient.setQueryData(
+            queryKeys.myItineraries(user.id),
+            (prev: { trips: Itinerary[]; stops: Stopover[]; activities: TravelActivity[] } | undefined) => {
+              if (!prev) return prev
+              return {
+                ...prev,
+                trips: prev.trips.map(item =>
+                  item.id === trip.id ? { ...item, ...next } : item,
+                ),
+              }
+            },
+          )
+        }}
       />
 
       <TripExitGuardDialog

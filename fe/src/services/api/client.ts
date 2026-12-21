@@ -196,6 +196,9 @@ async function loadMyItineraries(userId: string) {
     status: itinerary.status,
     updatedAt: itinerary.updatedAt,
     routingSummary: itinerary.routingSummary ?? null,
+    isShared: Boolean(itinerary.isShared),
+    shareToken: itinerary.shareToken ?? null,
+    sharedAt: itinerary.sharedAt ?? null,
   }))
   const stops: Stopover[] = backendStops.map(stop => {
     const place = placeById.get(stop.placeId ?? '')
@@ -649,6 +652,81 @@ export const api: SmartTravelApi = {
     return { ...values, id: saved.id, userId, city: saved.destinationCity, status: saved.status, source: saved.isAiGenerated ? 'demo-planner' as const : 'manual' as const }
   },
   deleteTrip: (_userId, tripId) => request<void>({ method: 'DELETE', url: '/itineraries/' + tripId }),
+  duplicateTrip: async (tripId, input) => {
+    const saved = await request<BackendItineraryPlan>({
+      method: 'POST',
+      url: '/itineraries/' + encodeURIComponent(tripId) + '/duplicate',
+      data: input ?? {},
+    })
+    return {
+      id: saved.itinerary.id,
+      userId: saved.itinerary.touristUserId,
+      name: saved.itinerary.name,
+      city: saved.itinerary.destinationCity,
+      startDate: saved.itinerary.startDate,
+      endDate: saved.itinerary.endDate,
+      adults: saved.itinerary.adultCount,
+      children: saved.itinerary.childCount,
+      budget: saved.itinerary.budget ?? 0,
+      note: saved.itinerary.description ?? '',
+      status: saved.itinerary.status,
+      source: saved.itinerary.isAiGenerated ? 'demo-planner' : 'manual',
+      updatedAt: saved.itinerary.updatedAt,
+      routingSummary: saved.itinerary.routingSummary ?? null,
+      isShared: Boolean(saved.itinerary.isShared),
+      shareToken: saved.itinerary.shareToken ?? null,
+      sharedAt: saved.itinerary.sharedAt ?? null,
+    }
+  },
+  enableTripShare: (tripId, regenerate = false) =>
+    request({
+      method: 'POST',
+      url: '/itineraries/' + encodeURIComponent(tripId) + '/share',
+      data: { regenerate },
+    }),
+  disableTripShare: (tripId) =>
+    request<void>({
+      method: 'DELETE',
+      url: '/itineraries/' + encodeURIComponent(tripId) + '/share',
+    }),
+  sharedItinerary: (shareToken, signal) =>
+    request({
+      method: 'GET',
+      url: '/shared/itineraries/' + encodeURIComponent(shareToken),
+      signal,
+    }),
+  cloneSharedItinerary: async (shareToken, input) => {
+    const saved = await request<BackendItineraryPlan>({
+      method: 'POST',
+      url: '/shared/itineraries/' + encodeURIComponent(shareToken) + '/clone',
+      data: input ?? {},
+    })
+    return {
+      id: saved.itinerary.id,
+      userId: saved.itinerary.touristUserId,
+      name: saved.itinerary.name,
+      city: saved.itinerary.destinationCity,
+      startDate: saved.itinerary.startDate,
+      endDate: saved.itinerary.endDate,
+      adults: saved.itinerary.adultCount,
+      children: saved.itinerary.childCount,
+      budget: saved.itinerary.budget ?? 0,
+      note: saved.itinerary.description ?? '',
+      status: saved.itinerary.status,
+      source: saved.itinerary.isAiGenerated ? 'demo-planner' : 'manual',
+      updatedAt: saved.itinerary.updatedAt,
+      routingSummary: saved.itinerary.routingSummary ?? null,
+      isShared: Boolean(saved.itinerary.isShared),
+      shareToken: saved.itinerary.shareToken ?? null,
+      sharedAt: saved.itinerary.sharedAt ?? null,
+    }
+  },
+  placeDistance: (placeId, lat, lng, profile = 'driving') =>
+    request({
+      method: 'GET',
+      url: '/places/' + encodeURIComponent(placeId) + '/distance',
+      params: { lat, lng, profile },
+    }),
   saveStop: async (_userId, stop) => {
     if (!stop.placeId && (!stop.name.trim() || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lng))) {
       throw new DomainError('STOP_LOCATION_REQUIRED', 'Điểm dừng tùy chỉnh cần tên và vị trí trên bản đồ.')

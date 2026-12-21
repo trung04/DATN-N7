@@ -26,6 +26,7 @@ const Planner = lazy(() => import('@/features/trips/planner').then(m => ({ defau
 const Trips = lazy(() => import('@/features/trips/pages/trips-list-page').then(m => ({ default: m.TripsPage })))
 const TripForm = lazy(() => import('@/features/trips/pages/trip-form-page').then(m => ({ default: m.TripFormPage })))
 const TripDetail = lazy(() => import('@/features/trips/trip-detail-page').then(m => ({ default: m.TripDetailPage })))
+const SharedItinerary = lazy(() => import('@/features/trips/pages/shared-itinerary-page').then(m => ({ default: m.SharedItineraryPage })))
 const BookingNew = lazy(() => import('@/features/bookings/pages').then(m => ({ default: m.BookingNewPage })))
 const BookingManagement = lazy(() => import('@/features/bookings/management').then(m => ({ default: m.BookingManagementPage })))
 const Bookings = lazy(() => import('@/features/bookings/pages').then(m => ({ default: m.BookingsPage })))
@@ -88,6 +89,7 @@ const appRouteElements = (
       <Route path="/explore/:id" element={<DestinationDetail />} />
       <Route path="/hotels" element={<Hotels />} />
       <Route path="/hotels/:id" element={<HotelDetail />} />
+      <Route path="/shared/itineraries/:shareToken" element={<SharedItinerary />} />
       <Route path="/ai/recommendations" element={<Navigate replace to="/explore" />} />
       <Route element={<Guard role="tourist" />}>
         <Route path="/ai/trip-planner" element={<Planner />} />

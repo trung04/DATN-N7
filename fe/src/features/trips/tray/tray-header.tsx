@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { MapPin, Pencil, RotateCcw, Route, Save, Users, WalletCards } from 'lucide-react'
+import { Copy, MapPin, Pencil, RotateCcw, Route, Save, Share2, Users, WalletCards } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { currency, day } from '@/lib/utils'
 import type {
@@ -25,6 +25,8 @@ export function TrayHeader({
   onSavePlan,
   onDiscardDraft,
   onEditTripMeta,
+  onShareTrip,
+  onDuplicateTrip,
 }: {
   trip: Itinerary
   stops: Stopover[]
@@ -38,6 +40,8 @@ export function TrayHeader({
   onSavePlan?: () => Promise<void> | void
   onDiscardDraft?: () => void
   onEditTripMeta?: () => void
+  onShareTrip?: () => void
+  onDuplicateTrip?: () => void
 }) {
   const costs = itineraryCostSummary(trip.budget, stops, activities)
   const overBudget = costs.overBudget > 0
@@ -96,6 +100,24 @@ export function TrayHeader({
               onClick={onDiscardDraft}
             >
               <RotateCcw size={14} />
+            </IconButton>
+          )}
+          {!isNewDraft && onShareTrip && (
+            <IconButton
+              label="Chia sẻ lịch trình"
+              title="Chia sẻ liên kết chỉ đọc"
+              onClick={onShareTrip}
+            >
+              <Share2 size={14} />
+            </IconButton>
+          )}
+          {!isNewDraft && onDuplicateTrip && (
+            <IconButton
+              label="Sao chép lịch trình"
+              title="Tạo bản sao lịch trình này"
+              onClick={onDuplicateTrip}
+            >
+              <Copy size={14} />
             </IconButton>
           )}
           {onEditTripMeta ? (

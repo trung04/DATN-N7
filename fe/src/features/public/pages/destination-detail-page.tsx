@@ -9,6 +9,7 @@ import { errorMessage } from '@/lib/utils'
 import { AddDestinationToTrip } from '../components/add-destination-to-trip'
 import { FavoriteButton } from '../components/favorite-button'
 import { PlaceCommunityReviews } from '../components/place-community-reviews'
+import { PlaceDirectionsAction } from '../components/place-directions-action'
 import { PlacePhotoGallery } from '../components/place-photo-gallery'
 import { PlaceReferencePricesCard } from '../components/place-reference-prices-card'
 import { SimilarPlacesSection } from '../components/similar-places-section'
@@ -111,6 +112,8 @@ export function DestinationDetailPage() {
             <FavoriteButton id={item.id} targetType="PLACE" />
           </div>
         </div>
+
+        <PlaceDirectionsAction placeId={item.id} lat={item.lat} lng={item.lng} />
 
         <PlacePhotoGallery
           name={item.name}

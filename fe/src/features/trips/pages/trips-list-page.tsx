@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, CalendarDays, MapPin, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowRight, CalendarDays, Copy, MapPin, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { Card, EmptyState, ErrorState, Feedback, LoadingState, PageHeader, StatusBadge } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -21,7 +21,9 @@ export function TripsPage() {
   )
   const clearDraft = useTripDraftStore(s => s.clearDraft)
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null)
   const [confirmDiscardDraft, setConfirmDiscardDraft] = useState(false)
   const [message, setMessage] = useState('')
 
@@ -110,6 +112,30 @@ export function TripsPage() {
                   </Button>
                   <Button asChild variant="secondary" size="sm">
                     <Link to={`/trips/${item.id}/edit`}>Sửa thông tin</Link>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    disabled={duplicatingId === item.id}
+                    aria-label={`Sao chép ${item.name}`}
+                    title="Sao chép lịch trình"
+                    onClick={() => {
+                      if (!user) return
+                      setDuplicatingId(item.id)
+                      setMessage('')
+                      void api
+                        .duplicateTrip(item.id)
+                        .then(async cloned => {
+                          await queryClient.invalidateQueries({ queryKey: queryKeys.myItineraries(user.id) })
+                          setMessage('Đã tạo bản sao lịch trình.')
+                          navigate(`/trips/${cloned.id}`)
+                        })
+                        .catch(err => setMessage(errorMessage(err)))
+                        .finally(() => setDuplicatingId(null))
+                    }}
+                  >
+                    <Copy size={16} />
                   </Button>
                   <Button
                     variant="ghost"
