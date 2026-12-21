@@ -84,6 +84,35 @@ describe('Transactional itinerary plan endpoints', () => {
                   const found = itineraries.get(where.id);
                   return found && !found.deletedAt ? { ...found } : null;
                 },
+                createQueryBuilder: () => {
+                  let patch: Partial<ItineraryEntity> = {};
+                  let targetId = '';
+                  const qb = {
+                    update: () => qb,
+                    set: (values: Partial<ItineraryEntity>) => {
+                      patch = values;
+                      return qb;
+                    },
+                    where: (_clause: string, params: { id: string }) => {
+                      targetId = params.id;
+                      return qb;
+                    },
+                    returning: () => qb,
+                    execute: async () => {
+                      const existing = itineraries.get(targetId);
+                      const updatedAt = patch.updatedAt ?? new Date();
+                      if (existing) {
+                        itineraries.set(targetId, {
+                          ...existing,
+                          ...patch,
+                          updatedAt,
+                        });
+                      }
+                      return { raw: [{ updated_at: updatedAt.toISOString() }] };
+                    },
+                  };
+                  return qb;
+                },
               };
             }
             if (entity === StopoverEntity) {
@@ -100,6 +129,49 @@ describe('Transactional itinerary plan endpoints', () => {
                   };
                   stopovers.set(saved.id, saved);
                   return saved;
+                },
+                createQueryBuilder: () => {
+                  let rows: Array<Partial<StopoverEntity>> = [];
+                  const qb = {
+                    insert: () => qb,
+                    into: () => qb,
+                    values: (items: Array<Partial<StopoverEntity>>) => {
+                      rows = items;
+                      return qb;
+                    },
+                    returning: () => qb,
+                    execute: async () => {
+                      const now = new Date();
+                      const raw = rows.map((item) => {
+                        const saved: StopoverEntity = {
+                          ...(item as StopoverEntity),
+                          id: item.id ?? nextUuid(),
+                          createdAt: item.createdAt ?? now,
+                          updatedAt: item.updatedAt ?? now,
+                          deletedAt: item.deletedAt ?? null,
+                        };
+                        stopovers.set(saved.id, saved);
+                        return {
+                          id: saved.id,
+                          itinerary_id: saved.itineraryId,
+                          place_id: saved.placeId,
+                          custom_name: saved.customName,
+                          custom_address: saved.customAddress,
+                          latitude: saved.latitude,
+                          longitude: saved.longitude,
+                          stop_order: saved.stopOrder,
+                          arrival_time: saved.arrivalTime.toISOString(),
+                          departure_time: saved.departureTime.toISOString(),
+                          description: saved.description,
+                          created_at: saved.createdAt.toISOString(),
+                          updated_at: saved.updatedAt.toISOString(),
+                          deleted_at: null,
+                        };
+                      });
+                      return { raw };
+                    },
+                  };
+                  return qb;
                 },
                 find: async ({ where }: { where: { itineraryId: string } }) =>
                   [...stopovers.values()].filter(
@@ -132,6 +204,50 @@ describe('Transactional itinerary plan endpoints', () => {
                   };
                   activities.set(saved.id, saved);
                   return saved;
+                },
+                createQueryBuilder: () => {
+                  let rows: Array<Partial<ActivityEntity>> = [];
+                  const qb = {
+                    insert: () => qb,
+                    into: () => qb,
+                    values: (items: Array<Partial<ActivityEntity>>) => {
+                      rows = items;
+                      return qb;
+                    },
+                    returning: () => qb,
+                    execute: async () => {
+                      const now = new Date();
+                      const raw = rows.map((item) => {
+                        const saved: ActivityEntity = {
+                          ...(item as ActivityEntity),
+                          id: item.id ?? nextUuid(),
+                          createdAt: item.createdAt ?? now,
+                          updatedAt: item.updatedAt ?? now,
+                          deletedAt: item.deletedAt ?? null,
+                        };
+                        activities.set(saved.id, saved);
+                        return {
+                          id: saved.id,
+                          stopover_id: saved.stopoverId,
+                          activity_order: saved.activityOrder,
+                          name: saved.name,
+                          description: saved.description,
+                          start_time: saved.startTime.toISOString(),
+                          end_time: saved.endTime.toISOString(),
+                          estimated_cost:
+                            saved.estimatedCost === null
+                              ? null
+                              : saved.estimatedCost.toFixed(2),
+                          currency: saved.currency,
+                          created_at: saved.createdAt.toISOString(),
+                          updated_at: saved.updatedAt.toISOString(),
+                          deleted_at: null,
+                        };
+                      });
+                      return { raw };
+                    },
+                  };
+                  return qb;
                 },
                 update: async (
                   where: { stopoverId: { value: string[] } },
