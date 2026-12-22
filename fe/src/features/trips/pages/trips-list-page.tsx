@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, CalendarDays, Copy, MapPin, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowRight, CalendarDays, Copy, MapPin, Plus, Share2, Sparkles, Trash2 } from 'lucide-react'
 import { Card, EmptyState, ErrorState, Feedback, LoadingState, PageHeader, StatusBadge } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -11,6 +11,8 @@ import { api } from '@/services/api/client'
 import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
 import { useTripDraftStore } from '@/stores/trip-draft'
+import type { Itinerary, Stopover, TravelActivity } from '@/types/domain'
+import { TripShareDialog } from '../components/trip-share-dialog'
 
 export function TripsPage() {
   const user = useSession(state => state.user)
@@ -23,6 +25,7 @@ export function TripsPage() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [shareTripId, setShareTripId] = useState<string | null>(null)
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null)
   const [confirmDiscardDraft, setConfirmDiscardDraft] = useState(false)
   const [message, setMessage] = useState('')
@@ -31,6 +34,7 @@ export function TripsPage() {
   if (error) return <div className="container-app section-pad"><ErrorState message={errorMessage(error)} /></div>
 
   const trip = data?.trips.find(item => item.id === deleteId)
+  const shareTrip = data?.trips.find(item => item.id === shareTripId)
 
   return (
     <div className="container-app section-pad">
@@ -117,6 +121,17 @@ export function TripsPage() {
                     type="button"
                     variant="ghost"
                     size="icon"
+                    aria-label={`Chia sẻ ${item.name}`}
+                    title={item.isShared ? 'Đang chia sẻ liên kết chỉ đọc' : 'Chia sẻ lịch trình'}
+                    className={item.isShared ? 'text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800' : undefined}
+                    onClick={() => setShareTripId(item.id)}
+                  >
+                    <Share2 size={16} />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
                     disabled={duplicatingId === item.id}
                     aria-label={`Sao chép ${item.name}`}
                     title="Sao chép lịch trình"
@@ -161,6 +176,30 @@ export function TripsPage() {
           />
         )}
       </div>
+
+      {shareTrip && (
+        <TripShareDialog
+          key={shareTrip.id}
+          trip={shareTrip}
+          open={Boolean(shareTrip)}
+          onOpenChange={open => { if (!open) setShareTripId(null) }}
+          onShareChanged={next => {
+            if (!user) return
+            queryClient.setQueryData(
+              queryKeys.myItineraries(user.id),
+              (prev: { trips: Itinerary[]; stops: Stopover[]; activities: TravelActivity[] } | undefined) => {
+                if (!prev) return prev
+                return {
+                  ...prev,
+                  trips: prev.trips.map(item =>
+                    item.id === shareTrip.id ? { ...item, ...next } : item,
+                  ),
+                }
+              },
+            )
+          }}
+        />
+      )}
 
       <ConfirmDialog
         open={confirmDiscardDraft}
