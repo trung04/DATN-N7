@@ -1,15 +1,41 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import { ConfigService } from '@nestjs/config';
+import type { Cache } from 'cache-manager';
+import {
+  hashCacheKey,
+  safeCacheGet,
+  safeCacheSet,
+} from '../../../common/cache/cache-helpers';
 import type { RoutePreviewRequest } from '../dtos/requests/route-preview.request';
-import { MapboxDirectionsClient } from '../integrations/mapbox-directions.client';
+import {
+  MapboxDirectionsClient,
+  type MapboxDirectionsResult,
+} from '../integrations/mapbox-directions.client';
 import {
   computeDayRoutingSignature,
   type ItineraryRoutingDaySummary,
   type ItineraryRoutingSummary,
 } from '../types/itinerary-routing-summary';
 
+const DEFAULT_ROUTE_CACHE_TTL_MS = 86_400_000;
+
 @Injectable()
 export class ItineraryRoutingService {
-  constructor(private readonly mapbox: MapboxDirectionsClient) {}
+  private readonly logger = new Logger(ItineraryRoutingService.name);
+
+  constructor(
+    private readonly mapbox: MapboxDirectionsClient,
+    @Optional() @Inject(CACHE_MANAGER) private readonly cache?: Cache,
+    @Optional() private readonly config?: ConfigService,
+  ) {}
+
+  private get routeCacheTtlMs(): number {
+    return (
+      this.config?.get<number>('ROUTE_CACHE_TTL_MS') ??
+      DEFAULT_ROUTE_CACHE_TTL_MS
+    );
+  }
 
   async calculatePreview(
     input: RoutePreviewRequest,
@@ -48,7 +74,23 @@ export class ItineraryRoutingService {
           continue;
         }
 
-        const route = await this.mapbox.getRoute(profile, orderedStops);
+        const cacheKey = `route:mapbox:v1:${hashCacheKey(signature)}`;
+        let route = await safeCacheGet<MapboxDirectionsResult>(
+          this.cache,
+          cacheKey,
+          this.logger,
+        );
+        if (!route) {
+          route = await this.mapbox.getRoute(profile, orderedStops);
+          await safeCacheSet(
+            this.cache,
+            cacheKey,
+            route,
+            this.routeCacheTtlMs,
+            this.logger,
+          );
+        }
+
         outputs.set(day.date, {
           date: day.date,
           profile,

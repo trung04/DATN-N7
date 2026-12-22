@@ -22,6 +22,12 @@ export class ItineraryMapper {
       status: entity.status,
       isAiGenerated: entity.isAiGenerated,
       routingSummary: entity.routingSummary ?? null,
+      isShared: Boolean(entity.isShared),
+      shareToken: entity.isShared ? (entity.shareToken ?? null) : null,
+      sharedAt:
+        entity.isShared && entity.sharedAt
+          ? entity.sharedAt.toISOString()
+          : null,
       createdAt: entity.createdAt.toISOString(),
       updatedAt: entity.updatedAt.toISOString(),
     };

@@ -112,4 +112,55 @@ describe('ItineraryRoutingService & routing_summary contract', () => {
       }),
     ).toThrow(BadRequestException);
   });
+
+  it('caches Mapbox route results by day signature and fails open on cache errors', async () => {
+    const store = new Map<string, unknown>();
+    const cache = {
+      get: jest.fn(async (key: string) => store.get(key)),
+      set: jest.fn(async (key: string, value: unknown) => {
+        store.set(key, value);
+      }),
+    };
+    const getRoute = jest.fn().mockResolvedValue({
+      totalDistanceKm: 4.2,
+      totalTravelMinutes: 11,
+      legs: [{ fromOrder: 1, toOrder: 2, distanceKm: 4.2, durationMinutes: 11 }],
+      geometry: {
+        type: 'LineString' as const,
+        coordinates: [
+          [108.245, 16.059],
+          [108.227, 16.061],
+        ] as [number, number][],
+      },
+    });
+    const service = new ItineraryRoutingService(
+      { getRoute } as unknown as MapboxDirectionsClient,
+      cache as unknown as ConstructorParameters<typeof ItineraryRoutingService>[1],
+    );
+
+    const request = {
+      profile: 'driving' as const,
+      days: [
+        {
+          date: '2026-12-20',
+          stops: [
+            { stopOrder: 1, latitude: 16.059, longitude: 108.245 },
+            { stopOrder: 2, latitude: 16.061, longitude: 108.227 },
+          ],
+        },
+      ],
+    };
+
+    const first = await service.calculatePreview(request);
+    const second = await service.calculatePreview(request);
+
+    expect(getRoute).toHaveBeenCalledTimes(1);
+    expect(cache.set).toHaveBeenCalledTimes(1);
+    expect(second.days[0]?.totalDistanceKm).toBe(first.days[0]?.totalDistanceKm);
+
+    cache.get.mockRejectedValueOnce(new Error('redis down'));
+    const fallback = await service.calculatePreview(request);
+    expect(getRoute).toHaveBeenCalledTimes(2);
+    expect(fallback.days[0]?.totalDistanceKm).toBe(4.2);
+  });
 });

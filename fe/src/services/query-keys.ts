@@ -43,6 +43,7 @@ export const queryKeys = {
   favorites: (userId: string | undefined) => ['favorites', userId] as const,
   hydratedFavorites: (userId: string | undefined, signature: string) => ['favorites', userId, 'hydrated', signature] as const,
   myItineraries: (userId: string | undefined) => ['my-itineraries', userId] as const,
+  sharedItinerary: (shareToken: string | undefined) => ['shared-itinerary', shareToken] as const,
   myProfile: (userId: string | undefined) => ['my-profile', userId] as const,
   myPreference: (userId: string | undefined) => ['my-preference', userId] as const,
   preferenceOptions: ['preference-options'] as const,

@@ -17,6 +17,9 @@ export class ItineraryResponse {
   status: ItineraryStatus;
   isAiGenerated: boolean;
   routingSummary: ItineraryRoutingSummary | null;
+  isShared: boolean;
+  shareToken: string | null;
+  sharedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

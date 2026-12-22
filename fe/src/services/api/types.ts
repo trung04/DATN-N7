@@ -82,6 +82,9 @@ import type {
   SettlementPreviewItem,
   SettlementPreviewRow,
   SettlementStatus,
+  PlaceDistanceResult,
+  ShareItineraryResult,
+  SharedItineraryView,
   Stopover,
   TouristBookingQuery,
   TravelActivity,
@@ -192,6 +195,9 @@ export interface BackendItinerary {
   isAiGenerated: boolean
   updatedAt?: string
   routingSummary?: ItineraryRoutingSummary | null
+  isShared?: boolean
+  shareToken?: string | null
+  sharedAt?: string | null
 }
 
 export interface BackendItineraryPlan {
@@ -560,6 +566,12 @@ export type CoreApi = {
   savePlannedTrip: (userId: string, result: PlannerResult) => Promise<Itinerary>
   saveTrip: (userId: string, values: Itinerary) => Promise<Itinerary>
   deleteTrip: (userId: string, tripId: string) => Promise<void>
+  duplicateTrip: (tripId: string, input?: { name?: string; startDate?: string }) => Promise<Itinerary>
+  enableTripShare: (tripId: string, regenerate?: boolean) => Promise<ShareItineraryResult>
+  disableTripShare: (tripId: string) => Promise<void>
+  sharedItinerary: (shareToken: string, signal?: AbortSignal) => Promise<SharedItineraryView>
+  cloneSharedItinerary: (shareToken: string, input?: { name?: string; startDate?: string }) => Promise<Itinerary>
+  placeDistance: (placeId: string, lat: number, lng: number, profile?: 'driving' | 'walking' | 'cycling') => Promise<PlaceDistanceResult>
   saveStop: (userId: string, stop: Stopover) => Promise<void>
   deleteStop: (userId: string, stopId: string, tripId?: string) => Promise<void>
   saveActivity: (userId: string, activity: TravelActivity) => Promise<void>

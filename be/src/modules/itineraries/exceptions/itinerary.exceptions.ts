@@ -29,3 +29,13 @@ export class InvalidItineraryDateRangeException extends DomainException {
     );
   }
 }
+
+export class SharedItineraryNotFoundException extends DomainException {
+  constructor() {
+    super(
+      'Shared itinerary link is invalid or has been revoked.',
+      'SHARED_ITINERARY_NOT_FOUND',
+      'not_found',
+    );
+  }
+}

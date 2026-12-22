@@ -400,4 +400,49 @@ describe('PlacesService', () => {
       expect.objectContaining({ ids }),
     );
   });
+
+  it('caches place details and options and bumps cache version on write', async () => {
+    const store = new Map<string, unknown>();
+    const cache = {
+      get: jest.fn(async (key: string) => store.get(key)),
+      set: jest.fn(async (key: string, value: unknown) => {
+        store.set(key, value);
+      }),
+      del: jest.fn(async (key: string) => {
+        store.delete(key);
+      }),
+    };
+    const cachedService = new PlacesService(
+      repository,
+      storage,
+      cache as unknown as ConstructorParameters<typeof PlacesService>[2],
+    );
+    const target = place();
+    repository.findCatalogOptions.mockResolvedValue({
+      cities: ['Đà Nẵng'],
+      categories: [],
+      topics: [],
+    });
+    repository.findDetailsById.mockResolvedValue({
+      place: target,
+      category: null,
+      primaryImageUrl: null,
+      images: [],
+      price: null,
+    });
+    repository.findById.mockResolvedValue(target);
+    savePlace.mockResolvedValue(target);
+
+    await cachedService.findCatalogOptions();
+    await cachedService.findCatalogOptions();
+    expect(repository.findCatalogOptions).toHaveBeenCalledTimes(1);
+
+    await cachedService.findDetailsById(target.id);
+    await cachedService.findDetailsById(target.id);
+    expect(repository.findDetailsById).toHaveBeenCalledTimes(1);
+
+    await cachedService.update(target.id, { name: 'Updated Lake' });
+    await cachedService.findDetailsById(target.id);
+    expect(repository.findDetailsById).toHaveBeenCalledTimes(2);
+  });
 });

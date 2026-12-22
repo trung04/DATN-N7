@@ -60,6 +60,8 @@ type Props = {
   onSavePlan?: () => Promise<void> | void
   onDiscardDraft?: () => void
   onEditTripMeta?: () => void
+  onShareTrip?: () => void
+  onDuplicateTrip?: () => void
   onChangeDay: (date: string) => void
   onAddStop: (date: string) => void
   onEditStop: (stop: Stopover, date: string) => void
@@ -100,6 +102,8 @@ export function ItineraryTray({
   onSavePlan,
   onDiscardDraft,
   onEditTripMeta,
+  onShareTrip,
+  onDuplicateTrip,
   onChangeDay,
   onAddStop,
   onEditStop,
@@ -189,6 +193,8 @@ export function ItineraryTray({
             onSavePlan={onSavePlan}
             onDiscardDraft={onDiscardDraft}
             onEditTripMeta={onEditTripMeta}
+            onShareTrip={onShareTrip}
+            onDuplicateTrip={onDuplicateTrip}
           />
 
           <div className="flex min-h-0 flex-1 overflow-hidden">

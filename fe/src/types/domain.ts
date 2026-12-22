@@ -289,7 +289,55 @@ export interface ChatActionValues {
 
 export interface TravelActivity { id: string; stopId: string; name: string; start: string; end: string; placeId?: string; order?: number; note: string; cost: number }
 export interface Stopover { id: string; tripId: string; placeId?: string; name: string; address: string; lat?: number; lng?: number; start: string; end: string; order: number; note: string; distanceKmFromPrevious?: number | null; travelMinutesFromPrevious?: number | null }
-export interface Itinerary { id: string; userId: string; name: string; city: string; startDate: string; endDate: string; adults: number; children: number; budget: number; note: string; source: 'manual' | 'demo-planner'; status: 'DRAFT' | 'SAVED' | 'ARCHIVED'; updatedAt?: string; routingSummary?: ItineraryRoutingSummary | null }
+export interface Itinerary { id: string; userId: string; name: string; city: string; startDate: string; endDate: string; adults: number; children: number; budget: number; note: string; source: 'manual' | 'demo-planner'; status: 'DRAFT' | 'SAVED' | 'ARCHIVED'; updatedAt?: string; routingSummary?: ItineraryRoutingSummary | null; isShared?: boolean; shareToken?: string | null; sharedAt?: string | null }
+export interface ShareItineraryResult { shareToken: string; shareUrl: string; isShared: boolean; sharedAt: string }
+export interface SharedItineraryView {
+  name: string
+  destinationCity: string
+  description: string | null
+  startDate: string
+  endDate: string
+  timezone: string
+  adultCount: number
+  childCount: number
+  budget: number | null
+  currency: string
+  isAiGenerated: boolean
+  routingSummary: ItineraryRoutingSummary | null
+  sharedAt: string
+  stopovers: Array<{
+    id: string
+    placeId: string | null
+    customName: string | null
+    customAddress: string | null
+    latitude: number | null
+    longitude: number | null
+    stopOrder: number
+    arrivalTime: string
+    departureTime: string
+    description: string | null
+  }>
+  activities: Array<{
+    id: string
+    stopoverId: string
+    activityOrder: number
+    name: string
+    description: string | null
+    startTime: string
+    endTime: string
+    estimatedCost: number | null
+    currency: string
+  }>
+}
+export interface PlaceDistanceResult {
+  placeId: string
+  straightLineKm: number
+  routeDistanceKm: number | null
+  travelMinutes: number | null
+  profile: RoutingProfile
+  source: 'mapbox_directions' | 'haversine'
+  geometry: ItineraryRoutingGeometry | null
+}
 export interface Booking { id: string; bookingCode?: string; userId: string; hotelId: string; hotelName?: string; roomId: string; roomIds?: string[]; roomTypes?: string[]; bookedRooms?: Array<{ roomId: string; name: string; roomNumber?: string }>; roomGuests?: RoomGuestAllocation[]; checkIn: string; checkOut: string; rooms: number; adults: number; children: number; guestName: string; guestEmail: string; guestPhone: string; specialRequest: string; total: number; nightlyPrices: number[]; status: BookingStatus; holdExpiresAt: string; createdAt: string; cancelledAt?: string; cancellationFee?: number; cancellationAllowedNow?: boolean; cancellationUnavailableReason?: string | null; cancellationFeeAmountNow?: number | null; cancellationPolicySnapshot?: CancellationPolicySnapshot; cancellationRulesSnapshot?: CancellationPolicySnapshot['rules']; policySnapshot: string; policyTermsSnapshot: CancellationTerms; refundId?: string; tripId?: string }
 export interface Payment { id: string; bookingId: string; status: PaymentStatus; amount: number; createdAt: string; reference?: string }
 export interface Refund { id: string; bookingId: string; status: RefundStatus; amount: number; createdAt: string; needsDestinationVerification?: boolean; failureReason?: string; failedAt?: string; reference?: string }
