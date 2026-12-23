@@ -1,9 +1,9 @@
 const images = {
-  coast: '/images/da-nang-coast.webp',
-  highlands: '/images/da-lat-pines.webp',
-  oldTown: '/images/hoi-an-lanterns.webp',
-  heritage: '/images/hue-citadel.webp',
-  food: '/images/vietnamese-food.webp',
+  coast: '/images/da-nang-coast.jpg',
+  highlands: '/images/da-lat-pines.jpg',
+  oldTown: '/images/hoi-an-lanterns.jpg',
+  heritage: '/images/hue-citadel.jpg',
+  food: '/images/vietnamese-food.jpg',
 } as const
 
 export function travelImage(city: string, kind: 'destination' | 'hotel' | 'restaurant' = 'destination') {
