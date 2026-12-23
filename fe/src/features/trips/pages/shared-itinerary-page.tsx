@@ -146,7 +146,7 @@ export function SharedItineraryPage() {
               type="button"
               disabled={cloning}
               onClick={() => void handleClone()}
-              className="gap-1.5 bg-[#1E3A5F] hover:bg-[#294E7B]"
+              className="gap-1.5 bg-[#1E3A5F] hover:bg-brand-navy-hover"
             >
               <Copy size={15} />
               {cloning ? 'Đang sao chép...' : 'Sao chép vào lịch trình của tôi'}

@@ -975,7 +975,7 @@ export function ItineraryMap({
             <button
               type="button"
               disabled={resolvingPermanentSearch}
-              className="mt-2 rounded-md bg-[#1E3A5F] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#294e7b] disabled:cursor-wait disabled:opacity-60"
+              className="mt-2 rounded-md bg-[#1E3A5F] px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-navy-hover disabled:cursor-wait disabled:opacity-60"
               onClick={() => void addSelectedMapboxResultAsStop()}
             >
               {resolvingPermanentSearch ? 'Đang xác nhận địa điểm…' : 'Thêm làm điểm dừng'}
@@ -1086,7 +1086,7 @@ export function ItineraryMap({
                   )}
                   <button
                     type="button"
-                    className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-[#1E3A5F] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#294e7b]"
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-[#1E3A5F] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-navy-hover"
                     onClick={() =>
                       setCompletedStopIds(previous =>
                         previous.includes(liveTarget.id) ? previous : [...previous, liveTarget.id],

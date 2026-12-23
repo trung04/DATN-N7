@@ -109,7 +109,7 @@ export function ItineraryPoiHoverCard({
           <button
             type="button"
             onClick={() => onAdd(place)}
-            className="inline-flex items-center gap-1 rounded-full bg-[#1E3A5F] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#294E7B]"
+            className="inline-flex items-center gap-1 rounded-full bg-[#1E3A5F] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-brand-navy-hover"
           >
             <Plus size={12} />
             Thêm vào lịch

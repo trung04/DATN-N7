@@ -155,7 +155,7 @@ export function ActionSuggestions({
         <button
           type="button"
           disabled={disabled}
-          className="rounded-full bg-[#1E3A5F] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#294E7B] disabled:opacity-50"
+          className="rounded-full bg-[#1E3A5F] px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-navy-hover disabled:opacity-50"
           onClick={async () => {
             if (disabled || !onFreeText) return
             setSending(true)
@@ -382,7 +382,7 @@ export function ActionSuggestions({
           <button
             type="submit"
             disabled={!valid || disabled}
-            className="rounded-lg bg-[#1E3A5F] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#294E7B] disabled:opacity-40"
+            className="rounded-lg bg-[#1E3A5F] px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-navy-hover disabled:opacity-40"
           >
             {active.kind === 'compare'
               ? 'So sánh'

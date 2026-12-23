@@ -54,7 +54,7 @@ export function MapPickedPointPopover({
           type="button"
           disabled={resolvingAddress}
           onClick={onConfirm}
-          className="rounded-lg bg-[#1E3A5F] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#294E7B] disabled:opacity-60"
+          className="rounded-lg bg-[#1E3A5F] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-navy-hover disabled:opacity-60"
         >
           {resolvingAddress ? 'Đang lấy địa chỉ...' : 'Thêm điểm dừng'}
         </button>

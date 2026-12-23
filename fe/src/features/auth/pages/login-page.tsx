@@ -82,12 +82,12 @@ export function LoginPage({ expectedRole }: { expectedRole?: Role }) {
           <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600 sm:text-sm">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-slate-300 accent-[#10545b]"
+              className="h-4 w-4 rounded border-slate-300 accent-brand-teal"
               style={{ minHeight: 'auto', width: 'auto', margin: 0 }}
             />
             <span>Ghi nhớ đăng nhập</span>
           </label>
-          <Link className="text-xs font-semibold text-[#10545b] hover:underline sm:text-sm" to="/auth/forgot-password">
+          <Link className="text-xs font-semibold text-brand-teal hover:underline sm:text-sm" to="/auth/forgot-password">
             Quên mật khẩu?
           </Link>
         </div>
@@ -116,7 +116,7 @@ export function LoginPage({ expectedRole }: { expectedRole?: Role }) {
       {(!expectedRole || expectedRole === 'tourist') && (
         <p className="mt-6 text-center text-sm text-slate-600">
           Chưa có tài khoản?{' '}
-          <Link className="font-semibold text-[#10545b] hover:underline" to="/auth/register">
+          <Link className="font-semibold text-brand-teal hover:underline" to="/auth/register">
             Đăng ký du khách
           </Link>
         </p>
@@ -135,7 +135,7 @@ export function LoginPage({ expectedRole }: { expectedRole?: Role }) {
               className={
                 'flex items-center justify-between rounded-lg border px-3 py-2.5 text-sm transition-colors '
                 + (item.role === expectedRole
-                  ? 'border-[#10545b] bg-[#dcefeb] font-semibold text-[#10545b]'
+                  ? 'border-brand-teal bg-brand-teal-soft font-semibold text-brand-teal'
                   : 'border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50')
               }
             >

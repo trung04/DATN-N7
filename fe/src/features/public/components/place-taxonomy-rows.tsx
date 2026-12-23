@@ -46,7 +46,7 @@ export function PlaceTaxonomyRows({
             <span
               key={category}
               title={category}
-              className="max-w-[160px] shrink-0 truncate rounded-full bg-[#1E3A5F] px-2.5 py-0.5 text-[11px] font-semibold text-white"
+              className="max-w-[160px] shrink-0 truncate rounded-full bg-brand-teal-soft px-2.5 py-0.5 text-[11px] font-semibold text-brand-teal"
             >
               {category}
             </span>
@@ -55,7 +55,7 @@ export function PlaceTaxonomyRows({
             <span
               title={hiddenCategories.join(', ')}
               aria-label={`Còn ${hiddenCategories.length} loại hình khác: ${hiddenCategories.join(', ')}`}
-              className="shrink-0 rounded-full bg-[#EAF0F6] px-2 py-0.5 text-[11px] font-bold text-[#1E3A5F]"
+              className="shrink-0 rounded-full bg-brand-navy-soft px-2 py-0.5 text-[11px] font-bold text-brand-navy"
             >
               …
             </span>

@@ -86,7 +86,7 @@ export function TrayHeader({
               disabled={saveDisabled}
               onClick={() => void onSavePlan?.()}
               title={isNewDraft ? 'Lưu lịch trình' : 'Lưu thay đổi'}
-              className="h-7 gap-1 bg-[#1E3A5F] px-2.5 text-[11px] font-semibold hover:bg-[#294E7B] disabled:opacity-45"
+              className="h-7 gap-1 bg-[#1E3A5F] px-2.5 text-[11px] font-semibold hover:bg-brand-navy-hover disabled:opacity-45"
             >
               <Save size={13} />
               <span>{savingPlan ? 'Đang lưu...' : 'Lưu'}</span>

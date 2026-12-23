@@ -137,7 +137,7 @@ export function TripShareDialog({
                 type="button"
                 disabled={busy}
                 onClick={() => void handleEnable(false)}
-                className="gap-1.5 bg-[#1E3A5F] hover:bg-[#294E7B]"
+                className="gap-1.5 bg-[#1E3A5F] hover:bg-brand-navy-hover"
               >
                 <Link2 size={15} />
                 {busy ? 'Đang tạo liên kết...' : 'Tạo liên kết chia sẻ'}
