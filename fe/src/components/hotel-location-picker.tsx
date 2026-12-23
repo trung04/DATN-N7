@@ -273,7 +273,7 @@ export function HotelLocationPicker({
     if (!map || mapRef.current !== map) return
     if (!valid) { markerRef.current?.remove(); markerRef.current = null; return }
     if (!markerRef.current) {
-      const marker = new mapboxgl.Marker({ color: '#176b70', draggable: !disabled })
+      const marker = new mapboxgl.Marker({ color: '#1E3A5F', draggable: !disabled })
         .setLngLat([longitude!, latitude!])
         .addTo(map)
       marker.on('dragend', () => {
@@ -329,7 +329,7 @@ export function HotelLocationPicker({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 id="hotel-location-title" className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-            <MapPin size={17} className="text-[#176b70]" />
+            <MapPin size={17} className="text-brand-navy" />
             Địa chỉ và vị trí khách sạn
           </h3>
           <p className="mt-1 text-xs leading-5 text-slate-600">
@@ -444,7 +444,7 @@ export function HotelLocationPicker({
       {searching && <p role="status" className="mt-2 text-xs text-slate-600">Đang tìm gợi ý địa chỉ…</p>}
       {resolvingAddress && <p role="status" className="mt-2 text-xs text-slate-600">Đang tra địa chỉ tại vị trí ghim…</p>}
       {pinAddressSuggestion && (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-slate-700">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-brand-navy-soft/70 px-3 py-2 text-xs text-slate-700">
           <span className="min-w-0 break-words">
             <strong>Địa chỉ tại ghim:</strong> {pinAddressSuggestion}
           </span>

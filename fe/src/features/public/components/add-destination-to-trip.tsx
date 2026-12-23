@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { EmptyState, ErrorState, LoadingState } from '@/components/common'
@@ -9,7 +9,14 @@ import { day, errorMessage } from '@/lib/utils'
 import { api } from '@/services/api/client'
 import { queryKeys } from '@/services/query-keys'
 import { useSession } from '@/stores/session'
-import type { Destination, Stopover } from '@/types/domain'
+import type { Stopover } from '@/types/domain'
+
+export interface AddDestinationToTripTarget {
+  id: string
+  name: string
+  city: string
+  region?: string | null
+}
 
 function nextDate(date: string) {
   const next = new Date(date + 'T00:00:00Z')
@@ -34,13 +41,19 @@ function findNextStopTime(startDate: string, endDate: string, stops: Stopover[])
   throw new Error('Chuyến đi đã kín lịch. Hãy kéo dài thời gian chuyến đi hoặc sắp xếp lại điểm dừng.')
 }
 
-export function AddDestinationToTrip({ place }: { place: Destination }) {
+function AddDestinationToTripDialog({
+  place,
+  open,
+  onOpenChange,
+}: {
+  place: AddDestinationToTripTarget
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const user = useSession(s => s.user)
-  const location = useLocation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { data, isLoading, error } = useMyItineraries()
-  const [open, setOpen] = useState(false)
   const [busyTripId, setBusyTripId] = useState<string | null>(null)
   const [message, setMessage] = useState('')
   const trips = (data?.trips ?? []).filter(trip => trip.city === place.city)
@@ -70,7 +83,7 @@ export function AddDestinationToTrip({ place }: { place: Destination }) {
         note: '',
       })
       await queryClient.invalidateQueries({ queryKey: queryKeys.myItineraries(user.id) })
-      setOpen(false)
+      onOpenChange(false)
       navigate('/trips/' + trip.id)
     } catch (err) {
       setMessage(errorMessage(err))
@@ -79,57 +92,108 @@ export function AddDestinationToTrip({ place }: { place: Destination }) {
     }
   }
 
-  const openDialog = () => {
-    if (!user || user.role !== 'tourist') {
-      navigate('/dang-nhap?returnTo=' + encodeURIComponent(location.pathname + location.search))
-      return
-    }
-    setMessage('')
-    setOpen(true)
-  }
-
   const createTripUrl = '/trips/new?placeId=' + encodeURIComponent(place.id)
     + '&city=' + encodeURIComponent(place.city)
     + '&placeName=' + encodeURIComponent(place.name)
 
   return (
-    <>
-      <Button type="button" onClick={openDialog}>Thêm vào chuyến đi</Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent title="Thêm địa điểm vào chuyến đi" description={place.name + ' · ' + place.city}>
-          {isLoading ? (
-            <LoadingState label="Đang tải chuyến đi..." />
-          ) : error ? (
-            <ErrorState message={errorMessage(error)} />
-          ) : trips.length ? (
-            <div className="grid gap-2">
-              {trips.map(trip => (
-                <Button
-                  key={trip.id}
-                  type="button"
-                  variant="secondary"
-                  className="justify-between"
-                  disabled={Boolean(busyTripId)}
-                  onClick={() => void addToTrip(trip.id)}
-                >
-                  <span className="truncate">{trip.name}</span>
-                  <span className="ml-3 shrink-0 text-xs">{day(trip.startDate)} – {day(trip.endDate)}</span>
-                </Button>
-              ))}
-            </div>
-          ) : (
-            <EmptyState
-              title="Chưa có chuyến đi ở khu vực này"
-              description="Tạo chuyến đi mới để lưu địa điểm này vào lịch trình."
-            />
-          )}
-          {message && <p role="alert" className="mt-3 text-sm text-red-700">{message}</p>}
-          <div className="mt-5 flex flex-wrap justify-between gap-2">
-            <Button asChild variant="secondary"><Link to={createTripUrl}>Tạo chuyến đi mới</Link></Button>
-            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Đóng</Button>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent title="Thêm địa điểm vào chuyến đi" description={place.name + ' · ' + place.city}>
+        {isLoading ? (
+          <LoadingState label="Đang tải chuyến đi..." />
+        ) : error ? (
+          <ErrorState message={errorMessage(error)} />
+        ) : trips.length ? (
+          <div className="grid gap-2">
+            {trips.map(trip => (
+              <Button
+                key={trip.id}
+                type="button"
+                variant="secondary"
+                className="justify-between"
+                disabled={Boolean(busyTripId)}
+                onClick={() => void addToTrip(trip.id)}
+              >
+                <span className="truncate">{trip.name}</span>
+                <span className="ml-3 shrink-0 text-xs">{day(trip.startDate)} – {day(trip.endDate)}</span>
+              </Button>
+            ))}
           </div>
-        </DialogContent>
-      </Dialog>
+        ) : (
+          <EmptyState
+            title="Chưa có chuyến đi ở khu vực này"
+            description="Tạo chuyến đi mới để lưu địa điểm này vào lịch trình."
+          />
+        )}
+        {message && <p role="alert" className="mt-3 text-sm text-red-700">{message}</p>}
+        <div className="mt-5 flex flex-wrap justify-between gap-2">
+          <Button asChild variant="secondary"><Link to={createTripUrl}>Tạo chuyến đi mới</Link></Button>
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Đóng</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export function AddDestinationToTrip({
+  place,
+  label = 'Thêm vào chuyến đi',
+  icon,
+  className,
+  stopPropagation = false,
+}: {
+  place: AddDestinationToTripTarget
+  label?: string
+  icon?: ReactNode
+  className?: string
+  stopPropagation?: boolean
+}) {
+  const user = useSession(s => s.user)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+
+  const openDialog = () => {
+    if (!user || user.role !== 'tourist') {
+      navigate('/dang-nhap?returnTo=' + encodeURIComponent(location.pathname + location.search))
+      return
+    }
+    setOpen(true)
+  }
+
+  return (
+    <>
+      {className ? (
+        <button
+          type="button"
+          className={className}
+          onClick={event => {
+            if (stopPropagation) event.stopPropagation()
+            openDialog()
+          }}
+        >
+          {icon}
+          <span>{label}</span>
+        </button>
+      ) : (
+        <Button
+          type="button"
+          onClick={event => {
+            if (stopPropagation) event.stopPropagation()
+            openDialog()
+          }}
+        >
+          {icon}
+          {label}
+        </Button>
+      )}
+      {open && (
+        <AddDestinationToTripDialog
+          place={place}
+          open={open}
+          onOpenChange={setOpen}
+        />
+      )}
     </>
   )
 }

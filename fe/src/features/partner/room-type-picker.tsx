@@ -97,7 +97,7 @@ export function RoomTypePicker({ groups, selected, creatingType, onSelect, onCre
         {matches.map((group, index) => <button key={roomTypeKey(group.roomType)} id={listId + '-' + index}
           type="button" role="option" tabIndex={-1} aria-selected={group === selected} aria-label={`${group.roomType} ${group.rooms.length} phòng`}
           onMouseDown={event => event.preventDefault()} onMouseMove={() => setActiveIndex(index)} onClick={() => choose(group)}
-          className={'flex min-h-10 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm text-slate-900 ' + (activeIndex === index ? 'bg-sky-50' : 'hover:bg-slate-50')}>
+          className={'flex min-h-10 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm text-slate-900 ' + (activeIndex === index ? 'bg-brand-navy-soft' : 'hover:bg-slate-50')}>
           <span className="min-w-0 flex-1 break-words">{group.roomType}</span>
           <span className="shrink-0 text-xs text-slate-600">{group.rooms.length} phòng</span>
           {group === selected && <Check aria-hidden="true" size={15} className="shrink-0 text-[#1E3A5F]" />}

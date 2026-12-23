@@ -6,6 +6,7 @@ export function buildTripQuickChips(
   stops: readonly Stopover[],
   activeDayKey: string,
   activeDayNumber: number,
+  topCities?: readonly string[],
 ): string[] {
   if (!trip) return []
   const firstCatalogStop = stops.find(stop => stop.placeId && stopOverlapsDay(stop, activeDayKey))
@@ -26,11 +27,9 @@ export function buildTripQuickChips(
     ]
   }
   if (!trip.city.trim()) {
-    return [
-      'Lập lịch Đà Nẵng 2 ngày',
-      'Lập lịch Hội An 2 ngày',
-      'Lập lịch Huế 3 ngày',
-    ]
+    const cities = topCities?.length ? topCities.slice(0, 3) : ['Đà Nẵng', 'Hội An', 'Huế']
+    const days = [2, 2, 3]
+    return cities.map((city, idx) => `Lập lịch ${city} ${days[idx] ?? 2} ngày`)
   }
   return [
     `Lập lịch ${trip.city} 1 ngày`,

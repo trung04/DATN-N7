@@ -19,7 +19,7 @@ export function ChatResponse({ text }: { text: string }) {
         const heading = /^(?:\*\*((?:Ngày|Day)\s+\d+)\*\*|#{1,4}\s+((?:Ngày|Day)\s+\d+))\s*\n?([\s\S]*)$/i.exec(block.trim())
         return heading ? (
           <section key={index} className="space-y-2">
-            <h3 className="text-base font-semibold leading-6 text-[#003b1d]">{heading[1] ?? heading[2]}</h3>
+            <h3 className="text-base font-semibold leading-6 text-brand-navy">{heading[1] ?? heading[2]}</h3>
             {heading[3] && <p className="whitespace-pre-wrap leading-7">{inlineText(heading[3])}</p>}
           </section>
         ) : <p key={index} className="whitespace-pre-wrap leading-7">{inlineText(block)}</p>

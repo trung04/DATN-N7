@@ -23,10 +23,10 @@ export function DestinationCard({ item }: { item: Destination }) {
     <Link
       to={'/explore/' + item.id}
       aria-label={`Xem chi tiết ${item.name}`}
-      className="group block h-full rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A5F]"
+      className="group block h-full rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-navy"
     >
-      <Card className="flex h-full flex-col overflow-hidden transition-shadow group-hover:shadow-md">
-        <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100">
+      <Card className="flex h-full flex-col overflow-hidden transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-[0_20px_40px_-12px_rgba(30,58,95,0.14)]">
+        <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
           <img
             src={imageSrc}
             alt={item.name}
@@ -38,16 +38,16 @@ export function DestinationCard({ item }: { item: Destination }) {
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
           {item.city && (
-            <span className="absolute bottom-2.5 left-2.5 z-10 inline-flex max-w-[calc(100%-1.25rem)] items-center gap-1.5 rounded-full bg-[#1E3A5F]/95 px-2.5 py-1 text-xs font-bold text-white shadow-md backdrop-blur-xs">
+            <span className="absolute bottom-2.5 left-2.5 z-10 inline-flex max-w-[calc(100%-1.25rem)] items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-xs font-bold text-brand-navy shadow-sm backdrop-blur-xs">
               <MapPin size={12} className="shrink-0" />
               <span className="truncate">{item.city}</span>
             </span>
           )}
         </div>
 
-        <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+        <div className="flex flex-1 flex-col justify-between gap-3 p-4 sm:p-5">
           <div className="space-y-2 min-w-0">
-            <h3 className="line-clamp-2 text-base font-bold leading-snug text-slate-900 group-hover:text-[#1E3A5F] group-hover:underline">
+            <h3 className="line-clamp-2 text-base font-bold leading-snug text-brand-navy group-hover:text-brand-navy-hover group-hover:underline">
               {item.name}
             </h3>
 
@@ -79,7 +79,7 @@ export function DestinationCard({ item }: { item: Destination }) {
             ) : (
               <span className="truncate text-slate-500">{item.region || item.city}</span>
             )}
-            <span className="shrink-0 font-semibold text-[#1E3A5F]">
+            <span className="shrink-0 font-bold text-brand-navy tabular-nums">
               {item.price > 0 ? currency(item.price) : 'Miễn phí'}
             </span>
           </div>

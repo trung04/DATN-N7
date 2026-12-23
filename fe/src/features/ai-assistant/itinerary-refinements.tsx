@@ -25,7 +25,7 @@ export function ItineraryRefinements({ city, disabled, onSuggest, onOther }: Pro
     <section aria-label="Bổ sung trải nghiệm cho lịch trình" className="mt-5 space-y-5 bg-white py-1">
       {groups.map((group, index) => (
         <div key={group.question} className="space-y-3">
-          <p className="text-base font-semibold leading-6 text-[#003b1d]">{group.question}</p>
+          <p className="text-base font-semibold leading-6 text-brand-navy">{group.question}</p>
           <div className="flex flex-wrap gap-x-2.5 gap-y-2">
             {[...(index === 0 ? options : group.options), 'Khác'].map(option => (
               <button key={option} type="button" disabled={disabled}

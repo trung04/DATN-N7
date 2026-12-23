@@ -60,13 +60,13 @@ export function TripsPage() {
       />
 
       {existingNewDraft && (
-        <Card className="mb-5 flex flex-wrap items-center justify-between gap-3 border-[#1E3A5F]/30 bg-[#EAF0F6]/70 p-4">
-          <div className="text-sm text-[#1E3A5F]">
+        <Card className="mb-5 flex flex-wrap items-center justify-between gap-3 border-brand-navy/25 bg-brand-navy-soft/70 p-4">
+          <div className="text-sm text-brand-navy">
             <strong>Bản nháp chưa lưu:</strong> {existingNewDraft.name}
             {existingNewDraft.city ? ` · ${existingNewDraft.city}` : ''} ({day(existingNewDraft.startDate)} – {day(existingNewDraft.endDate)})
           </div>
           <div className="flex items-center gap-2">
-            <Button asChild size="sm" className="bg-[#1E3A5F] hover:bg-[#294E7B]">
+            <Button asChild size="sm" className="bg-brand-navy hover:bg-brand-navy-hover">
               <Link to="/trips/draft">
                 Tiếp tục chỉnh sửa
                 <ArrowRight size={15} />
@@ -93,22 +93,22 @@ export function TripsPage() {
             {data.trips.map(item => (
               <Card className="p-5" key={item.id}>
                 <div className="flex items-start justify-between">
-                  <span className="text-xs font-semibold uppercase text-[#1E3A5F]">
+                  <span className="rounded-full bg-brand-teal-soft px-2.5 py-0.5 text-xs font-semibold text-brand-teal">
                     {item.source === 'demo-planner' ? 'Lịch trình AI' : 'Tạo thủ công'}
                   </span>
                   <StatusBadge status={item.status} />
                 </div>
-                <h2 className="mt-3 text-xl font-semibold">{item.name}</h2>
-                <p className="mt-2 flex items-center gap-1 text-sm text-slate-500">
-                  <MapPin size={15} />
+                <h2 className="mt-3 text-lg font-bold text-brand-navy">{item.name}</h2>
+                <p className="mt-2 flex items-center gap-1.5 text-sm text-slate-500">
+                  <MapPin size={15} className="text-brand-teal" />
                   {item.city}
                 </p>
-                <p className="mt-2 flex items-center gap-1 text-sm text-slate-500">
-                  <CalendarDays size={15} />
+                <p className="mt-2 flex items-center gap-1.5 text-sm text-slate-500 tabular-nums">
+                  <CalendarDays size={15} className="text-brand-teal" />
                   {day(item.startDate)} – {day(item.endDate)}
                 </p>
-                <p className="mt-3 text-sm text-slate-600">
-                  {item.adults + item.children} khách · {currency(item.budget)}
+                <p className="mt-3 text-sm text-slate-600 tabular-nums">
+                  {item.adults + item.children} khách · <strong className="text-brand-navy">{currency(item.budget)}</strong>
                 </p>
                 <div className="mt-5 flex flex-wrap gap-2">
                   <Button asChild size="sm">

@@ -24,10 +24,12 @@ import {
   X,
 } from 'lucide-react'
 import { Brand } from '@/components/shared/brand'
+import { LeftNavDrawer } from '@/components/shared/left-nav-drawer'
 import { Button } from '@/components/ui/button'
 import { NotificationBell } from '@/features/notifications/notification-bell'
 import { heroImage } from '@/lib/travel-images'
 import { api } from '@/services/api/client'
+import { useNavDrawerStore } from '@/stores/nav-drawer'
 import { useSession } from '@/stores/session'
 
 const publicNavLinks = [
@@ -69,15 +71,28 @@ export function TouristLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [isScrolled, setIsScrolled] = useState(false)
   const location = useLocation()
+  const isHomePage = location.pathname === '/'
   const isPaymentPage = Boolean(useMatch('/bookings/:id/payment'))
   const isExploreWorkspace = location.pathname === '/explore'
+  const isHotelsPage = location.pathname === '/hotels'
+  const usesLeftDrawer = isExploreWorkspace || isHotelsPage
+  const overlayHeader = isHomePage && !isScrolled && !isMobileMenuOpen
+
+  useEffect(() => {
+    if (!isHomePage) return
+    const sync = () => setIsScrolled(window.scrollY > 40)
+    sync()
+    window.addEventListener('scroll', sync, { passive: true })
+    return () => window.removeEventListener('scroll', sync)
+  }, [isHomePage])
   const tripDetailMatch = useMatch('/trips/:id')
   const isTripDetailWorkspace = location.pathname === '/trips/draft' || Boolean(tripDetailMatch)
   const shouldHideFooter = isPaymentPage || isExploreWorkspace || isTripDetailWorkspace
   const user = useSession(state => state.user)
   const logout = useSession(state => state.logout)
+  const drawerOpen = useNavDrawerStore(state => state.open)
+  const setDrawerOpen = useNavDrawerStore(state => state.setOpen)
   const navigate = useNavigate()
-  const isHomePage = location.pathname === '/'
 
   const accountPath = !user
     ? '/dang-nhap'
@@ -96,17 +111,6 @@ export function TouristLayout() {
     }
   }
 
-  useEffect(() => {
-    const handleScroll = () => setIsScrolled(window.scrollY > 24)
-    handleScroll()
-    window.addEventListener('scroll', handleScroll, { passive: true })
-    return () => window.removeEventListener('scroll', handleScroll)
-  }, [location.pathname])
-
-  const headerModeClass = isHomePage
-    ? (isScrolled ? ' home-header-scrolled' : ' home-header-overlay')
-    : ' sticky top-0'
-
   const mobileNavLinks = [
     ...publicNavLinks,
     { to: '/favorites', label: 'Yêu thích' },
@@ -120,9 +124,26 @@ export function TouristLayout() {
   ]
 
   return (
-    <div className={'tourist-shell flex min-h-screen flex-col' + (isHomePage && !isScrolled ? ' home-at-top' : '')}>
-      <header className={'tourist-header z-40 border-b border-slate-200 bg-white/95 backdrop-blur' + headerModeClass}>
-        <div className="container-travel flex h-16 items-center justify-between gap-5">
+    <div className="tourist-shell flex min-h-screen flex-col">
+      {usesLeftDrawer ? (
+        <LeftNavDrawer
+          open={drawerOpen}
+          user={user}
+          accountPath={accountPath}
+          onClose={() => setDrawerOpen(false)}
+          onSignOut={() => { void handleSignOut() }}
+        />
+      ) : (
+        <header
+          className={
+            'tourist-header z-40 transition-all duration-200 ' +
+            (isHomePage ? 'fixed inset-x-0 top-0 ' : 'sticky top-0 ') +
+            (overlayHeader
+              ? 'tourist-header-overlay border-b border-white/15 bg-transparent'
+              : 'border-b border-slate-200/80 bg-white/95 backdrop-blur-md')
+          }
+        >
+        <div className="container-travel flex h-[68px] items-center justify-between gap-5">
           <Brand />
           <nav aria-label="Điều hướng chính" className="hidden items-center gap-5 xl:flex">
             {publicNavLinks.map(navItem => (
@@ -198,13 +219,14 @@ export function TouristLayout() {
           </nav>
         )}
       </header>
+      )}
 
       <main id="main" className="flex-1">
         <Outlet />
       </main>
 
       {!shouldHideFooter && (
-        <footer className="tourist-footer border-t border-slate-200 bg-[#F8FAFC]">
+        <footer className="tourist-footer border-t border-slate-200/80 bg-white">
           <div className="container-travel grid gap-8 py-10 md:grid-cols-3">
             <div>
               <Brand />
@@ -255,7 +277,7 @@ export function DashboardLayout({ kind }: { kind: 'partner' | 'admin' }) {
   }
 
   return (
-    <div className="dashboard-shell min-h-screen bg-[#F5F7F9]">
+    <div className="dashboard-shell min-h-screen bg-[#F8FAFC]">
       <header className="border-b border-slate-200 bg-white">
         <div className="container-dashboard flex h-14 items-center justify-between gap-3">
           <Brand />

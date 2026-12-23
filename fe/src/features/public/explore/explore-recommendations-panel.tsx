@@ -58,15 +58,15 @@ export function ExploreRecommendationsPanel({
   return (
     <section
       aria-label="Gợi ý bởi AI dành cho bạn"
-      className="mb-5 rounded-2xl border border-[#D7E3EE] bg-[#F8FAFC] p-3.5"
+      className="mb-5 rounded-2xl border border-slate-200 bg-brand-surface p-3.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#1E3A5F] text-white">
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-navy text-white">
             <Sparkles size={14} />
           </span>
           <div>
-            <h2 className="text-sm font-bold text-[#1E3A5F]">Gợi ý bởi AI dành cho bạn</h2>
+            <h2 className="text-sm font-bold text-brand-navy">Gợi ý bởi AI dành cho bạn</h2>
             <p className="text-[11px] text-slate-500">
               {source === 'rating_fallback'
                 ? 'AI tạm thời chưa sẵn sàng; đang hiển thị địa điểm theo đánh giá'
@@ -114,10 +114,10 @@ export function ExploreRecommendationsPanel({
                   aria-pressed={selected}
                   onClick={() => onTogglePref(pref)}
                   className={
-                    'rounded-full border px-2.5 py-1 text-[11px] font-medium transition '
+                    'rounded-full border px-3 py-1 text-[11px] font-medium transition '
                     + (selected
-                      ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:border-[#1E3A5F] hover:text-[#1E3A5F]')
+                      ? 'border-brand-navy bg-brand-navy text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-brand-navy hover:text-brand-navy')
                   }
                 >
                   {pref}

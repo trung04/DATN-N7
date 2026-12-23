@@ -54,7 +54,7 @@ export function TwoFactorLoginPage() {
         <Button disabled={busy}>{busy ? 'Đang xác minh...' : 'Xác minh'}</Button>
       </form>
       <p className="mt-5 text-center text-sm">
-        <Link className="font-semibold text-[#10545b] hover:underline" to="/dang-nhap">
+        <Link className="font-semibold text-brand-teal hover:underline" to="/dang-nhap">
           Quay lại đăng nhập
         </Link>
       </p>

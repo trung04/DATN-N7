@@ -4,8 +4,10 @@ import type { TripAnswerEntry, TripAnswersHandle } from './types'
 import { experienceOptions, extraHoiAnExperiences, hoiAnExperiences } from './experience-options'
 import { suggestionChipClass } from './suggestion-styles'
 
+const DEFAULT_CITY_OPTIONS = ['Đà Nẵng', 'Hội An', 'Huế']
+
 const groups = [
-  { key: 'city', question: 'Bạn muốn đi đâu?', label: 'Điểm đến', options: ['Đà Nẵng', 'Hội An', 'Huế'] },
+  { key: 'city', question: 'Bạn muốn đi đâu?', label: 'Điểm đến', options: DEFAULT_CITY_OPTIONS },
   { key: 'days', question: 'Bạn muốn đi trong mấy ngày?', label: 'Số ngày đi', options: ['1 ngày', '2 ngày', '3 ngày'] },
   {
     key: 'interests',
@@ -21,8 +23,9 @@ const chip = suggestionChipClass
 
 export const TripAnswers = forwardRef<
   TripAnswersHandle,
-  { busy: boolean; onChange: (entries: TripAnswerEntry[]) => void; onOther?: () => void; knownCity?: string; knownDays?: boolean; paceOnly?: boolean }
->(function TripAnswers({ busy, onChange, onOther, knownCity, knownDays, paceOnly = false }, ref) {
+  { busy: boolean; onChange: (entries: TripAnswerEntry[]) => void; onOther?: () => void; knownCity?: string; knownDays?: boolean; paceOnly?: boolean; cityOptions?: readonly string[] }
+>(function TripAnswers({ busy, onChange, onOther, knownCity, knownDays, paceOnly = false, cityOptions }, ref) {
+  const resolvedCityOptions = cityOptions?.length ? cityOptions : DEFAULT_CITY_OPTIONS
   const [answers, setAnswers] = useState<Record<string, string[]>>({})
   const [other, setOther] = useState<Record<string, boolean>>({})
   const [showAllExperiences, setShowAllExperiences] = useState(false)
@@ -83,11 +86,11 @@ export const TripAnswers = forwardRef<
     <div aria-label="Câu hỏi cho chuyến đi" className="space-y-5 bg-white py-1">
       {groups.filter(group => (!paceOnly || group.key === 'pace') && !(group.key === 'city' && knownCity) && !(group.key === 'days' && knownDays)).map(group => (
         <section key={group.key} className="space-y-3">
-          <h4 className="text-base font-semibold leading-6 text-[#003b1d]">{paceOnly ? 'Bạn muốn đổi nhịp độ chuyến đi như thế nào?' : group.key === 'interests' && isHoiAn ? 'Bạn muốn khám phá gì ở Hội An?' : group.question}</h4>
+          <h4 className="text-base font-semibold leading-6 text-brand-navy">{paceOnly ? 'Bạn muốn đổi nhịp độ chuyến đi như thế nào?' : group.key === 'interests' && isHoiAn ? 'Bạn muốn khám phá gì ở Hội An?' : group.question}</h4>
           <div className={group.key === 'interests' && isHoiAn
             ? 'flex flex-wrap gap-x-2.5 gap-y-2'
             : 'flex flex-wrap gap-x-2.5 gap-y-2'}>
-            {(group.key === 'interests' ? cityExperiences : group.options).map(option => {
+            {(group.key === 'interests' ? cityExperiences : group.key === 'city' ? resolvedCityOptions : group.options).map(option => {
               const pressed = answers[group.key]?.includes(option) ?? false
               return (
                 <button

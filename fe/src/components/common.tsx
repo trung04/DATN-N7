@@ -6,11 +6,11 @@ import { Button } from './ui/button'
 import { formatStatus } from '@/lib/utils'
 
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
-  return <div className="page-header mb-7 flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-3xl font-semibold tracking-tight text-slate-900">{title}</h1>{description && <p className="mt-2 max-w-2xl text-slate-500">{description}</p>}</div>{actions}</div>
+  return <div className="page-header mb-7 flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-3xl font-semibold tracking-tight text-brand-navy">{title}</h1>{description && <p className="mt-2 max-w-2xl text-slate-600">{description}</p>}</div>{actions}</div>
 }
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cn('rounded-2xl border border-[#e6e9e7] bg-white shadow-[0_9px_25px_-22px_rgb(22_50_63/28%)]', className)}>
+    <div className={cn('rounded-2xl border border-slate-200 bg-white shadow-[0_12px_32px_-12px_rgba(15,23,42,0.08)]', className)}>
       {children}
     </div>
   )
@@ -83,7 +83,7 @@ export function StatusBadge({ status }: { status: string }) {
 export function FormField({ label, error, children, hint }: { label: string; error?: string; children: ReactNode; hint?: string }) {
   return <label className="block text-sm font-medium text-slate-700">{label}{children}{error && <span role="alert" className="mt-1 block text-xs text-red-700">{error}</span>}{hint && !error && <span className="mt-1 block text-xs font-normal text-slate-500">{hint}</span>}</label>
 }
-export function DetailLink({ to, children = 'Xem chi tiết' }: { to: string; children?: ReactNode }) { return <Link to={to} className="inline-flex items-center gap-1 text-sm font-semibold text-[#1E3A5F] hover:underline">{children}<ArrowRight size={15} /></Link> }
+export function DetailLink({ to, children = 'Xem chi tiết' }: { to: string; children?: ReactNode }) { return <Link to={to} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-navy transition-colors hover:text-brand-navy-hover hover:underline">{children}<ArrowRight size={15} /></Link> }
 export function Feedback({ message, kind = 'success' }: { message?: string; kind?: 'success' | 'error' }) { return message ? <p role="status" className={cn('rounded-lg px-4 py-3 text-sm', kind === 'error' ? 'border border-red-200 bg-red-50 text-red-800' : 'border border-emerald-200 bg-emerald-50 text-emerald-800')}>{message}</p> : null }
 
 export const PasswordInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function PasswordInput({ className, ...props }, ref) {

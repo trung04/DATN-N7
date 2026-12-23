@@ -79,7 +79,7 @@ export function WorkspaceNavRail({
               className={
                 'flex h-10 w-10 items-center justify-center rounded-xl transition ' +
                 (chatOpen
-                  ? 'bg-[#1E3A5F] text-white shadow-md shadow-[#1E3A5F]/25 hover:bg-[#294E7B]'
+                  ? 'bg-[#1E3A5F] text-white shadow-md shadow-[#1E3A5F]/25 hover:bg-brand-navy-hover'
                   : 'border border-slate-200 bg-white text-[#1E3A5F] shadow-2xs hover:border-[#1E3A5F]/40 hover:bg-[#EAF0F6]')
               }
             >

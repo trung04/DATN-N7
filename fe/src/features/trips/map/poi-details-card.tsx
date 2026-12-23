@@ -90,7 +90,7 @@ export function PoiDetailsCard({ place, loading, error, onAdd, onClose, allowAdd
           {allowAdd && <div className="border-t border-slate-100 p-3">
             <button
               type="button"
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1E3A5F] px-3 py-2 text-sm font-semibold text-white hover:bg-[#294e7b]"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1E3A5F] px-3 py-2 text-sm font-semibold text-white hover:bg-brand-navy-hover"
               onClick={() => onAdd(place)}
             >
               Thêm vào lịch trình

@@ -16,16 +16,16 @@ export function WorkspaceMobileTabs<T extends string>({
   onChange: (tab: T) => void
 }) {
   return (
-    <div className="sticky top-16 z-20 flex items-center gap-1 border-b border-slate-200 bg-white px-3 py-2 lg:hidden">
+    <div className="sticky top-[68px] z-20 flex items-center gap-1 border-b border-slate-200 bg-white px-3 py-2 lg:hidden">
       {tabs.map(({ key, label, Icon }) => (
         <button
           key={key}
           type="button"
           onClick={() => onChange(key)}
           className={
-            'flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition ' +
+            'flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold transition ' +
             (activeTab === key
-              ? 'bg-[#1E3A5F] text-white'
+              ? 'bg-brand-navy text-white'
               : 'bg-slate-100 text-slate-700 hover:bg-slate-200')
           }
         >
@@ -39,15 +39,18 @@ export function WorkspaceMobileTabs<T extends string>({
 
 export function WorkspaceGrid({
   desktopGridClass,
+  style,
   children,
 }: {
   desktopGridClass: string
+  style?: React.CSSProperties
   children: ReactNode
 }) {
   return (
     <div
+      style={style}
       className={
-        'grid min-h-0 gap-3 bg-slate-100 p-3 lg:fixed lg:inset-x-0 lg:bottom-0 lg:top-16 lg:z-30 ' +
+        'grid min-h-0 gap-3 bg-brand-surface p-3 lg:fixed lg:inset-x-0 lg:bottom-0 lg:top-[68px] lg:z-30 ' +
         desktopGridClass
       }
     >

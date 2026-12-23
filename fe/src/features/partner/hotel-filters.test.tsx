@@ -12,7 +12,7 @@ function Location() {
   const navigate = useNavigate()
   return <><output data-testid="location">{location.search}</output><button onClick={() => navigate(-1)}>Back</button></>
 }
-function show(path = '/partner/hotels?page=2&limit=16') {
+function show(path = '/partner/hotels?page=2&limit=15') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity } } })
   return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}><PartnerHotelsPage /><Location /></MemoryRouter></QueryClientProvider>)
 }
@@ -34,17 +34,17 @@ it('does not change results or request data until the search button is clicked',
   await user.selectOptions(screen.getByRole('combobox', { name: /Sắp xếp/ }), 'name')
   await user.click(screen.getByRole('button', { name: 'Đổi chiều sắp xếp' }))
   expect(api.myHotels).toHaveBeenCalledTimes(calls)
-  expect(screen.getByTestId('location')).toHaveTextContent('?page=2&limit=16')
+  expect(screen.getByTestId('location')).toHaveTextContent('?page=2&limit=15')
   expect(screen.getByText('Kết quả tất cả')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Tìm kiếm' }))
   await screen.findByText('Kết quả Azure')
-  expect(api.myHotels).toHaveBeenLastCalledWith({ page: 1, limit: 16, search: 'Azure', status: 'ACTIVE', sortBy: 'name', sortOrder: 'ASC' })
+  expect(api.myHotels).toHaveBeenLastCalledWith({ page: 1, limit: 15, search: 'Azure', status: 'ACTIVE', sortBy: 'name', sortOrder: 'ASC' })
   expect(screen.getByLabelText('Tên hoặc địa chỉ')).toHaveValue('Azure')
 })
 
 it('Enter submits the pending search and empty fields remove the applied filters', async () => {
   const user = userEvent.setup()
-  show('/partner/hotels?q=Azure&status=ACTIVE&limit=20&page=2')
+  show('/partner/hotels?q=Azure&status=ACTIVE&limit=21&page=2')
   await screen.findByText('Kết quả Azure')
   const calls = vi.mocked(api.myHotels).mock.calls.length
   await user.clear(screen.getByLabelText('Tên hoặc địa chỉ'))
@@ -52,17 +52,17 @@ it('Enter submits the pending search and empty fields remove the applied filters
   expect(api.myHotels).toHaveBeenCalledTimes(calls)
   await user.type(screen.getByLabelText('Tên hoặc địa chỉ'), '{Enter}')
   await screen.findByText('Kết quả tất cả')
-  expect(api.myHotels).toHaveBeenLastCalledWith({ page: 1, limit: 20, sortBy: 'createdAt', sortOrder: 'DESC' })
+  expect(api.myHotels).toHaveBeenLastCalledWith({ page: 1, limit: 21, sortBy: 'createdAt', sortOrder: 'DESC' })
 })
 
 it('changing page size uses the applied filters and retains the unsubmitted draft', async () => {
   const user = userEvent.setup()
-  show('/partner/hotels?q=Applied&limit=16&page=2')
+  show('/partner/hotels?q=Applied&limit=15&page=2')
   await screen.findByText('Kết quả Applied')
   await user.clear(screen.getByLabelText('Tên hoặc địa chỉ'))
   await user.type(screen.getByLabelText('Tên hoặc địa chỉ'), 'Pending')
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Số phần tử mỗi trang' }), '20')
-  await waitFor(() => expect(api.myHotels).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, limit: 20, search: 'Applied' })))
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Số phần tử mỗi trang' }), '21')
+  await waitFor(() => expect(api.myHotels).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, limit: 21, search: 'Applied' })))
   expect(await screen.findByLabelText('Tên hoặc địa chỉ')).toHaveValue('Pending')
   expect(screen.getByText('Kết quả Applied')).toBeVisible()
 })

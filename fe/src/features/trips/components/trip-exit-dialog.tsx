@@ -30,7 +30,7 @@ export function TripExitGuardDialog({
           <Button
             type="button"
             disabled={saving}
-            className="bg-[#1E3A5F] hover:bg-[#294E7B]"
+            className="bg-[#1E3A5F] hover:bg-brand-navy-hover"
             onClick={() => { void onSaveAndExit() }}
           >
             {saving ? 'Đang lưu...' : 'Lưu & thoát'}

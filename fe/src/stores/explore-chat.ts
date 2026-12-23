@@ -52,7 +52,7 @@ export const useExploreChatStore = create<ExploreChatState>()(
     set => ({
       ownerKey: 'guest',
       chatOpen: false,
-      mapOpen: false,
+      mapOpen: true,
       discoveryMode: 'recommendation',
       ...emptyConversation,
       usePreferences: true,

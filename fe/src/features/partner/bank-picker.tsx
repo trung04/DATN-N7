@@ -77,7 +77,7 @@ export function BankPicker({ banks, selected, onSelect }: {
                 return <li key={bank.bin}>
                   <DialogClose asChild>
                     <Button type="button" variant="ghost" onClick={() => onSelect(bank)} aria-pressed={isSelected}
-                      className="h-auto min-h-14 w-full justify-start gap-3 rounded-lg px-2.5 py-2 text-left aria-pressed:bg-sky-50 aria-pressed:text-[#1E3A5F]">
+                      className="h-auto min-h-14 w-full justify-start gap-3 rounded-lg px-2.5 py-2 text-left aria-pressed:bg-brand-navy-soft aria-pressed:text-[#1E3A5F]">
                       <BankLogo bank={bank} />
                       <span className="min-w-0 flex-1">
                         <span className="block font-semibold">{bank.shortName}</span>

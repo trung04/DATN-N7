@@ -81,7 +81,7 @@ export function ResetPasswordPage() {
       />
       <p className="mt-6 text-center text-sm text-slate-600">
         Quay lại{' '}
-        <Link className="font-semibold text-[#10545b] hover:underline" to="/dang-nhap">
+        <Link className="font-semibold text-brand-teal hover:underline" to="/dang-nhap">
           Đăng nhập
         </Link>
       </p>

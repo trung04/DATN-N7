@@ -199,7 +199,7 @@ export function ActivityModal({
             <Button type="button" size="sm" variant="secondary" onClick={onClose}>
               Hủy
             </Button>
-            <Button size="sm" className="bg-[#1E3A5F] hover:bg-[#294E7B]">
+            <Button size="sm" className="bg-[#1E3A5F] hover:bg-brand-navy-hover">
               {isNew ? 'Thêm hoạt động' : 'Lưu hoạt động'}
             </Button>
           </div>

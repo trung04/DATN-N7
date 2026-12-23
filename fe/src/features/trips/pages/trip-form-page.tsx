@@ -5,6 +5,7 @@ import { ArrowRight } from 'lucide-react'
 import { Card, EmptyState, Feedback, FormField, LoadingState, PageHeader } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { useMyItineraries, usePublicPlace, usePublicPlaceOptions } from '@/hooks/data'
+import { getTopCities } from '@/lib/featured-cities'
 import { errorMessage, todayPlus } from '@/lib/utils'
 import { api } from '@/services/api/client'
 import { queryKeys } from '@/services/query-keys'
@@ -12,7 +13,7 @@ import { useSession } from '@/stores/session'
 import { useTripDraftStore } from '@/stores/trip-draft'
 import type { Itinerary, Stopover } from '@/types/domain'
 
-const blankTrip = (city = 'Đà Nẵng', name = ''): Itinerary => ({
+const blankTrip = (city = '', name = ''): Itinerary => ({
   id: '',
   userId: '',
   name,
@@ -40,7 +41,8 @@ export function TripFormPage() {
   const queryClient = useQueryClient()
   const [formDraft, setFormDraft] = useState<{ routeId?: string; form: Itinerary } | null>(null)
   const [message, setMessage] = useState('')
-  const initialCity = searchParams.get('city') ?? 'Đà Nẵng'
+  const topCities = getTopCities(placeOptions, 1)
+  const initialCity = searchParams.get('city') ?? topCities[0] ?? ''
   const initialPlaceName = searchParams.get('placeName')
   const form =
     formDraft && formDraft.routeId === id
