@@ -4,7 +4,8 @@ import { summarizeOpeningHours } from '@/lib/opening-hours'
 import { travelImage } from '@/lib/travel-images'
 import type { Destination } from '@/types/domain'
 
-export function PoiDetailsCard({ place, loading, error, onAdd, onClose }: {
+export function PoiDetailsCard({ place, loading, error, onAdd, onClose, allowAdd = true }: {
+  allowAdd?: boolean
   place?: Destination | null
   loading?: boolean
   error?: string
@@ -86,7 +87,7 @@ export function PoiDetailsCard({ place, loading, error, onAdd, onClose }: {
               </div>
             </div>
           )}
-          <div className="border-t border-slate-100 p-3">
+          {allowAdd && <div className="border-t border-slate-100 p-3">
             <button
               type="button"
               className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1E3A5F] px-3 py-2 text-sm font-semibold text-white hover:bg-[#294e7b]"
@@ -94,7 +95,7 @@ export function PoiDetailsCard({ place, loading, error, onAdd, onClose }: {
             >
               Thêm vào lịch trình
             </button>
-          </div>
+          </div>}
         </>
       )}
     </section>
