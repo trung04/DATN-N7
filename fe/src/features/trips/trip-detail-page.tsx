@@ -16,7 +16,8 @@ import { useUnsavedChangesGuard } from '@/lib/use-unsaved-changes-guard'
 import { addDay, errorMessage, nights } from '@/lib/utils'
 import { api } from '@/services/api/client'
 import { queryKeys } from '@/services/query-keys'
-import { useMyItineraries, usePublicPlace } from '@/hooks/data'
+import { useMyItineraries, usePublicPlace, usePublicPlaceOptions } from '@/hooks/data'
+import { getTopCities } from '@/lib/featured-cities'
 import { useSession } from '@/stores/session'
 import { useTripDraftStore } from '@/stores/trip-draft'
 import { DISCOVERY_PAGE_SIZE, useTripDiscoveryStore } from '@/stores/trip-discovery'
@@ -162,6 +163,8 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
   )
   const [savingPlan, setSavingPlan] = useState(false)
   const selectedPlace = usePublicPlace(selectedPlaceId)
+  const { data: placeOptions } = usePublicPlaceOptions()
+  const topCities = useMemo(() => getTopCities(placeOptions, 3), [placeOptions])
   const discoveryScope = `${ownerKey}:${draftKey ?? id ?? 'new'}`
   const discoveryState = useTripDiscoveryStore()
   const discoveryVisible = discoveryState.scopeKey === discoveryScope && discoveryState.visible
@@ -223,8 +226,8 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
   const activeDayNumber = Math.max(1, days.indexOf(activeDayKey) + 1)
 
   const quickChips = useMemo(
-    () => buildTripQuickChips(trip, stops, activeDayKey, activeDayNumber),
-    [activeDayKey, activeDayNumber, stops, trip],
+    () => buildTripQuickChips(trip, stops, activeDayKey, activeDayNumber, topCities),
+    [activeDayKey, activeDayNumber, stops, topCities, trip],
   )
 
   const {
@@ -546,7 +549,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
           <TravelAssistantChatPanel
             city={trip.city}
             className={embeddedChat ? "!min-h-0 flex-1" : undefined}
-            headerAddon={embeddedChat && stops.length > 0 ? <Link to={mode === 'existing' && draftKey ? `/trips/${draftKey}` : '/trips/draft'} className="inline-flex rounded-full border border-[#879c8b] px-3 py-1.5 text-xs font-medium text-[#003b1d]">Xem lịch trình đang làm →</Link> : undefined}
+            headerAddon={embeddedChat && stops.length > 0 ? <Link to={mode === 'existing' && draftKey ? `/trips/${draftKey}` : '/trips/draft'} className="inline-flex rounded-full border border-brand-teal/40 px-3 py-1.5 text-xs font-medium text-brand-teal hover:bg-brand-teal-soft">Xem lịch trình đang làm →</Link> : undefined}
             title={embeddedChat ? "Trợ lý du lịch AI" : "Trợ lý AI Lịch trình"}
             subtitle="Tạo và chỉnh sửa trực tiếp bản nháp"
             placeholder="Nhập yêu cầu hoặc gõ /"
@@ -557,6 +560,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
             onOpenResultTurn={embeddedChat ? undefined : turnId => { discovery.openTurn(turnId); setMobileTab('tray') }}
             showTripAnswers={stops.length === 0}
             hasItinerary={stops.length > 0}
+            cityOptions={topCities}
             actionDisabledReason={
               dirtySinceAi
                 ? 'Bạn vừa chỉnh lịch thủ công — gửi tin nhắn để đồng bộ trước khi dùng gợi ý hành động.'

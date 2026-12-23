@@ -26,6 +26,7 @@ interface Props {
   footerNote?: ReactNode
   showTripAnswers?: boolean
   hasItinerary?: boolean
+  cityOptions?: readonly string[]
   actionDisabledReason?: string
   onAction?: (action: SuggestedChatAction, values: ChatActionValues) => Promise<void> | void
   onSend: (message: string) => Promise<void> | void
@@ -49,6 +50,7 @@ export function TravelAssistantChatPanel({
   footerNote,
   showTripAnswers = false,
   hasItinerary = false,
+  cityOptions,
   actionDisabledReason,
   onAction,
   onSend,
@@ -59,8 +61,9 @@ export function TravelAssistantChatPanel({
 }: Props) {
   const [draft, setDraft] = useState('')
   const requirementMessages = messages.filter(message => message.role === 'user' && !/^\/(?!plan\b)\w+/i.test(message.text.trim()))
+  const knownCities = cityOptions?.length ? cityOptions : ['Đà Nẵng', 'Hội An', 'Huế']
   const lastCity = [...requirementMessages].reverse().map(message => {
-    const matches = ['Đà Nẵng', 'Hội An', 'Huế'].filter(name => message.text.toLocaleLowerCase('vi').includes(name.toLocaleLowerCase('vi')))
+    const matches = knownCities.filter(name => message.text.toLocaleLowerCase('vi').includes(name.toLocaleLowerCase('vi')))
     return matches.length === 1 ? matches[0] : undefined
   }).find(Boolean)
   const knownCity = lastCity || city?.trim()
@@ -247,6 +250,7 @@ export function TravelAssistantChatPanel({
               <TripAnswers
                 knownCity={knownCity}
                 knownDays={knownDays}
+                cityOptions={cityOptions}
                 ref={tripAnswersRef}
                 busy={busy}
                 onChange={handleTripAnswersChange}
@@ -266,7 +270,7 @@ export function TravelAssistantChatPanel({
             )}
             {quickChips.length > 0 && (
               <div>
-                <p className="mb-3 text-base font-semibold text-[#003b1d]">Gợi ý nhanh</p>
+                <p className="mb-3 text-base font-semibold text-brand-navy">Gợi ý nhanh</p>
                 <div className="flex flex-wrap gap-2">
                   {quickChips.map(chip => (
                     <button
@@ -362,7 +366,7 @@ export function TravelAssistantChatPanel({
               )
             })}
 
-            {showTripAnswers && !busy && <TripAnswers knownCity={knownCity} knownDays={knownDays} ref={tripAnswersRef} busy={busy} onChange={handleTripAnswersChange} onOther={() => inputRef.current?.focus()} />}
+            {showTripAnswers && !busy && <TripAnswers knownCity={knownCity} knownDays={knownDays} cityOptions={cityOptions} ref={tripAnswersRef} busy={busy} onChange={handleTripAnswersChange} onOther={() => inputRef.current?.focus()} />}
             {hasItinerary && !showTripAnswers && !busy && <TripAnswers paceOnly ref={tripAnswersRef} busy={busy} onChange={handleTripAnswersChange} onOther={() => inputRef.current?.focus()} />}
             {busy && (
               <div
@@ -440,7 +444,7 @@ export function TravelAssistantChatPanel({
           <div className="mt-2 flex items-center justify-between gap-2">
             <button type="button" disabled={busy} aria-label="Thêm yêu cầu" aria-haspopup="menu" aria-expanded={composerMenuOpen}
               onClick={() => setComposerMenuOpen(current => !current)}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#003b1d] text-white disabled:opacity-50">
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-navy text-white disabled:opacity-50">
               <Plus size={27} strokeWidth={1.5} />
             </button>
             {composerMenuOpen && (
@@ -451,7 +455,7 @@ export function TravelAssistantChatPanel({
               type="submit"
               disabled={busy || (!draft.trim() && !tripAnswerEntries.some(e => !e.custom))}
               aria-label="Gửi tin nhắn"
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#003b1d] text-white transition hover:bg-[#07542c] disabled:cursor-not-allowed disabled:bg-[#bdbdbd] disabled:text-[#858585]"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-navy text-white transition hover:bg-brand-navy-hover disabled:cursor-not-allowed disabled:bg-[#bdbdbd] disabled:text-[#858585]"
             >
               <ArrowUp size={27} strokeWidth={1.6} />
             </button>
