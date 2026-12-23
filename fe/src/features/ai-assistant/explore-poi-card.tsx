@@ -2,18 +2,17 @@ import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowRight,
   Check,
-  Clock3,
   Heart,
   LocateFixed,
   MapPin,
+  Plus,
   Sparkles,
   Star,
 } from 'lucide-react'
+import { AddDestinationToTrip } from '@/features/public/components/add-destination-to-trip'
 import { PlaceTaxonomyRows } from '@/features/public/components/place-taxonomy-rows'
 import { hasValidCoordinates } from '@/lib/coordinates'
-import { summarizeOpeningHours } from '@/lib/opening-hours'
 import { travelImage } from '@/lib/travel-images'
 import { currency, errorMessage } from '@/lib/utils'
 import { api } from '@/services/api/client'
@@ -70,8 +69,6 @@ export function ExplorePoiCard({
   const categoryList = item.categories?.length
     ? item.categories
     : [formatPoiCategory(item.category, item.type)]
-  const cleanDescription = item.description?.trim() ?? ''
-  const openingSummary = summarizeOpeningHours(item.openingHours)
   const isGrid = layout === 'grid'
   const hasRating =
     typeof item.rating === 'number' && Number.isFinite(item.rating) && item.rating > 0
@@ -113,11 +110,11 @@ export function ExplorePoiCard({
       onMouseEnter={() => onHover?.(item.id)}
       onMouseLeave={() => onHover?.(null)}
       className={
-        'group flex cursor-pointer flex-col overflow-hidden rounded-2xl border bg-white transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A5F] ' +
-        (isGrid ? 'h-full p-3.5 ' : 'p-3.5 ') +
+        'group flex cursor-pointer flex-col overflow-hidden rounded-2xl border bg-white transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-navy ' +
+        (isGrid ? 'h-full p-3 ' : 'p-3.5 ') +
         (active
-          ? 'border-[#1E3A5F] shadow-md ring-2 ring-[#1E3A5F]/20'
-          : 'border-slate-200 hover:border-slate-300 hover:shadow-md')
+          ? 'border-brand-navy shadow-md ring-2 ring-brand-navy/20'
+          : 'border-slate-200 hover:border-slate-300 hover:shadow-[0_12px_32px_-12px_rgba(15,23,42,0.12)]')
       }
     >
       <div
@@ -156,8 +153,8 @@ export function ExplorePoiCard({
           )}
 
           {item.city && (
-            <span className="absolute bottom-2.5 left-2.5 z-10 inline-flex max-w-[calc(100%-1.25rem)] items-center gap-1.5 rounded-full bg-[#1E3A5F]/95 px-2.5 py-1 text-xs font-bold text-white shadow-md backdrop-blur-xs">
-              <MapPin size={12} className="shrink-0" />
+            <span className="absolute bottom-2.5 left-2.5 z-10 inline-flex max-w-[calc(100%-1.25rem)] items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-xs font-bold text-brand-navy shadow-sm backdrop-blur-xs">
+              <MapPin size={12} className="shrink-0 text-brand-teal" />
               <span className="truncate">{item.city}</span>
             </span>
           )}
@@ -182,17 +179,17 @@ export function ExplorePoiCard({
         <div className="flex min-w-0 flex-1 flex-col justify-between gap-3">
           <div className="space-y-2 min-w-0">
             <div className="flex items-baseline justify-between gap-2 pb-0.5">
-              <span className="text-2xl font-extrabold leading-none tracking-tight text-[#1E3A5F] tabular-nums">
+              <span className="text-xl font-extrabold leading-none tracking-tight text-brand-navy tabular-nums">
                 {formattedIndex}
               </span>
               {item.price !== null && (
-                <span className="shrink-0 text-xs font-semibold text-[#1E3A5F]">
+                <span className="shrink-0 text-xs font-bold text-brand-navy tabular-nums">
                   {item.price > 0 ? currency(item.price) : 'Miễn phí'}
                 </span>
               )}
             </div>
 
-            <h3 className="line-clamp-2 text-base font-bold leading-snug text-slate-900 group-hover:text-[#1E3A5F] group-hover:underline">
+            <h3 className="line-clamp-2 text-base font-bold leading-snug text-brand-navy group-hover:text-brand-navy-hover group-hover:underline">
               {item.name}
             </h3>
 
@@ -223,31 +220,11 @@ export function ExplorePoiCard({
               maxTopics={isGrid ? 3 : 4}
             />
 
-            {cleanDescription && (
-              <p
-                className={
-                  'text-xs leading-5 text-slate-600 ' +
-                  (isGrid ? 'line-clamp-2' : 'line-clamp-3')
-                }
-              >
-                {cleanDescription}
-              </p>
-            )}
-
             {item.reason?.trim() && (
-              <p className="inline-flex max-w-full items-start gap-1.5 rounded-lg bg-[#EAF0F6] px-2.5 py-1.5 text-[11px] font-medium leading-4 text-[#1E3A5F]">
+              <p className="inline-flex max-w-full items-start gap-1.5 rounded-lg bg-brand-teal-soft px-2.5 py-1.5 text-[11px] font-medium leading-4 text-brand-teal">
                 <Sparkles size={12} className="mt-0.5 shrink-0" />
                 <span className="line-clamp-2">{item.reason}</span>
               </p>
-            )}
-
-            {openingSummary && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
-                <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-[#EAF0F6] px-2 py-0.5 font-medium text-[#1E3A5F]">
-                  <Clock3 size={11} className="shrink-0" />
-                  <span className="truncate">{openingSummary}</span>
-                </span>
-              </div>
             )}
 
             {favError && (
@@ -257,8 +234,14 @@ export function ExplorePoiCard({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className={
+            'flex items-center justify-between gap-1.5 border-t border-slate-100 pt-2.5 ' +
+            (showPlannerSelect ? 'flex-wrap' : 'flex-nowrap')
+          }>
+            <div className={
+              'flex min-w-0 items-center gap-1.5 ' +
+              (showPlannerSelect ? 'flex-wrap' : 'flex-nowrap')
+            }>
               {showPlannerSelect && canPlan && onTogglePlannerSelect && (
                 <button
                   type="button"
@@ -268,13 +251,13 @@ export function ExplorePoiCard({
                     onTogglePlannerSelect(item)
                   }}
                   className={
-                    'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition ' +
+                    'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-1 text-[11px] font-medium transition ' +
                     (selectedForPlanner
                       ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white'
                       : 'border-slate-300 bg-white text-slate-700 hover:border-[#1E3A5F] hover:text-[#1E3A5F]')
                   }
                 >
-                  {selectedForPlanner && <Check size={12} />}
+                  {selectedForPlanner && <Check size={11} />}
                   {selectedForPlanner ? 'Đã chọn lập lịch' : '+ Chọn lập lịch'}
                 </button>
               )}
@@ -282,29 +265,38 @@ export function ExplorePoiCard({
               {hasCoords && onSelect && (
                 <button
                   type="button"
+                  aria-label="Định vị trên bản đồ"
+                  title="Định vị trên bản đồ"
                   aria-pressed={active}
                   onClick={event => {
                     event.stopPropagation()
                     onSelect(item)
                   }}
                   className={
-                    'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition ' +
+                    'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition ' +
                     (active
-                      ? 'border-[#1E3A5F] bg-[#EAF0F6] text-[#1E3A5F]'
-                      : 'border-slate-200 text-slate-600 hover:border-[#1E3A5F] hover:text-[#1E3A5F]')
+                      ? 'border-brand-navy bg-brand-navy text-white'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-brand-navy hover:bg-brand-navy-soft hover:text-brand-navy')
                   }
                 >
-                  <LocateFixed size={12} />
-                  Trên bản đồ
+                  <LocateFixed size={14} />
                 </button>
               )}
             </div>
 
-            {item.city && (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1E3A5F] opacity-75 transition group-hover:opacity-100">
-                <span>{item.city}</span>
-                <ArrowRight size={13} />
-              </span>
+            {canPlan && (
+              <AddDestinationToTrip
+                place={{
+                  id: item.id,
+                  name: item.name,
+                  city: item.city,
+                  region: item.address ?? item.city,
+                }}
+                label="Vào chuyến đi"
+                icon={<Plus size={13} />}
+                stopPropagation
+                className="inline-flex h-8 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold text-brand-navy transition hover:border-brand-navy hover:bg-brand-navy hover:text-white group-hover:border-brand-navy group-hover:bg-brand-navy group-hover:text-white"
+              />
             )}
           </div>
         </div>

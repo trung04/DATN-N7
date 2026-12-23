@@ -269,7 +269,7 @@ export function PoiResultsMap({
           {onlyShowActiveMarker
             ? mappablePois.length > 0
               ? `Đang ghim: ${mappablePois[0]!.item.name}`
-              : 'Bấm "Trên bản đồ" để ghim địa điểm'
+              : 'Bấm biểu tượng định vị để ghim địa điểm'
             : mappablePois.length > 0
               ? `${mappablePois.length}/${items.length} điểm trên bản đồ`
               : 'Chưa có tọa độ bản đồ'}

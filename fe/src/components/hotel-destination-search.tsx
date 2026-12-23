@@ -142,8 +142,8 @@ export function HotelDestinationSearch({ value, onChange, onSelect, hotels, dest
     if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); setActiveIndex(-1) }
   }}>
     <label htmlFor={id} className="mb-1.5 block text-sm font-semibold leading-5 text-slate-700">Thành phố, địa điểm hoặc tên khách sạn</label>
-    <div className={'hotel-destination-field relative flex items-center rounded-xl border-2 bg-white transition ' + (open ? 'border-lime-500 ring-2 ring-lime-500/20' : 'border-slate-300 hover:border-slate-400')}>
-      <MapPin aria-hidden="true" size={24} className="pointer-events-none absolute left-3.5 shrink-0 text-slate-700" />
+    <div className={'hotel-destination-field relative flex items-center rounded-xl border bg-white transition ' + (open ? 'border-brand-navy ring-2 ring-brand-navy/12' : 'border-slate-200 hover:border-slate-300')}>
+      <MapPin aria-hidden="true" size={20} className="pointer-events-none absolute left-3.5 shrink-0 text-brand-navy" />
       <input ref={inputRef} id={id} role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={open}
         aria-controls={open ? id + '-listbox' : undefined}
         aria-activedescendant={open && activeIndex >= 0 && activeIndex < optionCount ? id + '-option-' + activeIndex : undefined}
@@ -160,7 +160,7 @@ export function HotelDestinationSearch({ value, onChange, onSelect, hotels, dest
           setActiveIndex(-1)
           setOpen(true)
         }} />
-      {value && <button type="button" aria-label="Xóa điểm đến" className="absolute right-2 grid h-8 w-8 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-[#0071c2]" onClick={() => {
+      {value && <button type="button" aria-label="Xóa điểm đến" className="absolute right-2 grid h-8 w-8 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-brand-navy" onClick={() => {
         locatingRef.current = false
         locationRequestRef.current += 1
         setLocating(false)
@@ -172,10 +172,10 @@ export function HotelDestinationSearch({ value, onChange, onSelect, hotels, dest
       }}><X size={17} /></button>}
     </div>
 
-    {open && <div className="hotel-destination-popover absolute left-0 top-full z-50 mt-2 w-[min(620px,calc(100vw-64px))] max-w-[calc(100vw-48px)] overflow-hidden rounded-2xl border border-slate-200 bg-[#fafdff] shadow-[0_12px_36px_-10px_rgba(15,23,42,.28)]">
+    {open && <div className="hotel-destination-popover absolute left-0 top-full z-50 mt-2 w-[min(620px,calc(100vw-64px))] max-w-[calc(100vw-48px)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_20px_40px_-15px_rgba(15,23,42,0.18)]">
       <div id={id + '-listbox'} role="listbox" aria-label="Gợi ý điểm đến và khách sạn" aria-busy={resolvedLoading} className="max-h-[min(480px,60vh)] overflow-y-auto overscroll-contain p-3 sm:p-5">
         <button type="button" id={id + '-option-0'} role="option" aria-selected={activeIndex === 0} aria-disabled={locating} tabIndex={-1}
-          className={'mb-5 flex w-full items-center gap-3 rounded-xl border px-4 py-4 text-left text-[#0071c2] transition focus-visible:outline-2 focus-visible:outline-[#0071c2] ' + (activeIndex === 0 ? 'border-sky-200 bg-sky-50' : 'border-slate-200 bg-white hover:border-sky-200 hover:bg-sky-50')}
+          className={'mb-5 flex w-full items-center gap-3 rounded-xl border px-4 py-4 text-left text-brand-navy transition focus-visible:outline-2 focus-visible:outline-brand-navy ' + (activeIndex === 0 ? 'border-brand-navy/25 bg-brand-navy-soft' : 'border-slate-200 bg-white hover:border-brand-navy/25 hover:bg-brand-navy-soft')}
           onMouseMove={() => setActiveIndex(0)} onClick={locate}>
           {locating ? <LoaderCircle size={25} aria-hidden="true" className="shrink-0 animate-spin" /> : <LocateFixed size={27} aria-hidden="true" className="shrink-0" />}
           <span><span className="block text-base font-semibold sm:text-lg">{locating ? 'Đang lấy vị trí...' : 'Gần tôi'}</span><span className="mt-0.5 block text-xs text-slate-500">Tìm khách sạn trong phạm vi 50 km</span></span>
@@ -183,12 +183,12 @@ export function HotelDestinationSearch({ value, onChange, onSelect, hotels, dest
         {locationError && <p id={id + '-location-error'} role="alert" className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm leading-5 text-amber-800">{locationError}</p>}
         <div role="presentation" className="mb-2 px-1 text-lg font-bold text-slate-950 sm:text-xl">{heading}</div>
         {resolvedLoading ? <p role="status" className="flex items-center gap-2 px-1 py-6 text-sm text-slate-500"><LoaderCircle size={17} className="animate-spin" />Đang tải điểm đến...</p>
-          : resolvedError ? <div className="px-1 py-4 text-sm text-slate-600"><p>Chưa tải được danh sách. Bạn vẫn có thể nhập điểm đến để tìm kiếm.</p><button type="button" className="mt-2 font-semibold text-[#0071c2] hover:underline" onClick={resolvedRetry}>Thử tải lại</button></div>
+          : resolvedError ? <div className="px-1 py-4 text-sm text-slate-600"><p>Chưa tải được danh sách. Bạn vẫn có thể nhập điểm đến để tìm kiếm.</p><button type="button" className="mt-2 font-semibold text-brand-navy hover:underline" onClick={resolvedRetry}>Thử tải lại</button></div>
             : options.length ? options.map((option, index) => <button key={option.id} type="button" role="option" aria-selected={activeIndex === index + 1} id={id + '-option-' + (index + 1)} tabIndex={-1}
-              className={'flex w-full items-center justify-between gap-3 border-b border-slate-200/80 px-2 py-4 text-left transition last:border-b-0 ' + (activeIndex === index + 1 ? 'rounded-lg bg-sky-50' : 'hover:rounded-lg hover:bg-sky-50')}
+              className={'flex w-full items-center justify-between gap-3 border-b border-slate-200/80 px-2 py-4 text-left transition last:border-b-0 ' + (activeIndex === index + 1 ? 'rounded-lg bg-brand-navy-soft' : 'hover:rounded-lg hover:bg-brand-navy-soft')}
               onMouseMove={() => setActiveIndex(index + 1)} onClick={() => select(option.selection)}>
               <span className="min-w-0"><span className="flex items-center gap-2 text-base font-semibold text-slate-900">{option.selection.kind === 'hotel' && <Building2 size={17} className="shrink-0 text-slate-400" aria-hidden="true" />}<span className="truncate">{option.title}</span></span><span className="mt-1 block truncate text-sm font-normal text-slate-500">{option.subtitle}</span></span>
-              <span className="shrink-0 text-right"><span className="inline-block rounded-full bg-sky-50 px-2.5 py-1 text-xs font-medium text-[#0071c2]">{option.badge}</span>{option.selection.kind !== 'hotel' && <span className="mt-1.5 block text-xs text-slate-500">{option.hotelCount.toLocaleString('vi-VN')} khách sạn</span>}</span>
+              <span className="shrink-0 text-right"><span className="inline-block rounded-full bg-brand-teal-soft px-2.5 py-1 text-xs font-medium text-brand-teal">{option.badge}</span>{option.selection.kind !== 'hotel' && <span className="mt-1.5 block text-xs text-slate-500 tabular-nums">{option.hotelCount.toLocaleString('vi-VN')} khách sạn</span>}</span>
             </button>) : <p role="status" className="px-1 py-5 text-sm leading-6 text-slate-500">Không có gợi ý phù hợp. Thử tên thành phố, khu vực hoặc khách sạn khác.</p>}
       </div>
     </div>}

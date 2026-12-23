@@ -222,26 +222,27 @@ describe('ExploreWorkspacePage', () => {
     expect(screen.getByText('Kết quả từ Trợ lý Khám phá AI (0 địa điểm)')).toBeInTheDocument()
   })
 
-  it('pages recommendations by four and toggles them while searching', async () => {
+  it('pages recommendations to match visible grid columns and toggles them while searching', async () => {
     const user = userEvent.setup()
     renderExplore()
     const recommendations = within(screen.getByRole('region', { name: 'Gợi ý bởi AI dành cho bạn' }))
     const cards = () => recommendations.queryAllByRole('heading', { level: 3 })
-    expect(cards()).toHaveLength(4)
+    // Map is open by default -> 3-column grid pages by 3 cards
+    expect(cards()).toHaveLength(3)
     await user.click(recommendations.getByRole('button', { name: 'Gợi ý tiếp theo' }))
-    expect(cards()).toHaveLength(1)
-    expect(cards()[0]).toHaveTextContent('Ngũ Hành Sơn')
+    expect(cards()).toHaveLength(2)
+    expect(cards()[1]).toHaveTextContent('Ngũ Hành Sơn')
     await user.click(recommendations.getByRole('button', { name: 'Gợi ý trước' }))
-    expect(cards()).toHaveLength(4)
+    expect(cards()).toHaveLength(3)
 
     await user.type(screen.getByLabelText('Tìm địa điểm'), 'bien my khe{Enter}')
     expect(cards()).toHaveLength(0)
     await user.click(recommendations.getByRole('button', { name: 'Xem gợi ý' }))
-    expect(cards()).toHaveLength(4)
+    expect(cards()).toHaveLength(3)
     await user.click(recommendations.getByRole('button', { name: 'Thu gọn' }))
     expect(cards()).toHaveLength(0)
     await user.click(screen.getByRole('button', { name: 'Xóa từ khóa' }))
-    expect(cards()).toHaveLength(4)
+    expect(cards()).toHaveLength(3)
   })
 
   it('switches between keyword and semantic AI search without a chat panel', async () => {
@@ -282,9 +283,9 @@ describe('ExploreWorkspacePage', () => {
     )
     expect(screen.getByText('Phù hợp tìm kiếm quán cà phê và không gian biển yên tĩnh')).toBeInTheDocument()
 
-    // Map only shows active marker when user clicks "Trên bản đồ"
+    // Map only shows active marker when user clicks the pin icon button
     expect(await screen.findByTestId('poi-results-map')).toHaveAttribute('data-marker-count', '0')
-    await user.click(screen.getAllByRole('button', { name: 'Trên bản đồ' })[0]!)
+    await user.click(screen.getAllByRole('button', { name: 'Định vị trên bản đồ' })[0]!)
     expect(screen.getByTestId('poi-results-map')).toHaveAttribute('data-marker-count', '1')
   })
 

@@ -1,7 +1,8 @@
 import { lazy, Suspense } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { MapPin } from 'lucide-react'
+import { formatRatingScore, ratingLabel } from '@/lib/rating-display'
+import { MapPin, Star } from 'lucide-react'
 import { AppErrorBoundary } from '@/app/error-boundary'
 import { CancellationPolicyTerms } from '@/components/cancellation-policy-terms'
 import { EmptyState, ErrorState, Feedback, LoadingState, PageHeader } from '@/components/common'
@@ -108,13 +109,45 @@ export function HotelDetailPage() {
       <div className="mt-5 grid gap-8 lg:grid-cols-[1.1fr_.9fr]">
         <HotelImage hotel={hotel} className="rounded-xl" />
         <div>
-          <div className="text-sm font-semibold text-[#1E3A5F]">
-            {hotel.stars} sao ·{' '}
-            {reviewSummary.data
-              ? `${reviewSummary.data.averageRating.toFixed(1)} (${reviewSummary.data.visibleCount} đánh giá)`
-              : hotel.rating
-                ? `Đánh giá ${hotel.rating}`
-                : 'Chưa có đánh giá'}
+          <div className="flex flex-wrap items-center gap-5 border-b border-slate-100 pb-3">
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Hạng</div>
+              <div
+                className="mt-0.5 flex items-center gap-0.5"
+                aria-label={`Khách sạn hạng ${hotel.stars} sao`}
+              >
+                {Array.from({ length: Math.max(0, Math.min(5, Math.round(hotel.stars || 0))) }, (_, idx) => (
+                  <Star key={idx} size={15} fill="currentColor" className="text-brand-amber" />
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Điểm đánh giá</div>
+              {reviewSummary.data ? (
+                <div className="mt-0.5 inline-flex items-center gap-2">
+                  <span className="rounded-md bg-brand-navy px-2 py-0.5 text-sm font-bold text-white tabular-nums">
+                    {formatRatingScore(reviewSummary.data.averageRating)}
+                  </span>
+                  <span className="text-sm font-semibold text-slate-700">
+                    {ratingLabel(reviewSummary.data.averageRating)}
+                  </span>
+                  <span className="text-xs text-slate-500 tabular-nums">
+                    ({reviewSummary.data.visibleCount} đánh giá)
+                  </span>
+                </div>
+              ) : hotel.rating ? (
+                <div className="mt-0.5 inline-flex items-center gap-2">
+                  <span className="rounded-md bg-brand-navy px-2 py-0.5 text-sm font-bold text-white tabular-nums">
+                    {formatRatingScore(hotel.rating)}
+                  </span>
+                  <span className="text-sm font-semibold text-slate-700">
+                    {ratingLabel(hotel.rating)}
+                  </span>
+                </div>
+              ) : (
+                <div className="mt-0.5 text-sm font-medium text-slate-400">Chưa có đánh giá</div>
+              )}
+            </div>
           </div>
           <h1 className="mt-2 text-3xl font-semibold">{hotelDisplayName(hotel)}</h1>
           <p className="mt-2 flex items-center gap-1 text-slate-500">
