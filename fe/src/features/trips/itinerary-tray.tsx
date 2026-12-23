@@ -10,7 +10,6 @@ import {
   Trash2,
 } from 'lucide-react'
 import { EmptyState } from '@/components/common'
-import { Button } from '@/components/ui/button'
 import { currency } from '@/lib/utils'
 import type {
   Itinerary,
@@ -105,7 +104,6 @@ export function ItineraryTray({
   onShareTrip,
   onDuplicateTrip,
   onChangeDay,
-  onAddStop,
   onEditStop,
   onChangeStop,
   onSaveStop,
@@ -461,20 +459,6 @@ export function ItineraryTray({
                     }
                   />
                 )}
-              </div>
-
-              {/* Slim bottom add-stop footer */}
-              <div className="shrink-0 border-t border-slate-200 bg-white px-3 py-2.5">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="w-full border border-dashed border-slate-300 bg-white font-semibold text-[#1E3A5F] hover:border-[#1E3A5F] hover:bg-[#EAF0F6]"
-                  onClick={() => onAddStop(activeDay)}
-                >
-                  <Plus size={14} />
-                  Thêm điểm dừng vào ngày {activeDayNumber}
-                </Button>
               </div>
 
               {/* Scoped in-tray activity modal (never obscures the left Mapbox map or vertical rail) */}

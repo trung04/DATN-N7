@@ -13,6 +13,7 @@ export function ItineraryPoiHoverCard({
   onMouseEnter,
   onMouseLeave,
   onAdd,
+  allowAdd = true,
   onClose,
 }: {
   place: MapPlacePoint
@@ -21,6 +22,7 @@ export function ItineraryPoiHoverCard({
   onMouseEnter?: () => void
   onMouseLeave?: () => void
   onAdd: (place: MapPlacePoint) => void
+  allowAdd?: boolean
   onClose: () => void
 }) {
   const [imgFailed, setImgFailed] = useState(false)
@@ -106,14 +108,14 @@ export function ItineraryPoiHoverCard({
         )}
 
         <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/80 px-2.5 py-2">
-          <button
+          {allowAdd && <button
             type="button"
             onClick={() => onAdd(place)}
             className="inline-flex items-center gap-1 rounded-full bg-[#1E3A5F] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#294E7B]"
           >
             <Plus size={12} />
             Thêm vào lịch
-          </button>
+          </button>}
           {isBackendPlace ? (
             <Link
               to={`/explore/${place.id}`}

@@ -139,7 +139,7 @@ class CommandPlanTests(unittest.TestCase):
         self.assertEqual(after['result']['days'][0],before['result']['days'][0])
         self.assertEqual(after['result']['days'][2],before['result']['days'][2])
         self.assertEqual({a['place_id'] for a in after['result']['days'][1]['activities']},{a['place_id'] for a in before['result']['days'][1]['activities']}|{'hotel'})
-        self.assertEqual(result['message'],'Mình đã thêm Villa đã chọn vào ngày 2 theo yêu cầu của bạn.')
+        self.assertEqual(result['message'],'Mình đã thêm Villa đã chọn vào ngày 2. Các ngày còn lại vẫn được giữ nguyên.')
 
     def test_decrease_and_increase_pace_with_required_evening_stop(self):
         from app.modules.trip_planner.schemas import TripRequest,minutes
@@ -275,7 +275,7 @@ class CommandPlanTests(unittest.TestCase):
         self.assertGreater(updated.activity_limit(1),360)
         self.assertEqual(updated.activity_limit(2),360)
         self.assertEqual(after['result']['days'][1:],before['result']['days'][1:])
-        self.assertIn('nới nhịp độ',data['message'])
+        self.assertEqual(data['message'],'Mình đã thêm Quán ăn tối vào ngày 1. Các ngày còn lại vẫn được giữ nguyên.')
 
     def test_selected_discovery_id_cannot_add_a_different_city(self):
         self.plan();before=self.snapshot()

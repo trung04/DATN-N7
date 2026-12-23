@@ -45,11 +45,26 @@ def consultation_message(places,criteria=None):
             'amenities':'Tiện ích','tags':'Chủ đề','suitable_for':'Phù hợp với'}
     def display(value):
         if value is None or value==[] or value=='':return 'Chưa có dữ liệu'
+        if isinstance(value,str) and value.lstrip().startswith(('{','[')):
+            try:return display(json.loads(value))
+            except ValueError:pass
         if isinstance(value,list):return ', '.join(display(v) for v in value)
         if isinstance(value,dict):return '; '.join(f'{k}: {display(v)}' for k,v in value.items())
         return str(value)
+    def opening(value):
+        if isinstance(value,str):
+            try:value=json.loads(value)
+            except ValueError:return value
+        if isinstance(value,dict):
+            groups={}
+            for day,hours in value.items():
+                groups.setdefault(display(hours),[]).append(str(day))
+            return '; '.join(f'{", ".join(days)}: {hours}' for hours,days in groups.items())
+        return display(value)
     selected=criteria or list(labels)
-    return '\n\n'.join('**'+p['name']+'**\n'+'\n'.join(f'{labels[k]}: {display(p.get(k))}' for k in selected) for p in places)
+    return '\n\n'.join('**'+p['name']+'**\n'+'\n'.join(
+        f'**{labels[k]}**: {opening(p.get(k)) if k=="opening_hours" else display(p.get(k))}'
+        for k in selected if criteria or p.get(k) not in (None,'',[],{})) for p in places)
 
 
 def execute(rec,user_id,name,args):

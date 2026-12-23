@@ -89,10 +89,7 @@ def execute(rec, user_id, name, args):
                     result['message']='Mình đã cập nhật lịch theo trải nghiệm bạn bổ sung, giữ các ràng buộc đã chốt.'
                     if pending.get('removed_places'):result['message']+=' Các điểm được thay trong lịch mới: '+', '.join(pending['removed_places'])+'.'
                 else:
-                    result['message']=f"Mình đã thêm {pending['new_name']} vào ngày {pending['day']} và phân bổ lại thời gian trong khung giờ hợp lệ; các ngày khác giữ nguyên."
-                    if pending.get('request',{}).get('day_start_place_ids',{}).get(str(pending['day'])) or pending.get('request',{}).get('day_start_place_ids',{}).get(pending['day']):
-                        result['message']=f"Mình đã thêm {pending['new_name']} vào ngày {pending['day']} theo yêu cầu của bạn."
-                if pending.get('window_change') and not (pending.get('request',{}).get('day_start_place_ids',{}).get(str(pending['day'])) or pending.get('request',{}).get('day_start_place_ids',{}).get(pending['day'])):result['message']+=' '+pending['window_change']
+                    result['message']=f"Mình đã thêm {pending['new_name']} vào ngày {pending['day']}. Các ngày còn lại vẫn được giữ nguyên."
         if result is None:
             result = {'status':'needs_clarification',
                       'message':'Bạn nêu rõ điểm muốn thay và phương án thay thế nhé; lịch chưa thay đổi.'}
