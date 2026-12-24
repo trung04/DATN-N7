@@ -28,13 +28,13 @@ describe('Explore recommendation orchestration', () => {
   it('hydrates opaque AI IDs using database data, including hotel-category POIs', async () => {
     const result = await service.exploreRecommendations(actor, {preferences: ['New preference'], city: 'Da Nang'});
     expect(result.source).toBe('ai');
-    expect(result.items[0]).toMatchObject({id, name: 'Real place', type: 'hotel'});
+    expect(result.items[0]).toMatchObject({id, name: 'Real place', type: 'destination', category: 'Khách sạn'});
     expect(ai.recommend).toHaveBeenCalledWith(expect.objectContaining({userId: actor.userId, personalized: true, preferences: ['New preference'], city: 'Da Nang'}));
   });
-  it('keeps catalog hotel type and place ID for adding a discovery card to the itinerary', async () => {
+  it('keeps catalog place ID, non-bookable type, and hotel category label for discovery cards', async () => {
     ai.chat.mockResolvedValue({conversationId:'hotel-discovery',status:'answered',message:'Found',messageSource:'workflow',degraded:false,discovery:{items:[{placeId:'opaque-ai-id',type:'Hotel',city:'Da Nang',score:.8,reasons:['Fits']}]}});
     const result=await service.exploreChat(actor,{mode:'search',message:'/search villa Hoi An'});
-    expect(result.result).toMatchObject({type:'recommendation',pois:[{id,type:'hotel',name:'Real place'}]});
+    expect(result.result).toMatchObject({type:'recommendation',pois:[{id,type:'destination',category:'Khách sạn',name:'Real place'}]});
   });
   it('uses cold-start mode for guests without loading another user profile', async () => {
     await service.exploreRecommendations({userId: 'guest-test', isGuest: true}, {});

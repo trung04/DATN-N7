@@ -794,11 +794,15 @@ export class TravelAiService {
     const resolvedCategory =
       (rawCategory && categoryLabelMap[rawCategory.toUpperCase()]) ||
       rawCategory ||
-      (candidate.type === 'Restaurant' ? 'Nhà hàng' : 'Điểm tham quan');
+      (candidate.type === 'Hotel'
+        ? 'Khách sạn'
+        : candidate.type === 'Restaurant'
+          ? 'Nhà hàng'
+          : 'Điểm tham quan');
     return {
       ...common,
       id: record.place.id,
-      type: candidate.type === 'Hotel' ? 'hotel' : candidate.type === 'Restaurant' ? 'restaurant' : 'destination',
+      type: candidate.type === 'Restaurant' ? 'restaurant' : 'destination',
       name: record.place.name,
       city: record.place.city ?? candidate.city,
       address: record.place.address ?? null,
