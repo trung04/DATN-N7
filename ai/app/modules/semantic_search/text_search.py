@@ -103,9 +103,7 @@ def bm25(query, documents):
             tf = count[term]
             if tf:
                 scores[index] += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * sum(count.values()) / average))
-    return scores
-
-
+    return scores   
 _minilm_vectors_cache = {}
 
 

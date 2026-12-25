@@ -321,6 +321,8 @@ export class TravelAiService {
     };
   }
 
+  // backend chuẩn bị yêu cầu cho dịch vụ AI.
+  
   async chat(
     userId: string,
     input: ChatTravelRequest,

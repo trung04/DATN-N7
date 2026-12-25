@@ -75,6 +75,7 @@ class ChatWorkflow:
         except Conflict:return {'conversation_id':body.conversation_id,'status':'needs_clarification','message':'Yêu cầu trước đang xử lý hoặc dữ liệu đã thay đổi. Bạn đợi hoàn tất rồi mở lại lịch mới nhất nhé.'}
         except (sqlite3.Error,OSError,TimeoutError,ConnectionError):return {'conversation_id':body.conversation_id,'status':'temporarily_unavailable','message':'Mình chưa kết nối được dữ liệu lúc này. Bạn thử lại sau nhé; lịch đã lưu vẫn được giữ.'}
 
+    # Luồng chat đọc ngữ cảnh và kiểm tra Guardrails.
     def _execute(self,body):
         try:
             from app.guardrails import for_service,Decision,safe_output

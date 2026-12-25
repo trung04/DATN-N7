@@ -25,7 +25,6 @@ class CandidateGenerator:
         excluded = set(req.excluded_place_ids) | set(excluded or [])
         if req.free_only:
             excluded.update(pid for pid,p in rows.items() if not (p.get('price') or {}).get('is_free',False))
-        # Explicit negative interests are matched to catalog content, never invented IDs.
         import re
         for pid,place in rows.items():
             content=folded(' '.join(str(place.get(k) or '') for k in ('name','description','tags','categories','travel_styles')))
@@ -46,6 +45,9 @@ class CandidateGenerator:
             raise ValueError("Địa điểm bắt buộc bị loại, sai thành phố/loại hoặc thiếu tọa độ: "+", ".join(sorted(blocked)))
         query = PreferenceAnalyzer.query(req,self.rec.store,query)
         scores = {};semantic_scores={}
+
+#   Sinh tập địa điểm ứng viên (Candidate Generation)  phục vụ thuật tóa lập lịch trình , mỗi lời gọi lấy tối data 80 kết quả từng loại rồi chọn mặc định 40 ứng viên 
+
         for kind in req.include_types:
             search = semantic_search(self.rec,PlaceSearchRequest(query=query, infer_filters=False,
                 filters=SearchFilters(city=req.city,place_type=kind,exclude_place_ids=list(excluded)),limit=80))
