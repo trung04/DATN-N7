@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -57,7 +57,9 @@ describe('two-factor sign-in', () => {
     await user.type(screen.getByLabelText('Mật khẩu'), 'Password123')
     await user.click(screen.getByRole('button', { name: 'Đăng nhập' }))
 
-    expect(screen.getByLabelText('location')).toHaveTextContent('/auth/two-factor?returnTo=%2Ftrips')
+    await waitFor(() => {
+      expect(screen.getByLabelText('location')).toHaveTextContent('/auth/two-factor?returnTo=%2Ftrips')
+    })
     expect(useSession.getState().user).toBeNull()
   })
 
@@ -74,8 +76,10 @@ describe('two-factor sign-in', () => {
     await user.type(screen.getByRole('textbox', { name: /Mã xác thực/ }), '123456')
     await user.click(screen.getByRole('button', { name: 'Xác minh' }))
 
+    await waitFor(() => {
+      expect(screen.getByLabelText('location')).toHaveTextContent('/trips')
+    })
     expect(verifyTwoFactor).toHaveBeenCalledWith('123456')
     expect(useSession.getState().user).toEqual(traveler)
-    expect(screen.getByLabelText('location')).toHaveTextContent('/trips')
   })
 })
