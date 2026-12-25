@@ -206,6 +206,8 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
         : Boolean(state.trip) && state.draftKey === id
       return ready && state.dirty
     },
+    // The draft is persisted in sessionStorage; internal navigation keeps it intact.
+    false,
   )
 
   const days = useMemo(
