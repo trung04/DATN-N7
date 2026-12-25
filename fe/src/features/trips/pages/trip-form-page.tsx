@@ -35,7 +35,7 @@ export function TripFormPage() {
   const initFromManualForm = useTripDraftStore(state => state.initFromManualForm)
   const navigate = useNavigate()
   const { data, isLoading } = useMyItineraries()
-  const { data: placeOptions } = usePublicPlaceOptions()
+  const { data: placeOptions, isLoading: placeOptionsLoading, isError: placeOptionsError } = usePublicPlaceOptions()
   const initialPlaceId = id ? null : searchParams.get('placeId')
   const { data: selectedPlace, isLoading: selectedPlaceLoading } = usePublicPlace(initialPlaceId ?? undefined)
   const queryClient = useQueryClient()
@@ -44,11 +44,16 @@ export function TripFormPage() {
   const topCities = getTopCities(placeOptions, 1)
   const initialCity = searchParams.get('city') ?? topCities[0] ?? ''
   const initialPlaceName = searchParams.get('placeName')
-  const form =
+  const baseForm =
     formDraft && formDraft.routeId === id
       ? formDraft.form
       : data?.trips.find(item => item.id === id)
         ?? blankTrip(initialCity, initialPlaceName ? `Chuyến đi ${initialPlaceName}` : '')
+  const cityOptions = [
+    ...new Set([baseForm.city, ...(placeOptions?.cities ?? [])].filter(Boolean)),
+  ]
+  const resolvedCity = baseForm.city || (!id ? (initialCity || cityOptions[0] || '') : '')
+  const form = resolvedCity === baseForm.city ? baseForm : { ...baseForm, city: resolvedCity }
 
   if (isLoading || (Boolean(initialPlaceId) && selectedPlaceLoading)) return <LoadingState />
   if (id && !data?.trips.some(item => item.id === id)) {
@@ -61,9 +66,6 @@ export function TripFormPage() {
 
   const set = <K extends keyof Itinerary>(key: K, value: Itinerary[K]) =>
     setFormDraft({ routeId: id, form: { ...form, [key]: value } })
-  const cityOptions = [
-    ...new Set([form.city, ...(placeOptions?.cities ?? [])].filter(Boolean)),
-  ]
 
   return (
     <div className="container-app section-pad">
@@ -135,11 +137,31 @@ export function TripFormPage() {
             />
           </FormField>
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="Điểm đến">
-              <select required value={form.city} onChange={event => set('city', event.target.value)}>
-                {cityOptions.map(city => (
-                  <option key={city} value={city}>{city}</option>
-                ))}
+            <FormField
+              label="Điểm đến"
+              error={
+                placeOptionsError
+                  ? 'Không tải được danh sách điểm đến.'
+                  : !placeOptionsLoading && cityOptions.length === 0
+                    ? 'Hiện chưa có điểm đến nào đang hoạt động.'
+                    : undefined
+              }
+            >
+              <select
+                required
+                disabled={placeOptionsLoading && cityOptions.length === 0}
+                value={form.city}
+                onChange={event => set('city', event.target.value)}
+              >
+                {cityOptions.length === 0 ? (
+                  <option value="" disabled>
+                    {placeOptionsLoading ? 'Đang tải điểm đến...' : 'Chưa có điểm đến khả dụng'}
+                  </option>
+                ) : (
+                  cityOptions.map(city => (
+                    <option key={city} value={city}>{city}</option>
+                  ))
+                )}
               </select>
             </FormField>
             <FormField label="Ngân sách (VND)">
