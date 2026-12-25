@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -278,7 +278,7 @@ describe('Unified trip draft editor & chatbot flow', () => {
     expect(screen.getByRole('button', { name: 'Thêm điểm dừng vào ngày 1' })).toBeInTheDocument()
   })
 
-  it('edits draft via floating chatbot and custom map point, guards navigation with alert dialog, and saves once via transactional plan API', { timeout: 15000 }, async () => {
+  it('preserves chatbot and map edits across navigation and saves only on explicit request', { timeout: 15000 }, async () => {
     const replanResponse: TravelChatResponse = {
       conversationId: 'conv-trip-1',
       intent: 'trip_planning',
@@ -322,7 +322,7 @@ describe('Unified trip draft editor & chatbot flow', () => {
     })
 
     const user = userEvent.setup()
-    renderWithDataRouter('/trips/trip-saved-1')
+    const { router } = renderWithDataRouter('/trips/trip-saved-1')
 
     expect(await screen.findByText('Bảo tàng Chăm')).toBeInTheDocument()
 
@@ -356,16 +356,23 @@ describe('Unified trip draft editor & chatbot flow', () => {
     expect(screen.queryByRole('button', { name: /Thêm điểm dừng vào ngày/i })).not.toBeInTheDocument()
     expect(screen.getByText('8.5 km')).toBeInTheDocument()
 
-    // Attempt to leave page via link -> Alert Dialog blocks navigation
+    const draftBeforeNavigation = useTripDraftStore.getState()
+    // Internal navigation keeps the session draft without forcing a save.
     await user.click(screen.getByRole('link', { name: '← Chuyến đi của tôi' }))
-    expect(await screen.findByText('Bạn có thay đổi chưa lưu')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Chuyến đi của tôi' })).toBeInTheDocument()
+    expect(screen.queryByText('Bạn có thay đổi chưa lưu')).not.toBeInTheDocument()
+    expect(saveItineraryPlanMock).not.toHaveBeenCalled()
+    expect(useTripDraftStore.getState().stops).toEqual(draftBeforeNavigation.stops)
+    expect(useTripDraftStore.getState().dirty).toBe(true)
 
-    // Click "Lưu & thoát" -> calls transactional saveItineraryPlan once and navigates to /trips
-    await user.click(screen.getByRole('button', { name: 'Lưu & thoát' }))
+    await act(async () => { await router.navigate('/trips/trip-saved-1') })
+    expect(await screen.findByText('Cầu Rồng')).toBeInTheDocument()
+    expect(screen.getByText('Quán cà phê ven sông')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Lưu' }))
     await waitFor(() => {
       expect(saveItineraryPlanMock).toHaveBeenCalledTimes(1)
     })
-    expect(await screen.findByRole('heading', { name: 'Chuyến đi của tôi' })).toBeInTheDocument()
+    expect(useTripDraftStore.getState().dirty).toBe(false)
   })
 
   it('redirects /ai/trip-planner directly into /trips/draft with chatbot open and onboarding guide', async () => {
