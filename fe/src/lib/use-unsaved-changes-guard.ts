@@ -31,6 +31,7 @@ function useActiveDataRouterBlocker(
 export function useUnsavedChangesGuard(
   when: boolean,
   liveCheck?: () => boolean,
+  blockNavigation = true,
 ): UnsavedChangesBlocker {
   const dataRouterContext = useContext(UNSAFE_DataRouterContext)
 
@@ -55,5 +56,5 @@ export function useUnsavedChangesGuard(
 
   // Hook order is stable because a component tree is either mounted inside a DataRouter or not.
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  return useActiveDataRouterBlocker(() => (liveCheck ? liveCheck() : when))
+  return useActiveDataRouterBlocker(() => blockNavigation && (liveCheck ? liveCheck() : when))
 }
