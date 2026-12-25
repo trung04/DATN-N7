@@ -83,8 +83,14 @@ vi.mock('@/hooks/data', () => ({
 }))
 
 vi.mock('./itinerary-map-adapter', () => ({
-  ItineraryMap: ({ onMapClick }: { onMapClick: (point: [number, number]) => void }) => (
-    <div data-testid="itinerary-map">
+  ItineraryMap: ({
+    onMapClick,
+    allowManualAdd,
+  }: {
+    onMapClick: (point: [number, number]) => void
+    allowManualAdd?: boolean
+  }) => (
+    <div data-testid="itinerary-map" data-allow-manual-add={String(Boolean(allowManualAdd))}>
       <button type="button" onClick={() => onMapClick([108.25, 16.07])}>
         Giả lập nhấp đúp bản đồ
       </button>
@@ -268,6 +274,8 @@ describe('Unified trip draft editor & chatbot flow', () => {
     expect(screen.queryByRole('complementary', { name: 'Trợ lý AI Lịch trình' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'Trợ lý AI' })).not.toBeInTheDocument()
     expect(screen.getByText(/bấm nút Thêm điểm dừng bên dưới/i)).toBeInTheDocument()
+    expect(screen.getByTestId('itinerary-map')).toHaveAttribute('data-allow-manual-add', 'true')
+    expect(screen.getByRole('button', { name: 'Thêm điểm dừng vào ngày 1' })).toBeInTheDocument()
   })
 
   it('edits draft via floating chatbot and custom map point, guards navigation with alert dialog, and saves once via transactional plan API', { timeout: 15000 }, async () => {
@@ -344,6 +352,8 @@ describe('Unified trip draft editor & chatbot flow', () => {
     // Both AI updated stop and custom map stop coexist in the draft
     expect(await screen.findByText('Cầu Rồng')).toBeInTheDocument()
     expect(screen.getByText('Quán cà phê ven sông')).toBeInTheDocument()
+    expect(screen.getByTestId('itinerary-map')).toHaveAttribute('data-allow-manual-add', 'false')
+    expect(screen.queryByRole('button', { name: /Thêm điểm dừng vào ngày/i })).not.toBeInTheDocument()
     expect(screen.getByText('8.5 km')).toBeInTheDocument()
 
     // Attempt to leave page via link -> Alert Dialog blocks navigation
