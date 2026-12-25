@@ -63,7 +63,7 @@ class PlaceVectorRepository:
     def candidates(self, vector, request, model, limit):
         return [str(p.payload['place_id']) for p in self.candidate_hits(vector,request,model,limit) if p.payload and 'place_id' in p.payload]
 
-    def candidate_hits(self, vector, request, model, limit):
+    def candidate_hits(self, vector, request, model, limit): 
         conditions = [models.FieldCondition(key="model", match=models.MatchValue(value=model))]
         conditions.append(models.FieldCondition(key="active",match=models.MatchValue(value=True)))
         if request.city:

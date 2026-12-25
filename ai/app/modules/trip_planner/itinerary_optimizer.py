@@ -131,14 +131,17 @@ class PlanningEngine:
         def choice_key(option):
             # Prefer filling days below the soft lower target before extra stops.
             return (-max(0,pace[0]-len(routes[option[2]])) if pace else 0,*option[:4])
+
+# Sinh các phương án chèn địa điểm từng ngày 
+# Tính lại thời gian và kiểm tra tính khả thi của tuyến.
+
         def options(i,append_only=False,balance=True):
             values=[]
             for day,route in enumerate(routes):
                 if len(route)>=req.stop_limit(day+1):continue
                 if pace and len(route)>=pace[1] and not candidates[i]['required']:continue
                 if not candidates[i]['required'] and night_market(candidates[i]['place']) and any(night_market(candidates[j]['place']) for j in route):continue
-                # Selection policy, not part of the distance/time objective:
-                # leave room for sightseeing before adding a second optional meal.
+              
                 if balance and mixed and not candidates[i]['required'] and candidates[i]['place']['place_type']=='Restaurant' and any(candidates[j]['place']['place_type']=='Restaurant' for j in route):continue
                 positions=[len(route)] if append_only else range(len(route)+1)
                 for position in positions:
@@ -163,12 +166,11 @@ class PlanningEngine:
                 if values:
                     _,_,day,_,route,schedule=min(values,key=choice_key)
                     routes[day],schedules[day]=route,schedule
-        # Soft preference only: if sightseeing cannot fill the remaining slots,
-        # consider the other eligible places without silently relaxing time limits.
+       
         used={i for route in routes for i in route}
         for i in ordered:
             if i in used:continue
-            values=options(i,req.optimizer=='nearest_neighbor',False)
+            values=options(i,req.optimizer=='nea    rest_neighbor',False)
             if values:
                 _,_,day,_,routes[day],schedules[day]=min(values,key=choice_key);used.add(i)
         if req.optimizer=='greedy_2opt':

@@ -508,7 +508,9 @@ class DraftPlanningWorkflow:
         else:
             data={**extracted['draft'],'user_id':body.user_id}
             data.setdefault('routing_provider',body.routing_provider if body.routing_provider!='configured' else 'configured');data.setdefault('allow_estimated_routes',False)
+            
             request=TripRequest.model_validate(data)
+            # là nơi workflow chuyển từ giai đoạn thu thập yêu cầu sang giai đoạn thực thi thuật thự thi thuật toán lập lịch trình 
             preview=ToolRegistry(self.rec,body.user_id).execute('create_itinerary',{'request':request.model_dump(mode='json')});conv['draft_plan_id']=preview['draft_id']
             response.update(status='preview_created',message=preview['result']['summary'],trip=preview['result'])
         if old and response.get('status')=='preview_updated':

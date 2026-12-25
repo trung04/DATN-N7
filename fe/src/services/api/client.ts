@@ -525,6 +525,7 @@ export const api: SmartTravelApi = {
   // AI & itineraries
   myItineraries: loadMyItineraries,
   recommend: (query, options) => request({ method: 'POST', url: '/ai/recommendations', data: { query, usePreferences: Boolean(options?.usePreferences) }, timeout: aiRequestTimeoutMs }),
+  // API post/ai/chat gửi đến backend NestJs 
   chat: async input => {
     const response = await request<TravelChatResponse>({ method: 'POST', url: '/ai/chat', data: input, timeout: aiRequestTimeoutMs })
     if (response.intent === 'trip_planning' && response.result.type === 'trip_preview' && response.result.preview) {

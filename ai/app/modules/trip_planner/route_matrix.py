@@ -114,6 +114,7 @@ class RouteMatrix:
             "warnings": ["Thời gian đường bộ từ OSRM cục bộ, không bao gồm giao thông thời gian thực."],
         }
 
+# có nhiệm vụ xây dựng ma trận thời gian từ quãng đường di chuyển giữa các địa điểm ứng viên 
     def build(self, locations, transport, allow_estimates=True):
         provider = current_routing_provider() or env("TRIP_ROUTING_PROVIDER", "configured")
         if provider == "mapbox":

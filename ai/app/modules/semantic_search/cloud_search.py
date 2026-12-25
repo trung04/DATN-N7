@@ -47,7 +47,7 @@ def search_cloud(service,body):
         lexical_scores={documents[i]['place_id']:values[i] for i in ordered}
         lexical_ids=[documents[i]['place_id'] for i in ordered[:pool]]
     else:lexical_ids=[]
-    query=normalize(service.embedding.embed_text(body.query)) if dense else None
+    query=normalize(service.embedding.embed_text(body.query)) if dense else None 
     hits=service.content.candidate_hits(query,filters,service.model,pool) if query is not None else []
     ids=list(dict.fromkeys([p.payload['place_id'] for p in hits if p.payload and p.payload.get('place_id')]+lexical_ids))
     rows={r['id']:r for r in service.store.places_by_ids(ids)}

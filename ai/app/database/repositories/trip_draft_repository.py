@@ -16,6 +16,8 @@ class TripDraftRepository:
                            (draft_id,user_id,datetime.now(timezone.utc).isoformat())).fetchone()
         if not row:raise NotFound('Không tìm thấy bản xem trước còn hiệu lực của người dùng')
         return json.loads(row[0])
+
+# kiểm tra lịch rồi lưu yêu cầu và kết quả vào ai_service.trip_previews
     def put(self,request,result,draft_id=None,expected_version=None):
         import copy
         result=copy.deepcopy(result)

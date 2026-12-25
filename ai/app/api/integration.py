@@ -85,8 +85,8 @@ def frontend_recommendations(body:FrontendRecommendationRequest,svc=Depends(serv
             'image':item.get('image_url')})
     return result
 
-
-@router.post('/chat')
+# đầu nhận API phía fast api 
+@router.post('/chat') 
 def frontend_chat(body:FrontendChatRequest,request:Request):
     # Preview only. Saving still requires a separately authorized backend action.
     translated=UnifiedChatRequest(user_id=body.userId,message=body.message,conversation_id=body.conversationId,

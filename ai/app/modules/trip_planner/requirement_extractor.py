@@ -90,7 +90,7 @@ class RequirementExtractor:
     def llm(self,message,context):
         from app.llm.client import GeminiClient
         return GeminiClient().extract(message,context,RequirementFields)    
-
+# chuyển lời người dùng thành dữ liệu có cấu trúc 
     def extract(self,message,context=None,use_llm=False,fields_override=None,strict_fields_override=False):
         text=folded(message)
         warnings=[]

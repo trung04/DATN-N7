@@ -128,6 +128,7 @@ export function useTripChat({
       const requestId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()
         : undefined
+        // gửi yêu cầu của người dùng từ frontent tham chiếu hội thoại nếu có qua API đến backend
       const response = await api.chat({
         intent: 'trip_planning',
         message: selectedPlaceCommand ?? text,
