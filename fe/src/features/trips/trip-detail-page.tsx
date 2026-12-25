@@ -650,6 +650,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
               selectedPlaceError={selectedPlace.error ? errorMessage(selectedPlace.error) : undefined}
               routingSummary={routingSummary}
               routeDisplayScope={routeDisplayScope}
+              allowManualAdd={isManualTrip}
               onChangeRouteDisplayScope={setRouteDisplayScope}
               onMapClick={handleMapClick}
               onChoosePlaceId={selectPlaceById}
@@ -680,6 +681,7 @@ export function TripDetailPage({ embeddedChat = false, onEmbeddedClose, onDiscov
             isNewDraft={mode === 'new'}
             dirty={dirty}
             savingPlan={savingPlan}
+            allowManualAdd={isManualTrip}
             totalDistanceKm={totalDistanceKm}
             routingSummary={routingSummary}
             routingProfile={routingProfile}

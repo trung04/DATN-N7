@@ -63,6 +63,7 @@ export function ItineraryMap({
   selectedPlaceError,
   routingSummary = null,
   routeDisplayScope = 'active_day',
+  allowManualAdd = false,
   onChangeRouteDisplayScope,
   onMapClick,
   onChoosePlaceId,
@@ -81,6 +82,7 @@ export function ItineraryMap({
   selectedPlaceError?: string
   routingSummary?: ItineraryRoutingSummary | null
   routeDisplayScope?: MapRouteDisplayScope
+  allowManualAdd?: boolean
   onChangeRouteDisplayScope?: (scope: MapRouteDisplayScope) => void
   onMapClick: (point: Coordinates, customStopName?: string, customStopAddress?: string) => void
   onChoosePlaceId: (placeId: string) => void
@@ -331,6 +333,28 @@ export function ItineraryMap({
     pickedMarkerRef.current = null
     setPickedPoint(null)
   }
+
+  const openPickedPoint = useEffectEvent((coords: Coordinates) => {
+    const map = mapRef.current
+    if (!map || !allowManualAdd) return
+    setPopoverPoiId(null)
+    pickedCoordinatesRef.current = coords
+    pickedMarkerRef.current?.remove()
+    pickedMarkerRef.current = new mapboxgl.Marker({ color: '#EA580C' })
+      .setLngLat(coords)
+      .addTo(map)
+    const pos = projectPointForCard(coords, 36)
+    setPickedPoint({ coordinates: coords, ...pos })
+  })
+
+  const handleMapDblClick = useEffectEvent((event: mapboxgl.MapMouseEvent) => {
+    if (!allowManualAdd) return
+    const map = mapRef.current
+    if (!map || map.queryRenderedFeatures(event.point, { layers: ['place-points'] }).length) return
+    event.preventDefault()
+    setSearchOpen(false)
+    openPickedPoint([event.lngLat.lng, event.lngLat.lat])
+  })
 
   const syncPickedPointPosition = useEffectEvent(() => {
     const coords = pickedCoordinatesRef.current
@@ -609,6 +633,7 @@ export function ItineraryMap({
       console.error('Mapbox map initialization error:', event.error)
       setMapError('Mapbox không tải được bản đồ. Kiểm tra quyền truy cập token, kết nối mạng và WebGL.')
     })
+    map.on('dblclick', event => handleMapDblClick(event))
     map.on('click', event => {
       if (map.queryRenderedFeatures(event.point, { layers: ['place-points'] }).length) return
       setPopoverPoiId(null)
@@ -908,7 +933,7 @@ export function ItineraryMap({
 
         {!searchOpen && (
           <PoiDetailsCard
-            allowAdd={false}
+            allowAdd={allowManualAdd}
             key={selectedMapboxDestination?.id ?? selectedPlace?.id ?? 'none'}
             place={selectedMapboxDestination ?? selectedPlace}
             loading={!selectedMapboxDestination && selectedPlaceLoading}
@@ -954,26 +979,28 @@ export function ItineraryMap({
                 <X size={15} />
               </button>
             </div>
-            <button
-              type="button"
-              hidden
-              disabled={resolvingPermanentSearch}
-              className="mt-2 rounded-md bg-[#1E3A5F] px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-navy-hover disabled:cursor-wait disabled:opacity-60"
-              onClick={() => void addSelectedMapboxResultAsStop()}
-            >
-              {resolvingPermanentSearch ? 'Đang xác nhận địa điểm…' : 'Thêm làm điểm dừng'}
-            </button>
+            {allowManualAdd && (
+              <button
+                type="button"
+                disabled={resolvingPermanentSearch}
+                className="mt-2 rounded-md bg-[#1E3A5F] px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-navy-hover disabled:cursor-wait disabled:opacity-60"
+                onClick={() => void addSelectedMapboxResultAsStop()}
+              >
+                {resolvingPermanentSearch ? 'Đang xác nhận địa điểm…' : 'Thêm làm điểm dừng'}
+              </button>
+            )}
             {permanentSearchError && (
               <>
                 <p className="mt-2 text-amber-800">{permanentSearchError}</p>
-                <button
-                  type="button"
-                  hidden
-                  className="mt-1 font-semibold text-[#1E3A5F] hover:underline"
-                  onClick={startCustomStopPin}
-                >
-                  Ghim thủ công và nhập thông tin
-                </button>
+                {allowManualAdd && (
+                  <button
+                    type="button"
+                    className="mt-1 font-semibold text-[#1E3A5F] hover:underline"
+                    onClick={startCustomStopPin}
+                  >
+                    Ghim thủ công và nhập thông tin
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -1113,7 +1140,7 @@ export function ItineraryMap({
 
       {popoverPlace && popoverCardPos && !pickedPoint && (
         <ItineraryPoiHoverCard
-          allowAdd={false}
+          allowAdd={allowManualAdd}
           key={popoverPlace.id}
           place={popoverPlace}
           city={city}
@@ -1183,7 +1210,9 @@ export function ItineraryMap({
         </div>
       )}
       <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded-full bg-white/95 px-3 py-1.5 text-[11px] text-slate-600 shadow ring-1 ring-slate-200/70 sm:block">
-        Bấm vào marker xem nhanh · © Mapbox
+        {allowManualAdd
+          ? 'Bấm vào marker xem nhanh · Nhấp đúp bản đồ để thêm điểm dừng · © Mapbox'
+          : 'Bấm vào marker xem nhanh · © Mapbox'}
       </div>
     </div>
   )

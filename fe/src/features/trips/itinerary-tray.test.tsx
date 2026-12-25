@@ -226,4 +226,19 @@ describe('ItineraryTray minimalist redesign', () => {
       stopId: 'stop-1',
     })
   })
+
+  it('shows the footer add-stop button only when allowManualAdd is enabled', async () => {
+    const user = userEvent.setup()
+    const { props, rerender } = renderTray({ allowManualAdd: false })
+    expect(screen.queryByRole('button', { name: /Thêm điểm dừng vào ngày/i })).not.toBeInTheDocument()
+
+    rerender(
+      <MemoryRouter>
+        <ItineraryTray {...props} allowManualAdd />
+      </MemoryRouter>,
+    )
+    const addBtn = screen.getByRole('button', { name: 'Thêm điểm dừng vào ngày 1' })
+    await user.click(addBtn)
+    expect(props.onAddStop).toHaveBeenCalledWith('2026-12-01')
+  })
 })
